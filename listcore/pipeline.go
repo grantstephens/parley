@@ -110,7 +110,10 @@ func (p *Pipeline) Ingest(ctx context.Context, in InboundMessage) (IngestResult,
 		return IngestResult{}, err
 	}
 
-	verdict := EvaluateAlignment(ParseAuthResults(in.AuthResults), addrDomain(in.From.Address))
+	verdict := Verdict{Aligned: true, Via: "provider"}
+	if !in.AuthVerified {
+		verdict = EvaluateAlignment(ParseAuthResults(in.AuthResults), addrDomain(in.From.Address))
+	}
 	dec := Authorise(l, sub, in.AmbiguousFrom, verdict)
 	if dec.Disposition == Rejected || dec.Disposition == Dropped {
 		return IngestResult{Disposition: dec.Disposition, Reason: dec.Reason}, nil
@@ -304,7 +307,11 @@ func (p *Pipeline) Deliver(ctx context.Context, limit int) (int, error) {
 		}
 		seen[r.ID] = true
 		if r.Err != nil {
-			fail(it, r.Err.Error())
+			if r.Permanent {
+				note(ignoreLost(p.Store.AbandonOutbox(ctx, it, r.Err.Error())))
+			} else {
+				fail(it, r.Err.Error())
+			}
 			continue
 		}
 		if err := p.Store.CompleteOutbox(ctx, it, r.ProviderID); err != nil {
@@ -326,8 +333,10 @@ func (p *Pipeline) Deliver(ctx context.Context, limit int) (int, error) {
 type threadCtx struct {
 	msg StoredMessage
 	l   List
-	// parentOurID and ancestorOurIDs are the threading headers.
-	parentOurID    string
+	// ancestorIDs are the stored ids of the ancestors, oldest first, ending
+	// with the parent; ancestorOurIDs are their Message-IDs as we minted them
+	// (the fallback when a recipient's own copy ID is not known yet).
+	ancestorIDs    []int64
 	ancestorOurIDs []string
 }
 
@@ -349,11 +358,9 @@ func (p *Pipeline) thread(ctx context.Context, id int64, cache map[int64]*thread
 		if err != nil {
 			return nil, err
 		}
-		if n := len(anc); n > 0 {
-			t.parentOurID = anc[n-1].OurMessageID
-			for _, a := range anc[:n-1] {
-				t.ancestorOurIDs = append(t.ancestorOurIDs, a.OurMessageID)
-			}
+		for _, a := range anc {
+			t.ancestorIDs = append(t.ancestorIDs, a.ID)
+			t.ancestorOurIDs = append(t.ancestorOurIDs, a.OurMessageID)
 		}
 	}
 	cache[id] = t
@@ -387,8 +394,26 @@ func (p *Pipeline) render(ctx context.Context, it OutboxItem, cache map[int64]*t
 	if p.Links == nil {
 		return out, false, errors.New("listcore: Pipeline.Links is not set; refusing to send without unsubscribe links")
 	}
-	in := RewriteInput{List: t.l, Msg: t.msg, Sender: sender, To: sub,
-		ParentOurID: t.parentOurID, AncestorOurIDs: t.ancestorOurIDs}
+	// Thread against the IDs this recipient's mailbox actually holds: the
+	// provider replaced our Message-ID, so our own IDs match nothing there.
+	var chain []string
+	if len(t.ancestorIDs) > 0 {
+		mine, err := p.Store.MailboxMessageIDs(ctx, it.MemberID, t.ancestorIDs)
+		if err != nil {
+			return out, false, err
+		}
+		for i, id := range t.ancestorIDs {
+			if m, ok := mine[id]; ok {
+				chain = append(chain, m)
+			} else {
+				chain = append(chain, t.ancestorOurIDs[i])
+			}
+		}
+	}
+	in := RewriteInput{List: t.l, Msg: t.msg, Sender: sender, To: sub}
+	if n := len(chain); n > 0 {
+		in.ParentOurID, in.AncestorOurIDs = chain[n-1], chain[:n-1]
+	}
 	in.UnsubscribeURL, in.ManageURL = p.Links(sub)
 	return BuildOutbound(in), false, nil
 }

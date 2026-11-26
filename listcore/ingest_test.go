@@ -429,3 +429,18 @@ func TestIngestThreadsPastHeldMessages(t *testing.T) {
 		t.Errorf("parent = %d, want the accepted ancestor %d", m.ParentID, a.MessageID)
 	}
 }
+
+func TestIngestTrustsProviderVerifiedAuth(t *testing.T) {
+	f := newFx(t)
+	in := f.msg("jane@members.example.org", "<v1@x>")
+	in.AuthResults = ""
+	in.AuthVerified = true
+	if r := f.ingest(in); r.Disposition != listcore.Accepted {
+		t.Fatalf("verified: %+v", r)
+	}
+	in = f.msg("jane@members.example.org", "<v2@x>")
+	in.AuthResults = ""
+	if r := f.ingest(in); r.Disposition != listcore.Held {
+		t.Fatalf("unverified with no auth results: %+v, want held", r)
+	}
+}

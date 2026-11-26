@@ -26,7 +26,11 @@ type InboundMessage struct {
 	Text, HTML              string
 	// AuthResults is the already-selected trusted Authentication-Results
 	// value, "" if none.
-	AuthResults         string
+	AuthResults string
+	// AuthVerified means the provider itself established DMARC-aligned
+	// authentication for the From domain; Ingest then trusts it and ignores
+	// AuthResults. Providers that report no verdict leave it false.
+	AuthVerified        bool
 	Attachments, Inline []Attachment
 }
 
@@ -44,6 +48,9 @@ type OutboundMessage struct {
 type SendResult struct {
 	ID, ProviderID string
 	Err            error
+	// Permanent marks an Err that retrying cannot fix (the provider rejected
+	// the message itself); Deliver then fails the outbox item for good.
+	Permanent bool
 }
 
 type Capabilities struct{ AuthVerdicts, BatchAttachments bool }

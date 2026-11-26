@@ -160,8 +160,14 @@ func TestDeliverThreadsReply(t *testing.T) {
 			continue
 		}
 		found++
-		if m.InReplyTo != "<our-1@lists.example.org>" || len(m.References) == 0 || m.References[len(m.References)-1] != "<our-1@lists.example.org>" {
-			t.Errorf("threading: %+v", m)
+		// Jane wrote the parent, so her mailbox holds her own original ID;
+		// everyone else has no recorded copy ID yet and falls back to ours.
+		want := "<our-1@lists.example.org>"
+		if m.To.Address == "jane@members.example.org" {
+			want = "<orig-1@members.example.org>"
+		}
+		if m.InReplyTo != want || len(m.References) == 0 || m.References[len(m.References)-1] != want {
+			t.Errorf("threading for %s: %+v (want %s)", m.To.Address, m, want)
 		}
 	}
 	if found == 0 {
@@ -239,5 +245,134 @@ func TestDeliverCopiesOnlyAllowlistedHeaders(t *testing.T) {
 		if !lang || leaked {
 			t.Errorf("headers = %+v", m.Headers)
 		}
+	}
+}
+
+func TestReplyIsThreadedAgainstEachRecipientsOwnCopy(t *testing.T) {
+	f := newFx(t)
+	fk := f.withFake()
+	f.ingest(f.msg("jane@members.example.org", "<orig-1@members.example.org>"))
+	f.deliver()
+	// The provider replaced our Message-ID; each recipient's copy has its own.
+	copyID := map[string]string{}
+	for i, m := range fk.Sent() {
+		id := "<p-" + strings.Split(m.To.Address, "@")[0] + "@amazonses.example>"
+		copyID[m.To.Address] = id
+		if err := f.p.HandleDelivery(f.ctx, listcore.DeliveryEvent{Kind: listcore.EventSent,
+			ProviderID: "fake-" + string(rune('1'+i)), MessageID: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reply := f.msg("bob@members.example.org", "<orig-2@members.example.org>")
+	reply.InReplyTo = copyID["bob@members.example.org"] // Bob replied to the copy he holds
+	if r := f.ingest(reply); r.Disposition != listcore.Accepted {
+		t.Fatalf("%+v", r)
+	}
+	f.deliver()
+	got := map[string]listcore.OutboundMessage{}
+	for _, m := range fk.Sent() {
+		if m.MessageID == "<our-2@lists.example.org>" {
+			got[m.To.Address] = m
+		}
+	}
+	if len(got) != 2 {
+		t.Fatalf("reply recipients = %d, want jane and dee: %+v", len(got), got)
+	}
+	if m := got["jane@members.example.org"]; m.InReplyTo != "<orig-1@members.example.org>" {
+		t.Errorf("jane (author of the parent) In-Reply-To = %q", m.InReplyTo)
+	}
+	if m := got["dee@members.example.org"]; m.InReplyTo != copyID["dee@members.example.org"] ||
+		m.References[len(m.References)-1] != copyID["dee@members.example.org"] {
+		t.Errorf("dee In-Reply-To = %q refs %v, want her own copy %q", m.InReplyTo, m.References, copyID["dee@members.example.org"])
+	}
+}
+
+func TestThreadingFallsBackToOurIDWhenMailboxIDUnknown(t *testing.T) {
+	f := newFx(t)
+	fk := f.withFake()
+	f.ingest(f.msg("jane@members.example.org", "<orig-1@members.example.org>"))
+	f.deliver()
+	reply := f.msg("bob@members.example.org", "<orig-2@members.example.org>")
+	reply.InReplyTo = "<our-1@lists.example.org>"
+	f.ingest(reply)
+	f.deliver()
+	for _, m := range fk.Sent() {
+		if m.MessageID == "<our-2@lists.example.org>" && m.To.Address == "dee@members.example.org" {
+			if m.InReplyTo != "<our-1@lists.example.org>" {
+				t.Fatalf("fallback In-Reply-To = %q", m.InReplyTo)
+			}
+			return
+		}
+	}
+	t.Fatal("dee did not get the reply")
+}
+
+func TestSuppressedMemberIsSkippedAtDeliver(t *testing.T) {
+	f := newFx(t)
+	fk := f.withFake()
+	f.ingest(f.msg("jane@members.example.org", "<m1@x>"))
+	if err := f.st.SuppressMember(f.ctx, f.dee.Member.Email, "bounce"); err != nil {
+		t.Fatal(err)
+	}
+	if n := f.deliver(); n != 1 || len(fk.Sent()) != 1 {
+		t.Fatalf("delivered %d, sent %d; want only Bob", n, len(fk.Sent()))
+	}
+	for _, m := range fk.Sent() {
+		if m.To.Address == f.dee.Member.Email {
+			t.Fatal("sent to a suppressed member")
+		}
+	}
+	*f.now = f.now.Add(time.Hour)
+	if f.claimCount() != 0 {
+		t.Fatal("the skipped row was left queued")
+	}
+}
+
+func TestDeliverAbandonsPermanentErrors(t *testing.T) {
+	f := newFx(t)
+	fk := f.withFake()
+	f.ingest(f.msg("jane@members.example.org", "<m1@x>"))
+	fk.FailNextPermanent(1)
+	if n := f.deliver(); n != 1 {
+		t.Fatalf("first deliver sent %d (one of two fails permanently)", n)
+	}
+	*f.now = f.now.Add(24 * time.Hour)
+	if n := f.deliver(); n != 0 || len(fk.Sent()) != 1 {
+		t.Fatalf("permanent failure was retried: n=%d sent=%d", n, len(fk.Sent()))
+	}
+}
+
+func TestHandleDeliveryIsIdempotent(t *testing.T) {
+	f := newFx(t)
+	f.withFake()
+	f.ingest(f.msg("jane@members.example.org", "<m1@x>"))
+	f.deliver()
+	sent := listcore.DeliveryEvent{Kind: listcore.EventSent, ProviderID: "fake-1", MessageID: "<a@amazonses.example>"}
+	for i := 0; i < 2; i++ {
+		if err := f.p.HandleDelivery(f.ctx, sent); err != nil {
+			t.Fatalf("EventSent #%d: %v", i, err)
+		}
+	}
+	if err := f.p.HandleDelivery(f.ctx, listcore.DeliveryEvent{Kind: listcore.EventSent, ProviderID: "nope"}); !errors.Is(err, listcore.ErrNotFound) {
+		t.Fatalf("unknown provider id = %v, want ErrNotFound", err)
+	}
+	bounce := listcore.DeliveryEvent{Kind: listcore.EventBounced, Recipient: "Bob@Members.Example.org", Permanent: true}
+	soft := listcore.DeliveryEvent{Kind: listcore.EventBounced, Recipient: "dee@members.example.org"}
+	for i := 0; i < 2; i++ {
+		if err := f.p.HandleDelivery(f.ctx, bounce); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.p.HandleDelivery(f.ctx, soft); err != nil {
+			t.Fatal(err)
+		}
+	}
+	act, _ := f.st.ActiveSubscribers(f.ctx, f.list.ID)
+	for _, s := range act {
+		if s.Member.ID == f.bob.Member.ID {
+			t.Fatal("hard-bounced member still active")
+		}
+	}
+	if sub, _ := f.st.SubscriberByMemberID(f.ctx, f.list.ID, f.dee.Member.ID); !sub.Sub.Active {
+		t.Fatal("a soft bounce suppressed a member")
 	}
 }

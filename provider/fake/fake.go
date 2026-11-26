@@ -16,6 +16,7 @@ type Sender struct {
 	sent   []listcore.OutboundMessage
 	byID   map[string]string
 	failN  int
+	permN  int
 	nextPK int
 }
 
@@ -28,6 +29,13 @@ func (s *Sender) FailNext(n int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.failN = n
+}
+
+// FailNextPermanent makes the next n sends fail with a permanent error.
+func (s *Sender) FailNextPermanent(n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.permN = n
 }
 
 func (s *Sender) Sent() []listcore.OutboundMessage {
@@ -47,6 +55,11 @@ func (s *Sender) SendBatch(_ context.Context, msgs []listcore.OutboundMessage) [
 	for _, m := range msgs {
 		if pid, ok := s.byID[m.ID]; ok {
 			out = append(out, listcore.SendResult{ID: m.ID, ProviderID: pid})
+			continue
+		}
+		if s.permN > 0 {
+			s.permN--
+			out = append(out, listcore.SendResult{ID: m.ID, Err: errors.New("fake: simulated permanent failure"), Permanent: true})
 			continue
 		}
 		if s.failN > 0 {
