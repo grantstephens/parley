@@ -182,3 +182,111 @@ func (p *Pipeline) Ingest(ctx context.Context, in InboundMessage) (IngestResult,
 	}
 	return IngestResult{Disposition: dec.Disposition, Reason: dec.Reason, MessageID: id, Queued: len(recipients)}, nil
 }
+
+// Deliver claims queued outbox items, renders one message per recipient and
+// hands them to the provider. It returns how many sends the provider
+// accepted. Duplicate prevention relies on the provider deduplicating by our
+// deterministic send ID ("{messageID}-{memberID}").
+func (p *Pipeline) Deliver(ctx context.Context, limit int) (int, error) {
+	items, err := p.Store.ClaimOutbox(ctx, limit)
+	if err != nil {
+		return 0, err
+	}
+	var firstErr error
+	note := func(err error) {
+		if err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	fail := func(it OutboxItem, reason string) { note(p.Store.FailOutbox(ctx, it.ID, reason)) }
+
+	var batch []OutboundMessage
+	byID := map[string]OutboxItem{}
+	for _, it := range items {
+		out, skip, err := p.render(ctx, it)
+		switch {
+		case err != nil:
+			fail(it, err.Error())
+		case skip:
+			note(p.Store.CompleteOutbox(ctx, it.ID, "skipped:inactive"))
+		default:
+			batch = append(batch, out)
+			byID[out.ID] = it
+		}
+	}
+	if len(batch) == 0 {
+		return 0, firstErr
+	}
+	results := p.Sender.SendBatch(ctx, batch)
+	seen := map[string]bool{}
+	sent := 0
+	for _, r := range results {
+		it, ok := byID[r.ID]
+		if !ok || seen[r.ID] {
+			continue
+		}
+		seen[r.ID] = true
+		if r.Err != nil {
+			fail(it, r.Err.Error())
+			continue
+		}
+		if err := p.Store.CompleteOutbox(ctx, it.ID, r.ProviderID); err != nil {
+			note(err)
+			continue
+		}
+		sent++
+	}
+	for id, it := range byID {
+		if !seen[id] {
+			fail(it, "provider returned no result")
+		}
+	}
+	return sent, firstErr
+}
+
+// render builds the outbound message for one outbox item. skip is true when
+// the recipient is no longer an active subscriber.
+func (p *Pipeline) render(ctx context.Context, it OutboxItem) (out OutboundMessage, skip bool, err error) {
+	msg, err := p.Store.MessageByID(ctx, it.MessageID)
+	if err != nil {
+		return out, false, err
+	}
+	l, err := p.Store.ListByID(ctx, msg.ListID)
+	if err != nil {
+		return out, false, err
+	}
+	sub, err := p.Store.SubscriberByMemberID(ctx, l.ID, it.MemberID)
+	if errors.Is(err, ErrNotFound) {
+		return out, true, nil
+	}
+	if err != nil {
+		return out, false, err
+	}
+	if !sub.Sub.Active {
+		return out, true, nil
+	}
+	// A non-member's self-chosen name is unverified, so they get the neutral label.
+	var sender Member
+	if msg.SenderMemberID != 0 {
+		if sender, err = p.Store.MemberByID(ctx, msg.SenderMemberID); err != nil {
+			return out, false, err
+		}
+	}
+	in := RewriteInput{List: l, Msg: msg, Sender: sender, To: sub}
+	if msg.ParentID != 0 {
+		anc, err := p.Store.Ancestors(ctx, msg.ID)
+		if err != nil {
+			return out, false, err
+		}
+		if n := len(anc); n > 0 {
+			in.ParentOurID = anc[n-1].OurMessageID
+			for _, a := range anc[:n-1] {
+				in.AncestorOurIDs = append(in.AncestorOurIDs, a.OurMessageID)
+			}
+		}
+	}
+	if p.Links != nil {
+		in.UnsubscribeURL, in.ManageURL = p.Links(sub)
+	}
+	return BuildOutbound(in), false, nil
+}

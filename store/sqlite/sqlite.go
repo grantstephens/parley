@@ -125,17 +125,26 @@ func (s *Store) AddMember(ctx context.Context, listID int64, m listcore.Member, 
 
 // ---- lists and subscribers ----
 
-func (s *Store) ListByAddress(ctx context.Context, address string) (listcore.List, error) {
+const listSelect = `SELECT id, slug, name, address, post_policy, non_member_policy, join_policy,
+	default_mode, remote_images, archive_public, max_attachment_bytes, max_inline_bytes,
+	max_posts_per_sender_per_hour, max_posts_per_list_per_hour, subject_tag FROM lists`
+
+func (s *Store) oneList(ctx context.Context, where string, arg any) (listcore.List, error) {
 	var l listcore.List
 	var archive int
-	err := s.db.QueryRowContext(ctx, `SELECT id, slug, name, address, post_policy, non_member_policy, join_policy,
-		default_mode, remote_images, archive_public, max_attachment_bytes, max_inline_bytes,
-		max_posts_per_sender_per_hour, max_posts_per_list_per_hour, subject_tag
-		FROM lists WHERE lower(address)=lower(?)`, address).Scan(&l.ID, &l.Slug, &l.Name, &l.Address, &l.PostPolicy,
+	err := s.db.QueryRowContext(ctx, listSelect+where, arg).Scan(&l.ID, &l.Slug, &l.Name, &l.Address, &l.PostPolicy,
 		&l.NonMemberPolicy, &l.JoinPolicy, &l.DefaultMode, &l.RemoteImages, &archive, &l.MaxAttachmentBytes,
 		&l.MaxInlineBytes, &l.MaxPostsPerSenderPerHour, &l.MaxPostsPerListPerHour, &l.SubjectTag)
 	l.ArchivePublic = archive != 0
 	return l, notFound(err)
+}
+
+func (s *Store) ListByAddress(ctx context.Context, address string) (listcore.List, error) {
+	return s.oneList(ctx, ` WHERE lower(address)=lower(?)`, address)
+}
+
+func (s *Store) ListByID(ctx context.Context, id int64) (listcore.List, error) {
+	return s.oneList(ctx, ` WHERE id=?`, id)
 }
 
 const subscriberSelect = `SELECT m.id, m.email, m.display_name, m.show_address,
