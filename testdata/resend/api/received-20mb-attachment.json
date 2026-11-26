@@ -1,0 +1,50 @@
+{
+ "object": "email",
+ "id": "d29847b3-459f-4179-93ca-3cc8ad4e7dcd",
+ "to": [
+  "test@flashflood.xyz"
+ ],
+ "from": "a@evil.example",
+ "created_at": "2026-11-26T10:47:53.426Z",
+ "subject": "r-t5 20MB",
+ "message_id": "<smtp-spike-1795690061653827372@spike.invalid>",
+ "bcc": [],
+ "cc": [],
+ "reply_to": [],
+ "html": null,
+ "html_format": "data_uri",
+ "text": "big20",
+ "headers": {
+  "x-kumoref": "eyJfQF8iOiJcXF8vIiwicmVjaXBpZW50IjoidGVzdEBmbGFzaGZsb29kLnh5eiJ9",
+  "received": "from localhost (203.0.113.9) by receive.forge.rmta.net (KumoMTA 10.1.0.230)  with ESMTPS (TLSv1_3:TLS13_AES_128_GCM_SHA256)  id d1d3cd06e98611f1bbff12ffcbe5c453 for <test@flashflood.xyz>; Thu, 26 Nov 2026 10:47:48 +0000",
+  "from": "a@evil.example",
+  "to": "test@flashflood.xyz",
+  "subject": "r-t5 20MB",
+  "date": "\"2026-11-26T10:47:41.000Z\"",
+  "message-id": "<smtp-spike-1795690061653827372@spike.invalid>",
+  "mime-version": "1.0",
+  "content-type": "multipart/mixed"
+ },
+ "received_for": [
+  "test@flashflood.xyz"
+ ],
+ "authentication": {
+  "spf": "gray",
+  "dkim": "gray",
+  "dmarc": "gray"
+ },
+ "raw": {
+  "download_url": "REDACTED",
+  "expires_at": "2026-11-26T12:03:54.800Z"
+ },
+ "attachments": [
+  {
+   "id": "7681dc1d-71d0-4853-8d31-e660ae6bb6c1",
+   "filename": "blob.bin",
+   "content_type": "application/octet-stream",
+   "content_id": null,
+   "content_disposition": "attachment",
+   "size": 20971520
+  }
+ ]
+}

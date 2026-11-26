@@ -1,0 +1,20 @@
+{
+ "created_at": "2026-11-26T10:03:44.000Z",
+ "data": {
+  "attachments": [],
+  "bcc": [],
+  "cc": [],
+  "created_at": "2026-11-26T10:03:46.743Z",
+  "email_id": "7c9baea8-907b-4061-80de-997ca3bb5974",
+  "from": "attacker@evil.example",
+  "message_id": "<smtp-spike-1795687424194128828@spike.invalid>",
+  "received_for": [
+   "test@flashflood.xyz"
+  ],
+  "subject": "r-exp1 forged authres",
+  "to": [
+   "test@flashflood.xyz"
+  ]
+ },
+ "type": "email.received"
+}

@@ -1,0 +1,14 @@
+{
+ "created_at": "2026-11-26T10:49:09.101Z",
+ "data": {
+  "created_at": "2026-11-26T10:49:08.838Z",
+  "email_id": "01a21779-3374-7d2b-9d09-492048223a28",
+  "from": "Parley <list@flashflood.xyz>",
+  "message_id": "<010201a2177934ed-78d0d0ff-831c-48f5-a861-9cc3bebfc409-000000@eu-west-1.amazonses.com>",
+  "subject": "r-t7 bounce",
+  "to": [
+   "bounced@resend.dev"
+  ]
+ },
+ "type": "email.sent"
+}

@@ -1,0 +1,52 @@
+{
+ "created_at": "2026-11-26T10:49:09.099Z",
+ "data": {
+  "created_at": "2026-11-26T10:49:08.145Z",
+  "email_id": "01a21779-30bf-7e40-98de-aa03688dd62d",
+  "from": "Jane via Parley <list@flashflood.xyz>",
+  "headers": [
+   {
+    "name": "Auto-Submitted",
+    "value": "auto-generated"
+   },
+   {
+    "name": "In-Reply-To",
+    "value": "<r-parent@flashflood.xyz>"
+   },
+   {
+    "name": "List-ID",
+    "value": "Spike <spike.flashflood.xyz>"
+   },
+   {
+    "name": "List-Post",
+    "value": "<mailto:list@flashflood.xyz>"
+   },
+   {
+    "name": "List-Unsubscribe",
+    "value": "<mailto:list+unsub@flashflood.xyz>"
+   },
+   {
+    "name": "Precedence",
+    "value": "list"
+   },
+   {
+    "name": "References",
+    "value": "<r-root@flashflood.xyz> <r-parent@flashflood.xyz>"
+   },
+   {
+    "name": "X-Parley",
+    "value": "1"
+   },
+   {
+    "name": "Reply-To",
+    "value": "list@flashflood.xyz"
+   }
+  ],
+  "message_id": "<010201a217793230-30de9476-08c0-4791-929a-9ea12c2dc337-000000@eu-west-1.amazonses.com>",
+  "subject": "r-t1 custom headers",
+  "to": [
+   "member1@example.org"
+  ]
+ },
+ "type": "email.delivered"
+}

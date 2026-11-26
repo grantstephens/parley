@@ -1,0 +1,81 @@
+X-KumoRef: eyJfQF8iOiJcXF8vIiwicmVjaXBpZW50IjoidGVzdEBmbGFzaGZsb29kLnh5eiJ9
+Received: from localhost (203.0.113.9)
+  by receive.forge.rmta.net (KumoMTA 10.1.1.250) 
+  with ESMTPS (TLSv1_3:TLS13_AES_128_GCM_SHA256)  id e93cc1fde98611f1bdb70affec857fe9 for <test@flashflood.xyz>;
+  Thu, 26 Nov 2026 10:48:27 +0000
+From: a@evil.example
+To: test@flashflood.xyz
+Subject: r-t4 refs+forged
+Date: Thu, 26 Nov 2026 10:48:26 +0000
+Message-ID: <smtp-spike-1795690106423925493@spike.invalid>
+References: <rr0@spike.invalid>
+ <rr1@spike.invalid>
+ <rr2@spike.invalid>
+ <rr3@spike.invalid>
+ <rr4@spike.invalid>
+ <rr5@spike.invalid>
+ <rr6@spike.invalid>
+ <rr7@spike.invalid>
+ <rr8@spike.invalid>
+ <rr9@spike.invalid>
+ <rr10@spike.invalid>
+ <rr11@spike.invalid>
+ <rr12@spike.invalid>
+ <rr13@spike.invalid>
+ <rr14@spike.invalid>
+ <rr15@spike.invalid>
+ <rr16@spike.invalid>
+ <rr17@spike.invalid>
+ <rr18@spike.invalid>
+ <rr19@spike.invalid>
+ <rr20@spike.invalid>
+ <rr21@spike.invalid>
+ <rr22@spike.invalid>
+ <rr23@spike.invalid>
+ <rr24@spike.invalid>
+ <rr25@spike.invalid>
+ <rr26@spike.invalid>
+ <rr27@spike.invalid>
+ <rr28@spike.invalid>
+ <rr29@spike.invalid>
+ <rr30@spike.invalid>
+ <rr31@spike.invalid>
+ <rr32@spike.invalid>
+ <rr33@spike.invalid>
+ <rr34@spike.invalid>
+ <rr35@spike.invalid>
+ <rr36@spike.invalid>
+ <rr37@spike.invalid>
+ <rr38@spike.invalid>
+ <rr39@spike.invalid>
+ <rr40@spike.invalid>
+ <rr41@spike.invalid>
+ <rr42@spike.invalid>
+ <rr43@spike.invalid>
+ <rr44@spike.invalid>
+ <rr45@spike.invalid>
+ <rr46@spike.invalid>
+ <rr47@spike.invalid>
+ <rr48@spike.invalid>
+ <rr49@spike.invalid>
+ <rr50@spike.invalid>
+ <rr51@spike.invalid>
+ <rr52@spike.invalid>
+ <rr53@spike.invalid>
+ <rr54@spike.invalid>
+ <rr55@spike.invalid>
+ <rr56@spike.invalid>
+ <rr57@spike.invalid>
+ <rr58@spike.invalid>
+ <rr59@spike.invalid>
+In-Reply-To: <rr59@spike.invalid>
+Authentication-Results: receive-euw1.forge.rmta.net; dkim=pass header.d=evil.example
+Authentication-Results: receive-euw1.forge.rmta.net; spf=pass smtp.mailfrom=evil.example
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="=_parley_1795690106423815785"
+
+--=_parley_1795690106423815785
+Content-Type: text/plain; charset=utf-8
+
+refs and duplicate forged AR
+--=_parley_1795690106423815785--

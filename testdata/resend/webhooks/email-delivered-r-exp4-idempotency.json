@@ -1,0 +1,14 @@
+{
+ "created_at": "2026-11-26T10:04:31.183Z",
+ "data": {
+  "created_at": "2026-11-26T10:04:30.135Z",
+  "email_id": "01a21750-5392-7da6-ad7e-477a4e84de06",
+  "from": "Parley Spike <list@flashflood.xyz>",
+  "message_id": "<010201a21750555a-a68c61dd-4e32-4ee2-9bee-ee7fbd248068-000000@eu-west-1.amazonses.com>",
+  "subject": "r-exp4 idempotency",
+  "to": [
+   "member1@example.org"
+  ]
+ },
+ "type": "email.delivered"
+}

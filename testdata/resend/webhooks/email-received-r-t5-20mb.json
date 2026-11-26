@@ -1,0 +1,28 @@
+{
+ "created_at": "2026-11-26T10:47:41.000Z",
+ "data": {
+  "attachments": [
+   {
+    "content_disposition": "attachment",
+    "content_id": null,
+    "content_type": "application/octet-stream",
+    "filename": "blob.bin",
+    "id": "7681dc1d-71d0-4853-8d31-e660ae6bb6c1"
+   }
+  ],
+  "bcc": [],
+  "cc": [],
+  "created_at": "2026-11-26T10:47:53.426Z",
+  "email_id": "d29847b3-459f-4179-93ca-3cc8ad4e7dcd",
+  "from": "a@evil.example",
+  "message_id": "<smtp-spike-1795690061653827372@spike.invalid>",
+  "received_for": [
+   "test@flashflood.xyz"
+  ],
+  "subject": "r-t5 20MB",
+  "to": [
+   "test@flashflood.xyz"
+  ]
+ },
+ "type": "email.received"
+}

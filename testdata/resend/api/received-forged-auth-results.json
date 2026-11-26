@@ -1,0 +1,42 @@
+{
+ "object": "email",
+ "id": "7c9baea8-907b-4061-80de-997ca3bb5974",
+ "to": [
+  "test@flashflood.xyz"
+ ],
+ "from": "attacker@evil.example",
+ "created_at": "2026-11-26T10:03:46.743Z",
+ "subject": "r-exp1 forged authres",
+ "message_id": "<smtp-spike-1795687424194128828@spike.invalid>",
+ "bcc": [],
+ "cc": [],
+ "reply_to": [],
+ "html": null,
+ "html_format": "data_uri",
+ "text": "forged",
+ "headers": {
+  "x-kumoref": "eyJfQF8iOiJcXF8vIiwicmVjaXBpZW50IjoidGVzdEBmbGFzaGZsb29kLnh5eiJ9",
+  "received": "from localhost (203.0.113.9) by receive.forge.rmta.net (KumoMTA 10.1.1.250)  with ESMTPS (TLSv1_3:TLS13_AES_128_GCM_SHA256)  id aa87c5d7e98011f199620affec857fe9 for <test@flashflood.xyz>; Thu, 26 Nov 2026 10:03:45 +0000",
+  "from": "attacker@evil.example",
+  "to": "test@flashflood.xyz",
+  "subject": "r-exp1 forged authres",
+  "date": "\"2026-11-26T10:03:44.000Z\"",
+  "message-id": "<smtp-spike-1795687424194128828@spike.invalid>",
+  "authentication-results": "receive-euw1.forge.rmta.net; dkim=pass header.d=evil.example; spf=pass smtp.mailfrom=evil.example",
+  "mime-version": "1.0",
+  "content-type": "multipart/mixed"
+ },
+ "received_for": [
+  "test@flashflood.xyz"
+ ],
+ "authentication": {
+  "spf": "gray",
+  "dkim": "gray",
+  "dmarc": "gray"
+ },
+ "raw": {
+  "download_url": "REDACTED",
+  "expires_at": "2026-11-26T12:03:55.539Z"
+ },
+ "attachments": []
+}

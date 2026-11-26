@@ -1,0 +1,41 @@
+{
+ "object": "email",
+ "id": "a99376bc-743c-4fb4-865a-67d54452dc9c",
+ "to": [
+  "test+join@flashflood.xyz"
+ ],
+ "from": "honest@evil.example",
+ "created_at": "2026-11-26T10:03:47.444Z",
+ "subject": "r-exp3 subaddress control",
+ "message_id": "<smtp-spike-1795687425362949426@spike.invalid>",
+ "bcc": [],
+ "cc": [],
+ "reply_to": [],
+ "html": null,
+ "html_format": "data_uri",
+ "text": "ctl",
+ "headers": {
+  "x-kumoref": "eyJfQF8iOiJcXF8vIiwicmVjaXBpZW50IjoidGVzdCtqb2luQGZsYXNoZmxvb2QueHl6In0=",
+  "received": "from localhost (203.0.113.9) by receive.forge.rmta.net (KumoMTA 10.1.1.250)  with ESMTPS (TLSv1_3:TLS13_AES_128_GCM_SHA256)  id ab342119e98011f1996a0affec857fe9 for <test+join@flashflood.xyz>; Thu, 26 Nov 2026 10:03:46 +0000",
+  "from": "honest@evil.example",
+  "to": "test+join@flashflood.xyz",
+  "subject": "r-exp3 subaddress control",
+  "date": "\"2026-11-26T10:03:45.000Z\"",
+  "message-id": "<smtp-spike-1795687425362949426@spike.invalid>",
+  "mime-version": "1.0",
+  "content-type": "multipart/mixed"
+ },
+ "received_for": [
+  "test+join@flashflood.xyz"
+ ],
+ "authentication": {
+  "spf": "gray",
+  "dkim": "gray",
+  "dmarc": "gray"
+ },
+ "raw": {
+  "download_url": "REDACTED",
+  "expires_at": "2026-11-26T12:03:55.356Z"
+ },
+ "attachments": []
+}

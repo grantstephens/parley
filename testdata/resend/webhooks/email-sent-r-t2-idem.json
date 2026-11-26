@@ -1,0 +1,14 @@
+{
+ "created_at": "2026-11-26T10:49:08.725Z",
+ "data": {
+  "created_at": "2026-11-26T10:49:08.517Z",
+  "email_id": "01a21779-31fd-7090-aebd-d88896f4d428",
+  "from": "Parley <list@flashflood.xyz>",
+  "message_id": "<010201a217793375-a5cb1435-3bb0-41bf-af30-b5092a70e7dd-000000@eu-west-1.amazonses.com>",
+  "subject": "r-t2 idem",
+  "to": [
+   "delivered@resend.dev"
+  ]
+ },
+ "type": "email.sent"
+}

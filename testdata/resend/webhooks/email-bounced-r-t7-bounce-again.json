@@ -1,0 +1,22 @@
+{
+ "created_at": "2026-11-26T10:49:09.678Z",
+ "data": {
+  "bounce": {
+   "diagnosticCode": [
+    "smtp; 550 5.1.1 As requested: user unknown <bounce@simulator.amazonses.com>"
+   ],
+   "message": "The recipient's email provider sent a hard bounce message, but didn't specify the reason for the hard bounce. We recommend removing the recipient's email address from your mailing list. Sending messages to addresses that produce hard bounces can have a negative impact on your reputation as a sender.",
+   "subType": "General",
+   "type": "Permanent"
+  },
+  "created_at": "2026-11-26T10:49:09.037Z",
+  "email_id": "01a21779-341a-7a75-a352-bb5ae366bc81",
+  "from": "Parley <list@flashflood.xyz>",
+  "message_id": "<010201a2177935c1-0dcffc0a-1384-49cc-88ba-efded282791d-000000@eu-west-1.amazonses.com>",
+  "subject": "r-t7 bounce again",
+  "to": [
+   "bounced@resend.dev"
+  ]
+ },
+ "type": "email.bounced"
+}
