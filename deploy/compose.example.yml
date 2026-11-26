@@ -1,0 +1,62 @@
+# Example stack for Portainer (Stacks > Add stack > Web editor), or `docker compose up -d`.
+#
+# Parley is ONE instance only: the rate limiter and the outbox loop live in the
+# process, so never scale this service past one replica.
+#
+# Put the real values in Portainer's "Environment variables" section (they
+# replace the ${...} placeholders below) or in a local .env next to this file.
+# NEVER commit real keys.
+
+services:
+  parley:
+    image: ghcr.io/grantstephens/parley:latest   # pin a version tag (e.g. :0.1.0) in production
+    restart: unless-stopped
+
+    environment:
+      # Public HTTPS address of this service, as seen through Cloudflare. Used to build links.
+      PARLEY_BASE_URL: ${PARLEY_BASE_URL}
+      RESEND_API_KEY: ${RESEND_API_KEY}
+      RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET}   # the whsec_... value from Resend's webhook page
+      # Or use Docker secrets instead of the two lines above: set RESEND_API_KEY_FILE
+      # and RESEND_WEBHOOK_SECRET_FILE to /run/secrets/<name> and define `secrets:` below.
+      #
+      # Behind Cloudflare and a reverse proxy, the real client address arrives in a header.
+      # Available from the joining milestone (M2a); safe ONLY because this container is
+      # reachable solely through the proxy network:
+      # PARLEY_TRUST_PROXY_HEADER: CF-Connecting-IP
+
+    volumes:
+      - parley-data:/data       # the SQLite database. Back up the .db AND its -wal/-shm files
+                                # together, or use `sqlite3 /data/parley.db ".backup /data/backup.db"`.
+    networks:
+      - proxy                   # shared with your reverse proxy; there is deliberately no `ports:`
+
+    # Hardening: the container only needs to write to /data.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
+    # Routing labels for your reverse proxy go here (Traefik, Caddy-docker-proxy, ...), pointing
+    # at container port 8080. Example for Traefik:
+    # labels:
+    #   - traefik.enable=true
+    #   - traefik.http.routers.parley.rule=Host(`lists.example.org`)
+    #   - traefik.http.services.parley.loadbalancer.server.port=8080
+
+    # The image already has a health check (it probes /healthz); it needs no extra config here.
+
+volumes:
+  parley-data:
+
+networks:
+  proxy:
+    external: true              # the existing network your reverse proxy is attached to
+
+# secrets:
+#   resend_api_key:
+#     external: true
+#   resend_webhook_secret:
+#     external: true

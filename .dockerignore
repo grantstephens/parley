@@ -1,0 +1,13 @@
+.git
+.github
+.env
+.superpowers
+spike
+docs
+deploy
+testdata
+*.db
+*.db-wal
+*.db-shm
+*.md
+Dockerfile

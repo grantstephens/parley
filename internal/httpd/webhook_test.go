@@ -336,3 +336,17 @@ func TestOnlyPostIsAllowed(t *testing.T) {
 		t.Fatalf("status %d", w.Code)
 	}
 }
+
+func TestHealthzIsOpenAndSilent(t *testing.T) {
+	h := Healthz()
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("GET", "/healthz", nil))
+	if w.Code != 200 || w.Body.Len() != 0 {
+		t.Fatalf("status %d body %q: a health check must be 200 and reveal nothing", w.Code, w.Body)
+	}
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("POST", "/healthz", nil))
+	if w.Code != 405 {
+		t.Fatalf("POST status %d", w.Code)
+	}
+}
