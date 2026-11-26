@@ -27,6 +27,8 @@ type Config struct {
 	RatePerSecond float64
 	// Retries is how many times a 429 is retried inside one send (default 3).
 	Retries int
+	// MaxAttachmentBytes caps one downloaded inbound attachment (default 25 MB).
+	MaxAttachmentBytes int64
 }
 
 func (c Config) withDefaults() Config {
@@ -45,6 +47,9 @@ func (c Config) withDefaults() Config {
 	}
 	if c.Retries <= 0 {
 		c.Retries = 3
+	}
+	if c.MaxAttachmentBytes <= 0 {
+		c.MaxAttachmentBytes = 25 << 20
 	}
 	return c
 }
