@@ -5,3 +5,6 @@ spike/captures/
 *.db-wal
 *.db-shm
 /parley
+
+# The schema is embedded in the binary. A global "*.sql" ignore once hid it.
+!*.sql
