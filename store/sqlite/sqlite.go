@@ -1,0 +1,394 @@
+// Package sqlite implements listcore.Store on SQLite (modernc.org/sqlite, no CGO).
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	_ "embed"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	_ "modernc.org/sqlite"
+
+	"github.com/grantstephens/parley/listcore"
+)
+
+//go:embed schema.sql
+var schema string
+
+const leaseDuration = 5 * time.Minute
+
+type Store struct {
+	db  *sql.DB
+	now func() time.Time
+}
+
+var _ listcore.Store = (*Store)(nil)
+
+// Open opens (creating if needed) the database at path. Pragmas live in the
+// DSN so they apply to every pooled connection.
+func Open(path string, now func() time.Time) (*Store, error) {
+	if now == nil {
+		now = time.Now
+	}
+	dsn := "file:" + path + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_txlock=immediate"
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := db.Exec(schema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("sqlite: apply schema: %w", err)
+	}
+	return &Store{db: db, now: now}, nil
+}
+
+func (s *Store) Close() error { return s.db.Close() }
+
+func b2i(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func nullID(id int64) any {
+	if id == 0 {
+		return nil
+	}
+	return id
+}
+
+func notFound(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return listcore.ErrNotFound
+	}
+	return err
+}
+
+func (s *Store) tx(ctx context.Context, fn func(*sql.Tx) error) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	if err := fn(tx); err != nil {
+		tx.Rollback()
+		return err
+	}
+	return tx.Commit()
+}
+
+// ---- seeding ----
+
+func (s *Store) CreateList(ctx context.Context, l listcore.List) (listcore.List, error) {
+	res, err := s.db.ExecContext(ctx, `INSERT INTO lists
+		(slug, name, address, post_policy, non_member_policy, join_policy, default_mode, remote_images,
+		 archive_public, max_attachment_bytes, max_inline_bytes, max_posts_per_sender_per_hour,
+		 max_posts_per_list_per_hour, subject_tag)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		l.Slug, l.Name, l.Address, l.PostPolicy, l.NonMemberPolicy, l.JoinPolicy, l.DefaultMode, l.RemoteImages,
+		b2i(l.ArchivePublic), l.MaxAttachmentBytes, l.MaxInlineBytes, l.MaxPostsPerSenderPerHour,
+		l.MaxPostsPerListPerHour, l.SubjectTag)
+	if err != nil {
+		return l, err
+	}
+	l.ID, err = res.LastInsertId()
+	return l, err
+}
+
+func (s *Store) AddMember(ctx context.Context, listID int64, m listcore.Member, role listcore.Role, mode listcore.DeliveryMode) (listcore.Subscriber, error) {
+	var sub listcore.Subscriber
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		err := tx.QueryRowContext(ctx, `SELECT id FROM members WHERE lower(email)=lower(?)`, m.Email).Scan(&m.ID)
+		if errors.Is(err, sql.ErrNoRows) {
+			res, err := tx.ExecContext(ctx, `INSERT INTO members (email, display_name, show_address) VALUES (?,?,?)`,
+				m.Email, m.DisplayName, b2i(m.ShowAddress))
+			if err != nil {
+				return err
+			}
+			m.ID, _ = res.LastInsertId()
+		} else if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO subscriptions (list_id, member_id, role, mode, active) VALUES (?,?,?,?,1)`,
+			listID, m.ID, role, mode); err != nil {
+			return err
+		}
+		sub = listcore.Subscriber{Member: m, Sub: listcore.Subscription{ListID: listID, MemberID: m.ID, Role: role, Mode: mode, Active: true}}
+		return nil
+	})
+	return sub, err
+}
+
+// ---- lists and subscribers ----
+
+func (s *Store) ListByAddress(ctx context.Context, address string) (listcore.List, error) {
+	var l listcore.List
+	var archive int
+	err := s.db.QueryRowContext(ctx, `SELECT id, slug, name, address, post_policy, non_member_policy, join_policy,
+		default_mode, remote_images, archive_public, max_attachment_bytes, max_inline_bytes,
+		max_posts_per_sender_per_hour, max_posts_per_list_per_hour, subject_tag
+		FROM lists WHERE lower(address)=lower(?)`, address).Scan(&l.ID, &l.Slug, &l.Name, &l.Address, &l.PostPolicy,
+		&l.NonMemberPolicy, &l.JoinPolicy, &l.DefaultMode, &l.RemoteImages, &archive, &l.MaxAttachmentBytes,
+		&l.MaxInlineBytes, &l.MaxPostsPerSenderPerHour, &l.MaxPostsPerListPerHour, &l.SubjectTag)
+	l.ArchivePublic = archive != 0
+	return l, notFound(err)
+}
+
+const subscriberSelect = `SELECT m.id, m.email, m.display_name, m.show_address,
+	s.list_id, s.role, s.can_post, s.mode, s.active
+	FROM subscriptions s JOIN members m ON m.id = s.member_id`
+
+type scanner interface{ Scan(...any) error }
+
+func scanSubscriber(r scanner) (listcore.Subscriber, error) {
+	var sub listcore.Subscriber
+	var show, active int
+	var canPost sql.NullInt64
+	err := r.Scan(&sub.Member.ID, &sub.Member.Email, &sub.Member.DisplayName, &show,
+		&sub.Sub.ListID, &sub.Sub.Role, &canPost, &sub.Sub.Mode, &active)
+	if err != nil {
+		return sub, err
+	}
+	sub.Member.ShowAddress = show != 0
+	sub.Sub.MemberID = sub.Member.ID
+	sub.Sub.Active = active != 0
+	if canPost.Valid {
+		v := canPost.Int64 != 0
+		sub.Sub.CanPost = &v
+	}
+	return sub, nil
+}
+
+func (s *Store) Subscriber(ctx context.Context, listID int64, email string) (listcore.Subscriber, error) {
+	sub, err := scanSubscriber(s.db.QueryRowContext(ctx, subscriberSelect+` WHERE s.list_id=? AND lower(m.email)=lower(?)`, listID, email))
+	return sub, notFound(err)
+}
+
+func (s *Store) SubscriberByMemberID(ctx context.Context, listID, memberID int64) (listcore.Subscriber, error) {
+	sub, err := scanSubscriber(s.db.QueryRowContext(ctx, subscriberSelect+` WHERE s.list_id=? AND s.member_id=?`, listID, memberID))
+	return sub, notFound(err)
+}
+
+func (s *Store) MemberByID(ctx context.Context, id int64) (listcore.Member, error) {
+	var m listcore.Member
+	var show int
+	err := s.db.QueryRowContext(ctx, `SELECT id, email, display_name, show_address FROM members WHERE id=?`, id).
+		Scan(&m.ID, &m.Email, &m.DisplayName, &show)
+	m.ShowAddress = show != 0
+	return m, notFound(err)
+}
+
+func (s *Store) ActiveSubscribers(ctx context.Context, listID int64) ([]listcore.Subscriber, error) {
+	rows, err := s.db.QueryContext(ctx, subscriberSelect+` WHERE s.list_id=? AND s.active=1 ORDER BY m.id`, listID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []listcore.Subscriber
+	for rows.Next() {
+		sub, err := scanSubscriber(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, sub)
+	}
+	return out, rows.Err()
+}
+
+// ---- messages ----
+
+func (s *Store) SaveMessage(ctx context.Context, m listcore.StoredMessage, recipients []int64) (int64, bool, error) {
+	var id int64
+	var created bool
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO messages
+			(list_id, parent_id, sender_member_id, original_message_id, our_message_id, from_email, from_name,
+			 subject, body_text, body_html, disposition, hold_reason, aligned, received_at)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			m.ListID, nullID(m.ParentID), nullID(m.SenderMemberID), m.OriginalMessageID, m.OurMessageID,
+			m.FromEmail, m.FromName, m.Subject, m.Text, m.HTML, m.Disposition, m.HoldReason, b2i(m.Aligned),
+			m.ReceivedAt.Unix())
+		if err != nil {
+			return err
+		}
+		n, _ := res.RowsAffected()
+		disp := m.Disposition
+		if n == 1 {
+			created = true
+			id, _ = res.LastInsertId()
+			for _, set := range []struct {
+				inline bool
+				list   []listcore.Attachment
+			}{{false, m.Attachments}, {true, m.Inline}} {
+				for _, a := range set.list {
+					if _, err := tx.ExecContext(ctx, `INSERT INTO attachments (message_id, inline, filename, content_type, content_id, data)
+						VALUES (?,?,?,?,?,?)`, id, b2i(set.inline), a.Filename, a.ContentType, a.ContentID, a.Data); err != nil {
+						return err
+					}
+				}
+			}
+		} else if err := tx.QueryRowContext(ctx, `SELECT id, disposition FROM messages WHERE list_id=? AND original_message_id=?`,
+			m.ListID, m.OriginalMessageID).Scan(&id, &disp); err != nil {
+			return err
+		}
+		if disp != listcore.Accepted {
+			return nil
+		}
+		for _, r := range recipients {
+			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO outbox (id, message_id, member_id, state) VALUES (?,?,?,'pending')`,
+				strconv.FormatInt(id, 10)+"-"+strconv.FormatInt(r, 10), id, r); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return id, created, err
+}
+
+const messageSelect = `SELECT id, list_id, COALESCE(parent_id,0), COALESCE(sender_member_id,0), original_message_id,
+	our_message_id, from_email, from_name, subject, body_text, body_html, disposition, hold_reason, aligned, received_at
+	FROM messages`
+
+func scanMessage(r scanner) (listcore.StoredMessage, error) {
+	var m listcore.StoredMessage
+	var aligned int
+	var ts int64
+	err := r.Scan(&m.ID, &m.ListID, &m.ParentID, &m.SenderMemberID, &m.OriginalMessageID, &m.OurMessageID,
+		&m.FromEmail, &m.FromName, &m.Subject, &m.Text, &m.HTML, &m.Disposition, &m.HoldReason, &aligned, &ts)
+	m.Aligned = aligned != 0
+	m.ReceivedAt = time.Unix(ts, 0).UTC()
+	return m, err
+}
+
+func (s *Store) loadAttachments(ctx context.Context, m *listcore.StoredMessage) error {
+	rows, err := s.db.QueryContext(ctx, `SELECT inline, filename, content_type, content_id, data FROM attachments WHERE message_id=? ORDER BY id`, m.ID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var a listcore.Attachment
+		var inline int
+		if err := rows.Scan(&inline, &a.Filename, &a.ContentType, &a.ContentID, &a.Data); err != nil {
+			return err
+		}
+		if inline != 0 {
+			m.Inline = append(m.Inline, a)
+		} else {
+			m.Attachments = append(m.Attachments, a)
+		}
+	}
+	return rows.Err()
+}
+
+func (s *Store) one(ctx context.Context, where string, args ...any) (listcore.StoredMessage, error) {
+	m, err := scanMessage(s.db.QueryRowContext(ctx, messageSelect+where, args...))
+	if err != nil {
+		return m, notFound(err)
+	}
+	return m, s.loadAttachments(ctx, &m)
+}
+
+func (s *Store) FindByMessageID(ctx context.Context, listID int64, id string) (listcore.StoredMessage, error) {
+	return s.one(ctx, ` WHERE list_id=? AND (original_message_id=? OR our_message_id=?) ORDER BY id LIMIT 1`, listID, id, id)
+}
+
+func (s *Store) MessageByID(ctx context.Context, id int64) (listcore.StoredMessage, error) {
+	return s.one(ctx, ` WHERE id=?`, id)
+}
+
+func (s *Store) Ancestors(ctx context.Context, messageID int64) ([]listcore.StoredMessage, error) {
+	rows, err := s.db.QueryContext(ctx, `WITH RECURSIVE chain(id, parent_id, depth) AS (
+		SELECT id, parent_id, 0 FROM messages WHERE id=?
+		UNION ALL
+		SELECT m.id, m.parent_id, c.depth+1 FROM messages m JOIN chain c ON m.id = c.parent_id WHERE c.depth < 1000
+	) SELECT id FROM chain WHERE id != ? ORDER BY depth DESC`, messageID, messageID)
+	if err != nil {
+		return nil, err
+	}
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	var out []listcore.StoredMessage
+	for _, id := range ids {
+		m, err := s.MessageByID(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, nil
+}
+
+func (s *Store) CountAccepted(ctx context.Context, listID, senderMemberID int64, since time.Time) (int, error) {
+	q := `SELECT COUNT(*) FROM messages WHERE list_id=? AND disposition='accepted' AND received_at>=?`
+	args := []any{listID, since.Unix()}
+	if senderMemberID != 0 {
+		q += ` AND sender_member_id=?`
+		args = append(args, senderMemberID)
+	}
+	var n int
+	err := s.db.QueryRowContext(ctx, q, args...).Scan(&n)
+	return n, err
+}
+
+// ---- outbox ----
+
+func (s *Store) ClaimOutbox(ctx context.Context, limit int) ([]listcore.OutboxItem, error) {
+	var items []listcore.OutboxItem
+	now := s.now().Unix()
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		// A stale lease on an item that has used all its attempts is terminal.
+		if _, err := tx.ExecContext(ctx, `UPDATE outbox SET state='failed', last_error='lease expired after max attempts'
+			WHERE state='sending' AND lease_until<=? AND attempts>=?`, now, listcore.MaxOutboxAttempts); err != nil {
+			return err
+		}
+		rows, err := tx.QueryContext(ctx, `SELECT id, message_id, member_id, attempts FROM outbox
+			WHERE (state='pending' OR (state='sending' AND lease_until<=?)) AND attempts<?
+			ORDER BY message_id, member_id LIMIT ?`, now, listcore.MaxOutboxAttempts, limit)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var it listcore.OutboxItem
+			if err := rows.Scan(&it.ID, &it.MessageID, &it.MemberID, &it.Attempts); err != nil {
+				rows.Close()
+				return err
+			}
+			items = append(items, it)
+		}
+		rows.Close()
+		for i := range items {
+			items[i].Attempts++
+			if _, err := tx.ExecContext(ctx, `UPDATE outbox SET state='sending', lease_until=?, attempts=? WHERE id=?`,
+				now+int64(leaseDuration/time.Second), items[i].Attempts, items[i].ID); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return items, err
+}
+
+func (s *Store) CompleteOutbox(ctx context.Context, id, providerID string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE outbox SET state='sent', provider_id=?, last_error='' WHERE id=?`, providerID, id)
+	return err
+}
+
+func (s *Store) FailOutbox(ctx context.Context, id, reason string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE outbox SET last_error=?,
+		state = CASE WHEN attempts >= ? THEN 'failed' ELSE 'pending' END WHERE id=?`,
+		strings.TrimSpace(reason), listcore.MaxOutboxAttempts, id)
+	return err
+}
