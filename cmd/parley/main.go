@@ -75,7 +75,7 @@ func run(log *slog.Logger) error {
 	}
 	rc := resend.Config{APIKey: c.APIKey}
 	p := &listcore.Pipeline{
-		Store: st, Sender: resend.NewSender(rc), Now: time.Now, NewID: newID,
+		Store: st, Sender: resend.NewSender(rc), Now: time.Now, NewID: newID, Log: log,
 		// Placeholder links: the pages behind them (magic-link unsubscribe and
 		// manage) are not built yet and these URLs are not signed.
 		Links: func(s listcore.Subscriber) (string, string) {

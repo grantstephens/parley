@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strings"
 	"sync"
@@ -20,6 +21,8 @@ type Pipeline struct {
 	Now    func() time.Time
 	NewID  func() string
 	Links  func(Subscriber) (unsubscribe, manage string)
+	// Log receives operational events (send failures). Nil is silent.
+	Log *slog.Logger
 
 	// postMu makes the rate-limit check and the save one step, so concurrent
 	// webhooks cannot slip past a limit together (single-process deployment).
@@ -294,38 +297,55 @@ func (p *Pipeline) Deliver(ctx context.Context, limit int) (int, error) {
 			byID[out.ID] = it
 		}
 	}
-	if len(batch) == 0 {
-		return 0, firstErr
-	}
-	results := p.Sender.SendBatch(ctx, batch)
-	seen := map[string]bool{}
+	// Send in small chunks and acknowledge each before the next: the provider
+	// reports a message's real Message-ID within about a second, and a reply
+	// can only be threaded once the outbox row holds the provider id.
 	sent := 0
-	for _, r := range results {
-		it, ok := byID[r.ID]
-		if !ok || seen[r.ID] {
-			continue
-		}
-		seen[r.ID] = true
-		if r.Err != nil {
-			if r.Permanent {
-				note(ignoreLost(p.Store.AbandonOutbox(ctx, it, r.Err.Error())))
-			} else {
-				fail(it, r.Err.Error())
+	for len(batch) > 0 {
+		n := min(sendChunk, len(batch))
+		chunk := batch[:n]
+		batch = batch[n:]
+		results := p.Sender.SendBatch(ctx, chunk)
+		seen := map[string]bool{}
+		for _, r := range results {
+			it, ok := byID[r.ID]
+			if !ok || seen[r.ID] {
+				continue
 			}
-			continue
+			seen[r.ID] = true
+			if r.Err != nil {
+				p.logSendFailure(it, r)
+				if r.Permanent {
+					note(ignoreLost(p.Store.AbandonOutbox(ctx, it, r.Err.Error())))
+				} else {
+					fail(it, r.Err.Error())
+				}
+				continue
+			}
+			if err := p.Store.CompleteOutbox(ctx, it, r.ProviderID); err != nil {
+				note(ignoreLost(err))
+				continue
+			}
+			sent++
 		}
-		if err := p.Store.CompleteOutbox(ctx, it, r.ProviderID); err != nil {
-			note(ignoreLost(err))
-			continue
-		}
-		sent++
-	}
-	for id, it := range byID {
-		if !seen[id] {
-			fail(it, "provider returned no result")
+		for _, m := range chunk {
+			if !seen[m.ID] {
+				fail(byID[m.ID], "provider returned no result")
+			}
 		}
 	}
 	return sent, firstErr
+}
+
+// sendChunk is how many messages go to the provider before their outbox rows
+// are acknowledged.
+const sendChunk = 8
+
+func (p *Pipeline) logSendFailure(it OutboxItem, r SendResult) {
+	if p.Log == nil {
+		return
+	}
+	p.Log.Warn("send failed", "outbox_id", it.ID, "attempt", it.Attempts, "permanent", r.Permanent, "err", r.Err.Error())
 }
 
 // threadCtx is what every recipient of one message shares; it is loaded once
@@ -381,7 +401,8 @@ func (p *Pipeline) render(ctx context.Context, it OutboxItem, cache map[int64]*t
 	if err != nil {
 		return out, false, err
 	}
-	if !sub.Sub.Active {
+	// Suppressed: delivery to this address has stopped (hard bounce, complaint).
+	if !sub.Sub.Active || sub.Sub.Suppressed {
 		return out, true, nil
 	}
 	// A non-member's self-chosen name is unverified, so they get the neutral label.

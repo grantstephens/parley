@@ -370,6 +370,27 @@ func TestDecodeTooLargeAttachment(t *testing.T) {
 	}
 }
 
+func TestDecodeCapsTotalAttachmentBytes(t *testing.T) {
+	email := fixture(t, "received-20mb-attachment.json")
+	e := newInbound(t, email)
+	e.dec.c.MaxTotalAttachmentBytes = 5 << 20
+	var list []any
+	var meta []map[string]any
+	for i, name := range []string{"a.bin", "b.bin", "c.bin"} {
+		path := "/att/" + name
+		e.files[path] = bytes.Repeat([]byte("x"), 2<<20)
+		id := "att-" + name
+		list = append(list, map[string]any{"id": id, "filename": name, "content_type": "application/octet-stream", "content_id": nil, "size": 2 << 20})
+		meta = append(meta, map[string]any{"id": id, "download_url": e.cdn.URL + path})
+		_ = i
+	}
+	email["attachments"] = list
+	e.atts = meta
+	if _, err := e.decode(); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("6 MB of attachments under a 5 MB total cap: %v", err)
+	}
+}
+
 func TestDecodeInboundRequiresValidSignature(t *testing.T) {
 	e := newInbound(t, fixture(t, "received-forged-auth-results.json"))
 	body := `{"type":"email.received","created_at":"2026-11-26T12:00:00Z","data":{"email_id":"e1","received_for":["test@flashflood.xyz"]}}`

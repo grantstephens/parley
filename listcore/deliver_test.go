@@ -1,8 +1,11 @@
 package listcore_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -137,7 +140,7 @@ func TestDeliverRetriesFailedSendsThenGivesUp(t *testing.T) {
 	gk.FailNext(1000)
 	for i := 0; i < listcore.MaxOutboxAttempts; i++ {
 		g.deliver()
-		*g.now = g.now.Add(time.Hour)
+		*g.now = g.now.Add(9 * time.Hour)
 	}
 	gk.FailNext(0)
 	*g.now = g.now.Add(time.Hour)
@@ -374,5 +377,87 @@ func TestHandleDeliveryIsIdempotent(t *testing.T) {
 	}
 	if sub, _ := f.st.SubscriberByMemberID(f.ctx, f.list.ID, f.dee.Member.ID); !sub.Sub.Active {
 		t.Fatal("a soft bounce suppressed a member")
+	}
+}
+
+func TestSuppressedMemberCanStillPost(t *testing.T) {
+	f := newFx(t)
+	f.withFake()
+	if err := f.st.SuppressMember(f.ctx, f.jane.Member.Email, "hard bounce"); err != nil {
+		t.Fatal(err)
+	}
+	if r := f.ingest(f.msg("jane@members.example.org", "<s1@x>")); r.Disposition != listcore.Accepted {
+		t.Fatalf("a bounced member's post was %+v; suppression stops delivery to them, not their right to post", r)
+	}
+}
+
+// orderStore and orderSender record whether each send is acknowledged before
+// the next one starts.
+type orderLog struct{ events []string }
+
+type orderStore struct {
+	listcore.Store
+	log *orderLog
+}
+
+func (s *orderStore) CompleteOutbox(ctx context.Context, it listcore.OutboxItem, pid string) error {
+	s.log.events = append(s.log.events, "C")
+	return s.Store.CompleteOutbox(ctx, it, pid)
+}
+
+type orderSender struct {
+	listcore.Sender
+	log *orderLog
+}
+
+func (s *orderSender) SendBatch(ctx context.Context, m []listcore.OutboundMessage) []listcore.SendResult {
+	s.log.events = append(s.log.events, fmt.Sprintf("S%d", len(m)))
+	return s.Sender.SendBatch(ctx, m)
+}
+
+func TestDeliverAcknowledgesEachChunkBeforeSendingTheNext(t *testing.T) {
+	f := newFx(t)
+	log := &orderLog{}
+	f.p.Sender = &orderSender{Sender: fake.New(), log: log}
+	f.p.Store = &orderStore{Store: f.st, log: log}
+	for i := 0; i < 20; i++ {
+		if _, err := f.st.AddMember(f.ctx, f.list.ID, listcore.Member{Email: fmt.Sprintf("m%d@members.example.org", i), DisplayName: "M"}, listcore.RoleMember, listcore.ModeAll); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.ingest(f.msg("jane@members.example.org", "<big@x>"))
+	f.deliver()
+	sent, acked := 0, 0
+	for _, e := range log.events {
+		if e == "C" {
+			acked++
+			continue
+		}
+		var n int
+		fmt.Sscanf(e, "S%d", &n)
+		if n > 8 {
+			t.Fatalf("a send of %d messages; chunks are 8 so a reply to the first recipient can thread quickly", n)
+		}
+		if acked != sent {
+			t.Fatalf("started a send with %d of %d earlier sends still unacknowledged: %v", sent-acked, sent, log.events)
+		}
+		sent += n
+	}
+	if sent != 22 || acked != 22 {
+		t.Fatalf("sent %d acked %d, want 22 each: %v", sent, acked, log.events)
+	}
+}
+
+func TestDeliverLogsEverySendFailure(t *testing.T) {
+	f := newFx(t)
+	fk := f.withFake()
+	var buf bytes.Buffer
+	f.p.Log = slog.New(slog.NewTextHandler(&buf, nil))
+	f.ingest(f.msg("jane@members.example.org", "<m1@x>"))
+	fk.FailNext(1)
+	f.deliver()
+	out := buf.String()
+	if !strings.Contains(out, "send failed") || !strings.Contains(out, "simulated send failure") || !strings.Contains(out, "outbox_id=") {
+		t.Fatalf("failure not logged with its reason and item id: %q", out)
 	}
 }

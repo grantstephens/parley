@@ -149,7 +149,9 @@ func TestSendClassifiesErrors(t *testing.T) {
 	}{
 		{"validation", 422, `{"name":"validation_error","message":"bad to"}`, true},
 		{"body changed", 409, `{"name":"invalid_idempotent_request","message":"x"}`, true},
-		{"forbidden", 403, `{"name":"forbidden","message":"x"}`, true},
+		{"bad request", 400, `{"name":"validation_error","message":"x"}`, true},
+		{"revoked key", 401, `{"name":"invalid_api_key","message":"x"}`, false},
+		{"unverified domain or no user agent", 403, `{"name":"forbidden","message":"x"}`, false},
 		{"server", 500, `{"name":"internal_server_error","message":"x"}`, false},
 		{"daily quota", 429, `{"name":"daily_quota_exceeded","message":"x"}`, false},
 		{"concurrent", 409, `{"name":"concurrent_idempotent_requests","message":"x"}`, false},
@@ -220,5 +222,19 @@ func TestSendStopsWhenContextIsCancelled(t *testing.T) {
 	res := sender(srv).SendBatch(ctx, []listcore.OutboundMessage{msg("1-2"), msg("2-2")})
 	if len(res) != 2 || res[0].Err == nil || res[1].Err == nil {
 		t.Fatalf("%+v", res)
+	}
+}
+
+func TestAccountLevelErrorStopsTheBatch(t *testing.T) {
+	a, srv := newAPI(t)
+	a.status = func(int) (int, string) { return 401, `{"name":"invalid_api_key","message":"revoked"}` }
+	res := sender(srv).SendBatch(context.Background(), []listcore.OutboundMessage{msg("1-2"), msg("2-2"), msg("3-2")})
+	if len(a.reqs) != 1 {
+		t.Fatalf("%d requests: a rejected key must not be hammered once per recipient", len(a.reqs))
+	}
+	for i, r := range res {
+		if r.Err == nil || r.Permanent {
+			t.Errorf("result %d: err=%v permanent=%v, want a transient error", i, r.Err, r.Permanent)
+		}
 	}
 }

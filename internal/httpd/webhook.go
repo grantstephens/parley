@@ -2,6 +2,7 @@
 package httpd
 
 import (
+	"context"
 	"errors"
 	"io"
 	"log/slog"
@@ -88,8 +89,16 @@ func (h *Webhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
+// processTimeout bounds fetching and ingesting one inbound mail.
+const processTimeout = 5 * time.Minute
+
 func (h *Webhook) received(w http.ResponseWriter, r *http.Request, ev resend.Event) {
-	msgs, err := h.D.FromEvent(r.Context(), ev)
+	// Svix hangs up on a slow endpoint, which cancels the request context. The
+	// work is idempotent and the retry would be just as slow, so finish it on a
+	// context that outlives the connection.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), processTimeout)
+	defer cancel()
+	msgs, err := h.D.FromEvent(ctx, ev)
 	switch {
 	case errors.Is(err, resend.ErrTooLarge):
 		h.Log.Warn("inbound attachment over the download cap; message not ingested", "svix_id", ev.SvixID)
@@ -101,7 +110,7 @@ func (h *Webhook) received(w http.ResponseWriter, r *http.Request, ev resend.Eve
 		return
 	}
 	for _, m := range msgs {
-		res, err := h.P.Ingest(r.Context(), m)
+		res, err := h.P.Ingest(ctx, m)
 		if err != nil {
 			h.Log.Error("ingest failed", "svix_id", ev.SvixID, "err", err)
 			http.Error(w, "error", http.StatusInternalServerError)

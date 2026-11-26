@@ -14,7 +14,7 @@ var ErrLostLease = errors.New("listcore: outbox lease lost")
 
 // MaxOutboxAttempts is how many claims an outbox item gets before it is
 // terminally failed.
-const MaxOutboxAttempts = 5
+const MaxOutboxAttempts = 7
 
 type StoredMessage struct {
 	ID, ListID, ParentID, SenderMemberID int64 // SenderMemberID is 0 for a non-member

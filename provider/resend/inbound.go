@@ -206,13 +206,17 @@ func (d *Decoder) attachments(ctx context.Context, emailID string, e receivedEma
 	for _, a := range list.Data {
 		urls[a.ID] = a.DownloadURL
 	}
+	var total int64
 	for _, a := range e.Attachments {
-		if a.Size > d.c.MaxAttachmentBytes {
+		if a.Size > d.c.MaxAttachmentBytes || total+a.Size > d.c.MaxTotalAttachmentBytes {
 			return ErrTooLarge
 		}
 		data, err := d.download(ctx, urls[a.ID])
 		if err != nil {
 			return err
+		}
+		if total += int64(len(data)); total > d.c.MaxTotalAttachmentBytes {
+			return ErrTooLarge
 		}
 		att := listcore.Attachment{Filename: a.Filename, ContentType: a.ContentType, Data: data}
 		if a.ContentID != nil && *a.ContentID != "" {

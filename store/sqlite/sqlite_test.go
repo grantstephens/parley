@@ -6,6 +6,7 @@ import (
 	"errors"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -231,7 +232,7 @@ func TestFailOutboxBecomesTerminalAfterMaxAttempts(t *testing.T) {
 		if err := e.s.FailOutbox(e.ctx, items[0], "boom"); err != nil {
 			t.Fatal(err)
 		}
-		*e.now = e.now.Add(time.Hour)
+		*e.now = e.now.Add(9 * time.Hour)
 	}
 	*e.now = e.now.Add(time.Hour)
 	if got, _ := e.s.ClaimOutbox(e.ctx, 10); len(got) != 0 {
@@ -406,7 +407,7 @@ func TestMailboxMessageIDs(t *testing.T) {
 	}
 }
 
-func TestSuppressedMemberIsInactiveEverywhere(t *testing.T) {
+func TestSuppressedMemberIsNotDeliveredToButStaysActive(t *testing.T) {
 	e := newEnv(t)
 	a := e.member(t, "a@members.example.org")
 	e.member(t, "b@members.example.org")
@@ -418,11 +419,58 @@ func TestSuppressedMemberIsInactiveEverywhere(t *testing.T) {
 	}
 	act, _ := e.s.ActiveSubscribers(e.ctx, e.list.ID)
 	if len(act) != 1 || act[0].Member.Email != "b@members.example.org" {
-		t.Fatalf("active = %+v", act)
+		t.Fatalf("delivery list = %+v", act)
 	}
 	byID, _ := e.s.SubscriberByMemberID(e.ctx, e.list.ID, a.Member.ID)
 	byEmail, _ := e.s.Subscriber(e.ctx, e.list.ID, "a@members.example.org")
-	if byID.Sub.Active || byEmail.Sub.Active {
-		t.Fatalf("suppressed member still active: %+v %+v", byID.Sub, byEmail.Sub)
+	for _, sub := range []listcore.Subscription{byID.Sub, byEmail.Sub} {
+		if !sub.Suppressed || !sub.Active {
+			t.Fatalf("a suppressed member is still a member (Active) but flagged Suppressed: %+v", sub)
+		}
+	}
+}
+
+func TestRetryScheduleSpansHalfADayInsideTheIdempotencyWindow(t *testing.T) {
+	want := []time.Duration{30 * time.Second, 2 * time.Minute, 10 * time.Minute, time.Hour, 4 * time.Hour, 8 * time.Hour}
+	var total time.Duration
+	for i, w := range want {
+		if got := backoff(i + 1); got != w {
+			t.Errorf("backoff(%d) = %v, want %v", i+1, got, w)
+		}
+		total += w
+	}
+	if listcore.MaxOutboxAttempts != len(want)+1 {
+		t.Errorf("MaxOutboxAttempts = %d, want %d", listcore.MaxOutboxAttempts, len(want)+1)
+	}
+	if total >= 24*time.Hour {
+		t.Errorf("schedule %v outlives Resend's 24h idempotency retention", total)
+	}
+}
+
+func TestOutboxLookupsUseIndexes(t *testing.T) {
+	e := newEnv(t)
+	for name, q := range map[string]string{
+		"find by provider message id": sqlOutboxByProviderMessageID,
+		"record provider message id":  sqlRecordProviderMessageID,
+		"mailbox ids":                 sqlMailboxProviderIDs,
+	} {
+		args := strings.Count(q, "?")
+		in := make([]any, args)
+		for i := range in {
+			in[i] = "x"
+		}
+		rows, err := e.s.db.QueryContext(e.ctx, "EXPLAIN QUERY PLAN "+q, in...)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		for rows.Next() {
+			var id, parent, unused int
+			var detail string
+			rows.Scan(&id, &parent, &unused, &detail)
+			if strings.HasPrefix(detail, "SCAN outbox") {
+				t.Errorf("%s does a full table scan: %s", name, detail)
+			}
+		}
+		rows.Close()
 	}
 }

@@ -200,6 +200,60 @@ func TestSentEventBeforeCompleteIsRetriedThenRecorded(t *testing.T) {
 	if w := e.post("msg_2", now.Add(5*time.Second), body); w.Code != 200 {
 		t.Fatalf("retry status %d", w.Code)
 	}
+	m, _ := e.st.FindByMessageID(context.Background(), e.list.ID, "<orig-1@members.example.org>")
+	if got, _ := e.st.MailboxMessageIDs(context.Background(), e.bob.Member.ID, []int64{m.ID}); got[m.ID] != "<c1@amazonses.example>" {
+		t.Fatalf("the retried event recorded nothing: %v", got)
+	}
+}
+
+func TestRevokedKeyThenRestoredStillDelivers(t *testing.T) {
+	e := newEnv(t)
+	var mu sync.Mutex
+	status, keys := 401, []string{}
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		keys = append(keys, r.Header.Get("Idempotency-Key"))
+		if status != 200 {
+			w.WriteHeader(status)
+			io.WriteString(w, `{"name":"invalid_api_key","message":"API key is invalid"}`)
+			return
+		}
+		io.WriteString(w, `{"id":"re-1"}`)
+	}))
+	defer api.Close()
+	e.p.Sender = resend.NewSender(resend.Config{APIKey: "re_k", BaseURL: api.URL, RatePerSecond: 1000})
+	e.post("msg_1", now, received())
+
+	if n, _ := e.p.Deliver(context.Background(), 10); n != 0 {
+		t.Fatalf("sent %d with a revoked key", n)
+	}
+	saved := now
+	t.Cleanup(func() { now = saved })
+	now = now.Add(2 * time.Hour) // past the first backoff
+	mu.Lock()
+	status = 200
+	mu.Unlock()
+	if n, err := e.p.Deliver(context.Background(), 10); err != nil || n != 1 {
+		t.Fatalf("after the key was restored: sent %d, err %v; a rotated key must not lose the outbox", n, err)
+	}
+	if len(keys) != 2 || keys[0] != keys[1] {
+		t.Fatalf("idempotency keys across the retry: %v", keys)
+	}
+}
+
+func TestReceivedProcessingSurvivesClientDisconnect(t *testing.T) {
+	e := newEnv(t)
+	body := received()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // Svix hung up before we answered
+	r := httptest.NewRequest("POST", "/webhooks/resend", strings.NewReader(body)).WithContext(ctx)
+	r.Header = sign("msg_1", now, body)
+	w := httptest.NewRecorder()
+	e.h.ServeHTTP(w, r)
+	if _, err := e.st.FindByMessageID(context.Background(), e.list.ID, "<orig-1@members.example.org>"); err != nil {
+		t.Fatalf("a disconnected sender aborted ingest (status %d): %v", w.Code, err)
+	}
 }
 
 func TestStaleSentEventForUnknownMailIs200(t *testing.T) {

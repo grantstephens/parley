@@ -149,7 +149,7 @@ func (s *Store) ListByID(ctx context.Context, id int64) (listcore.List, error) {
 }
 
 const subscriberSelect = `SELECT m.id, m.email, m.display_name, m.show_address,
-	s.list_id, s.role, s.can_post, s.mode, (s.active AND x.email IS NULL)
+	s.list_id, s.role, s.can_post, s.mode, s.active, (x.email IS NOT NULL)
 	FROM subscriptions s JOIN members m ON m.id = s.member_id
 	LEFT JOIN suppressions x ON x.email = m.email`
 
@@ -157,16 +157,17 @@ type scanner interface{ Scan(...any) error }
 
 func scanSubscriber(r scanner) (listcore.Subscriber, error) {
 	var sub listcore.Subscriber
-	var show, active int
+	var show, active, suppressed int
 	var canPost sql.NullInt64
 	err := r.Scan(&sub.Member.ID, &sub.Member.Email, &sub.Member.DisplayName, &show,
-		&sub.Sub.ListID, &sub.Sub.Role, &canPost, &sub.Sub.Mode, &active)
+		&sub.Sub.ListID, &sub.Sub.Role, &canPost, &sub.Sub.Mode, &active, &suppressed)
 	if err != nil {
 		return sub, err
 	}
 	sub.Member.ShowAddress = show != 0
 	sub.Sub.MemberID = sub.Member.ID
 	sub.Sub.Active = active != 0
+	sub.Sub.Suppressed = suppressed != 0
 	if canPost.Valid {
 		v := canPost.Int64 != 0
 		sub.Sub.CanPost = &v
@@ -312,9 +313,18 @@ func (s *Store) one(ctx context.Context, where string, args ...any) (listcore.St
 	return m, s.loadAttachments(ctx, &m)
 }
 
+// The outbox lookups added for provider Message-IDs. They are constants so a
+// test can ask SQLite for their query plans and fail on a full table scan.
+const (
+	sqlOutboxByProviderMessageID = `SELECT message_id FROM outbox WHERE provider_message_id=? AND provider_message_id != ''`
+	sqlRecordProviderMessageID   = `UPDATE outbox SET provider_message_id=? WHERE provider_id=? AND provider_id != ''`
+	sqlMailboxProviderIDs        = `SELECT message_id, provider_message_id FROM outbox
+		WHERE member_id=? AND provider_message_id != '' AND message_id IN (?)`
+)
+
 func (s *Store) FindByMessageID(ctx context.Context, listID int64, id string) (listcore.StoredMessage, error) {
 	return s.one(ctx, ` WHERE list_id=? AND (original_message_id=? OR our_message_id=? OR
-		id IN (SELECT message_id FROM outbox WHERE provider_message_id=?)) ORDER BY id LIMIT 1`, listID, id, id, id)
+		id IN (`+sqlOutboxByProviderMessageID+`)) ORDER BY id LIMIT 1`, listID, id, id, id)
 }
 
 func (s *Store) MessageByID(ctx context.Context, id int64) (listcore.StoredMessage, error) {
@@ -415,12 +425,19 @@ func (s *Store) CompleteOutbox(ctx context.Context, it listcore.OutboxItem, prov
 	return lostLease(res, err)
 }
 
-// backoff is 30s doubling per attempt: 30s, 1m, 2m, 4m.
+// retryDelays are the waits after attempts 1..6: 30s, 2m, 10m, 1h, 4h, 8h.
+// They total 13h12m, so a mail that finally succeeds is still inside Resend's
+// 24-hour idempotency window and cannot be sent twice.
+var retryDelays = []time.Duration{30 * time.Second, 2 * time.Minute, 10 * time.Minute, time.Hour, 4 * time.Hour, 8 * time.Hour}
+
 func backoff(attempts int) time.Duration {
 	if attempts < 1 {
 		attempts = 1
 	}
-	return 30 * time.Second << (attempts - 1)
+	if attempts > len(retryDelays) {
+		attempts = len(retryDelays)
+	}
+	return retryDelays[attempts-1]
 }
 
 func (s *Store) FailOutbox(ctx context.Context, it listcore.OutboxItem, reason string) error {
@@ -448,7 +465,7 @@ func (s *Store) AbandonOutbox(ctx context.Context, it listcore.OutboxItem, reaso
 }
 
 func (s *Store) RecordProviderMessageID(ctx context.Context, providerID, messageID string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE outbox SET provider_message_id=? WHERE provider_id=? AND provider_id != ''`,
+	res, err := s.db.ExecContext(ctx, sqlRecordProviderMessageID,
 		listcore.NormaliseMessageID(messageID), providerID)
 	if err != nil {
 		return err
@@ -493,8 +510,7 @@ func (s *Store) MailboxMessageIDs(ctx context.Context, memberID int64, messageID
 	if err := collect(`SELECT id, original_message_id FROM messages WHERE sender_member_id=? AND id IN (` + marks + `)`); err != nil {
 		return nil, err
 	}
-	if err := collect(`SELECT message_id, provider_message_id FROM outbox
-		WHERE member_id=? AND provider_message_id != '' AND message_id IN (` + marks + `)`); err != nil {
+	if err := collect(strings.Replace(sqlMailboxProviderIDs, "IN (?)", "IN ("+marks+")", 1)); err != nil {
 		return nil, err
 	}
 	return out, nil

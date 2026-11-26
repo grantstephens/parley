@@ -119,6 +119,9 @@ type Subscription struct {
 	CanPost          *bool
 	Mode             DeliveryMode
 	Active           bool
+	// Suppressed means delivery to this address has stopped (hard bounce or
+	// complaint). The member keeps their membership and their right to post.
+	Suppressed bool
 }
 
 type Subscriber struct {

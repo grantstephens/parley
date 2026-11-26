@@ -77,14 +77,20 @@ func toRequest(m listcore.OutboundMessage) sendRequest {
 
 func (s *Sender) SendBatch(ctx context.Context, msgs []listcore.OutboundMessage) []listcore.SendResult {
 	out := make([]listcore.SendResult, 0, len(msgs))
+	var stopped error
 	for _, m := range msgs {
 		res := listcore.SendResult{ID: m.ID}
-		if err := s.pace(ctx); err != nil {
+		if stopped != nil {
+			res.Err = stopped
+		} else if err := s.pace(ctx); err != nil {
 			res.Err = err
 		} else {
 			res.ProviderID, res.Err = s.sendOne(ctx, m)
 			var ae *APIError
 			res.Permanent = res.Err != nil && errors.As(res.Err, &ae) && isPermanent(ae)
+			if accountLevel(res.Err) {
+				stopped = res.Err
+			}
 		}
 		out = append(out, res)
 	}
@@ -148,14 +154,23 @@ func isQuota(e *APIError) bool {
 }
 
 // isPermanent: the provider rejected this message itself, so retrying cannot
-// help. Rate limits, server errors and a concurrent duplicate request are
-// transient.
+// help. Only a malformed request (400, 422) or a changed body under a used
+// idempotency key (409) qualifies. Everything else, 401 and 403 included
+// (revoked key, lapsed domain verification), is a fault in our account or in
+// Resend, not in the message, and a retry after it is fixed must still work.
 func isPermanent(e *APIError) bool {
-	switch {
-	case e.Status == 429, e.Status >= 500:
-		return false
-	case e.Status == 409 && e.Name == "concurrent_idempotent_requests":
-		return false
+	switch e.Status {
+	case 400, 422:
+		return true
+	case 409:
+		return e.Name != "concurrent_idempotent_requests"
 	}
-	return e.Status >= 400
+	return false
+}
+
+// accountLevel errors affect every message equally, so the rest of the batch
+// is not sent: there is no point hammering the API once per recipient.
+func accountLevel(err error) bool {
+	var ae *APIError
+	return errors.As(err, &ae) && (ae.Status == 401 || ae.Status == 403)
 }

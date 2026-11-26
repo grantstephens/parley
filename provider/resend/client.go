@@ -30,6 +30,9 @@ type Config struct {
 	Retries int
 	// MaxAttachmentBytes caps one downloaded inbound attachment (default 25 MB).
 	MaxAttachmentBytes int64
+	// MaxTotalAttachmentBytes caps all attachments of one inbound mail together
+	// (default 40 MB).
+	MaxTotalAttachmentBytes int64
 	// AllowURL overrides which download URLs the inbound decoder may fetch.
 	// Production leaves it nil (https on *.resend.app only); tests point it
 	// at a local server.
@@ -55,6 +58,9 @@ func (c Config) withDefaults() Config {
 	}
 	if c.MaxAttachmentBytes <= 0 {
 		c.MaxAttachmentBytes = 25 << 20
+	}
+	if c.MaxTotalAttachmentBytes <= 0 {
+		c.MaxTotalAttachmentBytes = 40 << 20
 	}
 	return c
 }
