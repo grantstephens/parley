@@ -1,0 +1,140 @@
+package listcore
+
+import (
+	"path"
+	"strings"
+)
+
+type Decision struct {
+	Disposition Disposition
+	Reason      string
+}
+
+// ListIDValue is the bare List-Id identifier for a list: the list address with
+// "@" replaced by ".", e.g. council.lists.example.org.
+func ListIDValue(l List) string {
+	return strings.ToLower(strings.ReplaceAll(l.Address, "@", "."))
+}
+
+func headerValues(h []Header, name string) []string {
+	var out []string
+	for _, x := range h {
+		if strings.EqualFold(x.Name, name) {
+			out = append(out, x.Value)
+		}
+	}
+	return out
+}
+
+// IsLoop reports mail that must be dropped silently: auto-replies, bounces,
+// bulk mail and the list's own output.
+func IsLoop(l List, in InboundMessage) bool {
+	for _, v := range headerValues(in.Headers, "Auto-Submitted") {
+		if !strings.EqualFold(strings.TrimSpace(v), "no") {
+			return true
+		}
+	}
+	if len(headerValues(in.Headers, "X-Autoreply")) > 0 || len(headerValues(in.Headers, "X-Autorespond")) > 0 {
+		return true
+	}
+	for _, v := range headerValues(in.Headers, "Precedence") {
+		switch strings.ToLower(strings.TrimSpace(v)) {
+		case "bulk", "junk", "list":
+			return true
+		}
+	}
+	env := strings.Trim(strings.TrimSpace(in.EnvelopeFrom), "<>")
+	if env == "" {
+		return true
+	}
+	local, _, _ := strings.Cut(env, "@")
+	switch strings.ToLower(local) {
+	case "mailer-daemon", "postmaster":
+		return true
+	}
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(in.ContentType)), "multipart/report") {
+		return true
+	}
+	if strings.EqualFold(in.From.Address, l.Address) {
+		return true
+	}
+	id := ListIDValue(l)
+	for _, v := range headerValues(in.Headers, "List-Id") {
+		v = strings.TrimSpace(v)
+		if i := strings.LastIndexByte(v, '<'); i >= 0 {
+			v = strings.TrimSuffix(v[i+1:], ">")
+		}
+		if strings.EqualFold(strings.TrimSpace(v), id) {
+			return true
+		}
+	}
+	return false
+}
+
+func isStaff(r Role) bool { return r == RoleOwner || r == RoleModerator }
+
+// Authorise decides what happens to a post. sub is nil for a non-member.
+func Authorise(l List, sub *Subscriber, ambiguousFrom bool, v Verdict) Decision {
+	member := sub != nil && sub.Sub.Active
+	if !member && l.NonMemberPolicy == NonMemberReject {
+		return Decision{Disposition: Rejected}
+	}
+	if ambiguousFrom {
+		return Decision{Held, "ambiguous_from"}
+	}
+	if !member {
+		if l.NonMemberPolicy == NonMemberHold {
+			return Decision{Held, "non_member"}
+		}
+		if !v.Aligned {
+			return Decision{Held, "auth_failed"}
+		}
+		return Decision{Disposition: Accepted}
+	}
+	if !v.Aligned {
+		return Decision{Held, "auth_failed"}
+	}
+	switch l.PostPolicy {
+	case PostApprovedPosters:
+		if !isStaff(sub.Sub.Role) && (sub.Sub.CanPost == nil || !*sub.Sub.CanPost) {
+			return Decision{Held, "not_permitted"}
+		}
+	case PostModeratorsOnly:
+		if !isStaff(sub.Sub.Role) {
+			return Decision{Held, "not_permitted"}
+		}
+	}
+	return Decision{Disposition: Accepted}
+}
+
+var blockedExt = map[string]bool{}
+
+func init() {
+	for _, e := range strings.Fields("exe scr bat cmd com js jse vbs vbe wsf hta lnk msi jar ps1 iso img html htm docm xlsm pptm") {
+		blockedExt["."+e] = true
+	}
+}
+
+func sum(as []Attachment) (n int64) {
+	for _, a := range as {
+		n += int64(len(a.Data))
+	}
+	return n
+}
+
+// CheckAttachments applies the list's size caps and the blocked-type list.
+// Accepted means fine; otherwise the post is held.
+func CheckAttachments(l List, in InboundMessage) Decision {
+	for _, a := range in.Attachments {
+		if blockedExt[strings.ToLower(path.Ext(SafeFilename(a.Filename)))] {
+			return Decision{Held, "blocked_attachment_type"}
+		}
+	}
+	if sum(in.Attachments) > l.MaxAttachmentBytes {
+		return Decision{Held, "attachment_too_large"}
+	}
+	if sum(in.Inline) > l.MaxInlineBytes {
+		return Decision{Held, "inline_too_large"}
+	}
+	return Decision{Disposition: Accepted}
+}
