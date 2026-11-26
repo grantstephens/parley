@@ -347,3 +347,82 @@ func TestStoredHeadersRoundTrip(t *testing.T) {
 		t.Fatalf("%+v", got.Headers)
 	}
 }
+
+func TestAbandonOutboxIsTerminalImmediately(t *testing.T) {
+	e := newEnv(t)
+	e.s.SaveMessage(e.ctx, e.msg("<a@x>"), []int64{2})
+	items, _ := e.s.ClaimOutbox(e.ctx, 10)
+	if err := e.s.AbandonOutbox(e.ctx, items[0], "422 invalid to"); err != nil {
+		t.Fatal(err)
+	}
+	*e.now = e.now.Add(24 * time.Hour)
+	if got, _ := e.s.ClaimOutbox(e.ctx, 10); len(got) != 0 {
+		t.Fatalf("abandoned item claimed again: %+v", got)
+	}
+	if err := e.s.AbandonOutbox(e.ctx, items[0], "again"); !errors.Is(err, listcore.ErrLostLease) {
+		t.Fatalf("second abandon = %v, want ErrLostLease", err)
+	}
+}
+
+func TestRecordProviderMessageIDThenFind(t *testing.T) {
+	e := newEnv(t)
+	id, _, _ := e.s.SaveMessage(e.ctx, e.msg("<a@x>"), []int64{2})
+	items, _ := e.s.ClaimOutbox(e.ctx, 10)
+	if err := e.s.CompleteOutbox(e.ctx, items[0], "prov-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.RecordProviderMessageID(e.ctx, "prov-1", "y@amazonses.com"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := e.s.FindByMessageID(e.ctx, e.list.ID, "<y@amazonses.com>")
+	if err != nil || got.ID != id {
+		t.Fatalf("find by provider id: %+v %v", got, err)
+	}
+	if err := e.s.RecordProviderMessageID(e.ctx, "no-such", "<z@amazonses.com>"); !errors.Is(err, listcore.ErrNotFound) {
+		t.Fatalf("unknown provider id = %v, want ErrNotFound", err)
+	}
+}
+
+func TestMailboxMessageIDs(t *testing.T) {
+	e := newEnv(t)
+	a, b := e.member(t, "a@members.example.org"), e.member(t, "b@members.example.org")
+	m1 := e.msg("<m1@a>")
+	m1.SenderMemberID = a.Member.ID
+	id1, _, _ := e.s.SaveMessage(e.ctx, m1, []int64{b.Member.ID})
+	m2 := e.msg("<m2@a>")
+	m2.SenderMemberID = a.Member.ID
+	id2, _, _ := e.s.SaveMessage(e.ctx, m2, nil)
+	items, _ := e.s.ClaimOutbox(e.ctx, 10)
+	e.s.CompleteOutbox(e.ctx, items[0], "prov-b1")
+	e.s.RecordProviderMessageID(e.ctx, "prov-b1", "<b1@amazonses.com>")
+
+	gotB, err := e.s.MailboxMessageIDs(e.ctx, b.Member.ID, []int64{id1, id2})
+	if err != nil || len(gotB) != 1 || gotB[id1] != "<b1@amazonses.com>" {
+		t.Fatalf("recipient mailbox = %v, %v (want only m1 -> provider id)", gotB, err)
+	}
+	gotA, _ := e.s.MailboxMessageIDs(e.ctx, a.Member.ID, []int64{id1, id2})
+	if gotA[id1] != "<m1@a>" || gotA[id2] != "<m2@a>" {
+		t.Fatalf("sender mailbox = %v, want original ids", gotA)
+	}
+}
+
+func TestSuppressedMemberIsInactiveEverywhere(t *testing.T) {
+	e := newEnv(t)
+	a := e.member(t, "a@members.example.org")
+	e.member(t, "b@members.example.org")
+	if err := e.s.SuppressMember(e.ctx, "A@Members.Example.org", "bounce"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.SuppressMember(e.ctx, "a@members.example.org", "bounce"); err != nil {
+		t.Fatalf("second suppress: %v", err)
+	}
+	act, _ := e.s.ActiveSubscribers(e.ctx, e.list.ID)
+	if len(act) != 1 || act[0].Member.Email != "b@members.example.org" {
+		t.Fatalf("active = %+v", act)
+	}
+	byID, _ := e.s.SubscriberByMemberID(e.ctx, e.list.ID, a.Member.ID)
+	byEmail, _ := e.s.Subscriber(e.ctx, e.list.ID, "a@members.example.org")
+	if byID.Sub.Active || byEmail.Sub.Active {
+		t.Fatalf("suppressed member still active: %+v %+v", byID.Sub, byEmail.Sub)
+	}
+}

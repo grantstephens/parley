@@ -68,4 +68,19 @@ type Store interface {
 	// FailOutbox returns the item to pending after an exponential backoff, or
 	// terminal failed once Attempts >= MaxOutboxAttempts.
 	FailOutbox(ctx context.Context, it OutboxItem, reason string) error
+	// AbandonOutbox marks the claimed item terminally failed at once (a
+	// permanent provider error); same lease check as FailOutbox.
+	AbandonOutbox(ctx context.Context, it OutboxItem, reason string) error
+	// RecordProviderMessageID stores the Message-ID the provider gave a sent
+	// mail, found by the provider id CompleteOutbox saved. ErrNotFound if no
+	// outbox row has that provider id (the event can beat CompleteOutbox).
+	RecordProviderMessageID(ctx context.Context, providerID, messageID string) error
+	// MailboxMessageIDs returns, for each stored message, the Message-ID that
+	// member's mailbox holds: the original ID if they sent it, else the
+	// provider ID of their copy. Messages with neither are absent.
+	MailboxMessageIDs(ctx context.Context, memberID int64, messageIDs []int64) (map[int64]string, error)
+	// SuppressMember stops delivery to an address (hard bounce, complaint).
+	// Idempotent and case-insensitive; the subscriber methods then report the
+	// member as inactive.
+	SuppressMember(ctx context.Context, email, reason string) error
 }

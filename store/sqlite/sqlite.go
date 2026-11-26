@@ -149,8 +149,9 @@ func (s *Store) ListByID(ctx context.Context, id int64) (listcore.List, error) {
 }
 
 const subscriberSelect = `SELECT m.id, m.email, m.display_name, m.show_address,
-	s.list_id, s.role, s.can_post, s.mode, s.active
-	FROM subscriptions s JOIN members m ON m.id = s.member_id`
+	s.list_id, s.role, s.can_post, s.mode, (s.active AND x.email IS NULL)
+	FROM subscriptions s JOIN members m ON m.id = s.member_id
+	LEFT JOIN suppressions x ON x.email = m.email`
 
 type scanner interface{ Scan(...any) error }
 
@@ -193,7 +194,7 @@ func (s *Store) MemberByID(ctx context.Context, id int64) (listcore.Member, erro
 }
 
 func (s *Store) ActiveSubscribers(ctx context.Context, listID int64) ([]listcore.Subscriber, error) {
-	rows, err := s.db.QueryContext(ctx, subscriberSelect+` WHERE s.list_id=? AND s.active=1 ORDER BY m.id`, listID)
+	rows, err := s.db.QueryContext(ctx, subscriberSelect+` WHERE s.list_id=? AND s.active=1 AND x.email IS NULL ORDER BY m.id`, listID)
 	if err != nil {
 		return nil, err
 	}
@@ -312,7 +313,8 @@ func (s *Store) one(ctx context.Context, where string, args ...any) (listcore.St
 }
 
 func (s *Store) FindByMessageID(ctx context.Context, listID int64, id string) (listcore.StoredMessage, error) {
-	return s.one(ctx, ` WHERE list_id=? AND (original_message_id=? OR our_message_id=?) ORDER BY id LIMIT 1`, listID, id, id)
+	return s.one(ctx, ` WHERE list_id=? AND (original_message_id=? OR our_message_id=? OR
+		id IN (SELECT message_id FROM outbox WHERE provider_message_id=?)) ORDER BY id LIMIT 1`, listID, id, id, id)
 }
 
 func (s *Store) MessageByID(ctx context.Context, id int64) (listcore.StoredMessage, error) {
@@ -437,4 +439,69 @@ func lostLease(res sql.Result, err error) error {
 		return listcore.ErrLostLease
 	}
 	return nil
+}
+
+func (s *Store) AbandonOutbox(ctx context.Context, it listcore.OutboxItem, reason string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE outbox SET state='failed', last_error=?
+		WHERE id=? AND state='sending' AND attempts=?`, strings.TrimSpace(reason), it.ID, it.Attempts)
+	return lostLease(res, err)
+}
+
+func (s *Store) RecordProviderMessageID(ctx context.Context, providerID, messageID string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE outbox SET provider_message_id=? WHERE provider_id=? AND provider_id != ''`,
+		listcore.NormaliseMessageID(messageID), providerID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return listcore.ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) MailboxMessageIDs(ctx context.Context, memberID int64, messageIDs []int64) (map[int64]string, error) {
+	out := map[int64]string{}
+	if len(messageIDs) == 0 {
+		return out, nil
+	}
+	marks := strings.TrimSuffix(strings.Repeat("?,", len(messageIDs)), ",")
+	args := func(extra int64) []any {
+		a := []any{extra}
+		for _, id := range messageIDs {
+			a = append(a, id)
+		}
+		return a
+	}
+	collect := func(q string) error {
+		rows, err := s.db.QueryContext(ctx, q, args(memberID)...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id int64
+			var mid string
+			if err := rows.Scan(&id, &mid); err != nil {
+				return err
+			}
+			if _, ok := out[id]; !ok {
+				out[id] = mid
+			}
+		}
+		return rows.Err()
+	}
+	if err := collect(`SELECT id, original_message_id FROM messages WHERE sender_member_id=? AND id IN (` + marks + `)`); err != nil {
+		return nil, err
+	}
+	if err := collect(`SELECT message_id, provider_message_id FROM outbox
+		WHERE member_id=? AND provider_message_id != '' AND message_id IN (` + marks + `)`); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (s *Store) SuppressMember(ctx context.Context, email, reason string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO suppressions (email, reason, at) VALUES (?, ?, ?)`,
+		strings.TrimSpace(email), reason, s.now().Unix())
+	return err
 }
