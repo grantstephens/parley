@@ -296,6 +296,21 @@ func TestDecodeHeaderValuesThatLookLikeJSONStayOneHeader(t *testing.T) {
 	}
 }
 
+func TestDecodeEnvelopeFromFallsBackToTheFromAddress(t *testing.T) {
+	// Resend's raw messages carry no Return-Path, so the envelope sender is
+	// unknown; leaving it empty would make IsLoop drop every message as a
+	// null-sender bounce.
+	m := newInbound(t, fixture(t, "received-forged-auth-results.json")).mustDecode()[0]
+	if m.EnvelopeFrom != "attacker@evil.example" {
+		t.Fatalf("EnvelopeFrom = %q", m.EnvelopeFrom)
+	}
+	e := newInbound(t, fixture(t, "received-forged-auth-results.json"))
+	e.files["/raw"] = []byte("From: a@evil.example\r\nReturn-Path: <real@bounce.example>\r\n\r\n")
+	if got := e.mustDecode()[0].EnvelopeFrom; got != "real@bounce.example" {
+		t.Fatalf("a Return-Path, when present, wins: %q", got)
+	}
+}
+
 func TestDecodeRequestsCIDHTML(t *testing.T) {
 	e := newInbound(t, fixture(t, "received-forged-auth-results.json"))
 	e.mustDecode()

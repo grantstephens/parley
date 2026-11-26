@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -29,6 +30,10 @@ type Config struct {
 	Retries int
 	// MaxAttachmentBytes caps one downloaded inbound attachment (default 25 MB).
 	MaxAttachmentBytes int64
+	// AllowURL overrides which download URLs the inbound decoder may fetch.
+	// Production leaves it nil (https on *.resend.app only); tests point it
+	// at a local server.
+	AllowURL func(*url.URL) bool
 }
 
 func (c Config) withDefaults() Config {

@@ -42,7 +42,7 @@ var _ listcore.InboundDecoder = (*Decoder)(nil)
 
 func NewDecoder(c Config, v *Verifier) *Decoder {
 	c = c.withDefaults()
-	d := &Decoder{c: c, cl: &client{c: c}, v: v}
+	d := &Decoder{c: c, cl: &client{c: c}, v: v, allowURL: c.AllowURL}
 	d.dl = &http.Client{Timeout: 5 * time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) >= 5 || !d.allowed(req.URL) {
 			return fmt.Errorf("resend: refusing redirect to %s", req.URL.Host)
@@ -153,6 +153,12 @@ func (d *Decoder) FromEvent(ctx context.Context, ev Event) ([]listcore.InboundMe
 		base.EnvelopeFrom = strings.Trim(strings.TrimSpace(rp[0]), "<>")
 	}
 	base.From, base.AmbiguousFrom = parseFrom(hdr["From"], e.From)
+	if base.EnvelopeFrom == "" {
+		// Resend does not expose the SMTP envelope sender. An empty one reads
+		// as a null-sender bounce downstream, so use the header From; true
+		// bounces are still caught by their DSN markers and mailer-daemon From.
+		base.EnvelopeFrom = base.From.Address
+	}
 
 	if err := d.attachments(ctx, data.EmailID, e, &base); err != nil {
 		return nil, err
