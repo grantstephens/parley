@@ -198,17 +198,24 @@ func (p *Pipeline) Deliver(ctx context.Context, limit int) (int, error) {
 			firstErr = err
 		}
 	}
-	fail := func(it OutboxItem, reason string) { note(p.Store.FailOutbox(ctx, it.ID, reason)) }
+	ignoreLost := func(err error) error {
+		if errors.Is(err, ErrLostLease) {
+			return nil // another claim owns this item now
+		}
+		return err
+	}
+	fail := func(it OutboxItem, reason string) { note(ignoreLost(p.Store.FailOutbox(ctx, it, reason))) }
 
 	var batch []OutboundMessage
 	byID := map[string]OutboxItem{}
+	cache := map[int64]*threadCtx{}
 	for _, it := range items {
-		out, skip, err := p.render(ctx, it)
+		out, skip, err := p.render(ctx, it, cache)
 		switch {
 		case err != nil:
 			fail(it, err.Error())
 		case skip:
-			note(p.Store.CompleteOutbox(ctx, it.ID, "skipped:inactive"))
+			note(ignoreLost(p.Store.CompleteOutbox(ctx, it, "skipped:inactive")))
 		default:
 			batch = append(batch, out)
 			byID[out.ID] = it
@@ -230,8 +237,8 @@ func (p *Pipeline) Deliver(ctx context.Context, limit int) (int, error) {
 			fail(it, r.Err.Error())
 			continue
 		}
-		if err := p.Store.CompleteOutbox(ctx, it.ID, r.ProviderID); err != nil {
-			note(err)
+		if err := p.Store.CompleteOutbox(ctx, it, r.ProviderID); err != nil {
+			note(ignoreLost(err))
 			continue
 		}
 		sent++
@@ -244,18 +251,53 @@ func (p *Pipeline) Deliver(ctx context.Context, limit int) (int, error) {
 	return sent, firstErr
 }
 
-// render builds the outbound message for one outbox item. skip is true when
-// the recipient is no longer an active subscriber.
-func (p *Pipeline) render(ctx context.Context, it OutboxItem) (out OutboundMessage, skip bool, err error) {
-	msg, err := p.Store.MessageByID(ctx, it.MessageID)
+// threadCtx is what every recipient of one message shares; it is loaded once
+// per Deliver call so large attachments are not re-read per recipient.
+type threadCtx struct {
+	msg StoredMessage
+	l   List
+	// parentOurID and ancestorOurIDs are the threading headers.
+	parentOurID    string
+	ancestorOurIDs []string
+}
+
+func (p *Pipeline) thread(ctx context.Context, id int64, cache map[int64]*threadCtx) (*threadCtx, error) {
+	if t, ok := cache[id]; ok {
+		return t, nil
+	}
+	msg, err := p.Store.MessageByID(ctx, id)
 	if err != nil {
-		return out, false, err
+		return nil, err
 	}
 	l, err := p.Store.ListByID(ctx, msg.ListID)
 	if err != nil {
+		return nil, err
+	}
+	t := &threadCtx{msg: msg, l: l}
+	if msg.ParentID != 0 {
+		anc, err := p.Store.Ancestors(ctx, msg.ID)
+		if err != nil {
+			return nil, err
+		}
+		if n := len(anc); n > 0 {
+			t.parentOurID = anc[n-1].OurMessageID
+			for _, a := range anc[:n-1] {
+				t.ancestorOurIDs = append(t.ancestorOurIDs, a.OurMessageID)
+			}
+		}
+	}
+	cache[id] = t
+	return t, nil
+}
+
+// render builds the outbound message for one outbox item. skip is true when
+// the recipient is no longer an active subscriber.
+func (p *Pipeline) render(ctx context.Context, it OutboxItem, cache map[int64]*threadCtx) (out OutboundMessage, skip bool, err error) {
+	t, err := p.thread(ctx, it.MessageID, cache)
+	if err != nil {
 		return out, false, err
 	}
-	sub, err := p.Store.SubscriberByMemberID(ctx, l.ID, it.MemberID)
+	sub, err := p.Store.SubscriberByMemberID(ctx, t.l.ID, it.MemberID)
 	if errors.Is(err, ErrNotFound) {
 		return out, true, nil
 	}
@@ -267,24 +309,13 @@ func (p *Pipeline) render(ctx context.Context, it OutboxItem) (out OutboundMessa
 	}
 	// A non-member's self-chosen name is unverified, so they get the neutral label.
 	var sender Member
-	if msg.SenderMemberID != 0 {
-		if sender, err = p.Store.MemberByID(ctx, msg.SenderMemberID); err != nil {
+	if t.msg.SenderMemberID != 0 {
+		if sender, err = p.Store.MemberByID(ctx, t.msg.SenderMemberID); err != nil {
 			return out, false, err
 		}
 	}
-	in := RewriteInput{List: l, Msg: msg, Sender: sender, To: sub}
-	if msg.ParentID != 0 {
-		anc, err := p.Store.Ancestors(ctx, msg.ID)
-		if err != nil {
-			return out, false, err
-		}
-		if n := len(anc); n > 0 {
-			in.ParentOurID = anc[n-1].OurMessageID
-			for _, a := range anc[:n-1] {
-				in.AncestorOurIDs = append(in.AncestorOurIDs, a.OurMessageID)
-			}
-		}
-	}
+	in := RewriteInput{List: t.l, Msg: t.msg, Sender: sender, To: sub,
+		ParentOurID: t.parentOurID, AncestorOurIDs: t.ancestorOurIDs}
 	if p.Links != nil {
 		in.UnsubscribeURL, in.ManageURL = p.Links(sub)
 	}

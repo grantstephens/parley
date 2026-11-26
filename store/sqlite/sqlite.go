@@ -329,11 +329,12 @@ func (s *Store) Ancestors(ctx context.Context, messageID int64) ([]listcore.Stor
 		ids = append(ids, id)
 	}
 	rows.Close()
+	// Ancestors are for threading only: no attachment blobs are loaded.
 	var out []listcore.StoredMessage
 	for _, id := range ids {
-		m, err := s.MessageByID(ctx, id)
+		m, err := scanMessage(s.db.QueryRowContext(ctx, messageSelect+` WHERE id=?`, id))
 		if err != nil {
-			return nil, err
+			return nil, notFound(err)
 		}
 		out = append(out, m)
 	}
@@ -364,8 +365,8 @@ func (s *Store) ClaimOutbox(ctx context.Context, limit int) ([]listcore.OutboxIt
 			return err
 		}
 		rows, err := tx.QueryContext(ctx, `SELECT id, message_id, member_id, attempts FROM outbox
-			WHERE (state='pending' OR (state='sending' AND lease_until<=?)) AND attempts<?
-			ORDER BY message_id, member_id LIMIT ?`, now, listcore.MaxOutboxAttempts, limit)
+			WHERE ((state='pending' AND lease_until<=?) OR (state='sending' AND lease_until<=?)) AND attempts<?
+			ORDER BY message_id, member_id LIMIT ?`, now, now, listcore.MaxOutboxAttempts, limit)
 		if err != nil {
 			return err
 		}
@@ -390,14 +391,34 @@ func (s *Store) ClaimOutbox(ctx context.Context, limit int) ([]listcore.OutboxIt
 	return items, err
 }
 
-func (s *Store) CompleteOutbox(ctx context.Context, id, providerID string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE outbox SET state='sent', provider_id=?, last_error='' WHERE id=?`, providerID, id)
-	return err
+func (s *Store) CompleteOutbox(ctx context.Context, it listcore.OutboxItem, providerID string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE outbox SET state='sent', provider_id=?, last_error=''
+		WHERE id=? AND state='sending' AND attempts=?`, providerID, it.ID, it.Attempts)
+	return lostLease(res, err)
 }
 
-func (s *Store) FailOutbox(ctx context.Context, id, reason string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE outbox SET last_error=?,
-		state = CASE WHEN attempts >= ? THEN 'failed' ELSE 'pending' END WHERE id=?`,
-		strings.TrimSpace(reason), listcore.MaxOutboxAttempts, id)
-	return err
+// backoff is 30s doubling per attempt: 30s, 1m, 2m, 4m.
+func backoff(attempts int) time.Duration {
+	if attempts < 1 {
+		attempts = 1
+	}
+	return 30 * time.Second << (attempts - 1)
+}
+
+func (s *Store) FailOutbox(ctx context.Context, it listcore.OutboxItem, reason string) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE outbox SET last_error=?, lease_until=?,
+		state = CASE WHEN attempts >= ? THEN 'failed' ELSE 'pending' END
+		WHERE id=? AND state='sending' AND attempts=?`,
+		strings.TrimSpace(reason), s.now().Add(backoff(it.Attempts)).Unix(), listcore.MaxOutboxAttempts, it.ID, it.Attempts)
+	return lostLease(res, err)
+}
+
+func lostLease(res sql.Result, err error) error {
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return listcore.ErrLostLease
+	}
+	return nil
 }

@@ -113,11 +113,17 @@ func TestCheckAttachments(t *testing.T) {
 	if d := CheckAttachments(l, in(att("a.pdf", int(l.MaxAttachmentBytes)/2+1), att("b.pdf", int(l.MaxAttachmentBytes)/2+1))); d.Reason != "attachment_too_large" {
 		t.Errorf("sum over cap: %+v", d)
 	}
-	for _, ext := range strings.Fields(".exe .scr .bat .cmd .com .js .jse .vbs .vbe .wsf .hta .lnk .msi .jar .ps1 .iso .img .html .htm .docm .xlsm .pptm") {
+	for _, ext := range strings.Fields(".svg .svgz .xhtml .xht .mht .mhtml .shtml .chm .cpl .pif .reg .sh .one .url .xll .xlam .dotm .exe .scr .bat .cmd .com .js .jse .vbs .vbe .wsf .hta .lnk .msi .jar .ps1 .iso .img .html .htm .docm .xlsm .pptm") {
 		for _, name := range []string{"x" + ext, "X" + strings.ToUpper(ext), "x" + ext + ".", "x" + ext + " "} {
 			if d := CheckAttachments(l, in(att(name, 10))); d.Disposition != Held || d.Reason != "blocked_attachment_type" {
 				t.Errorf("%q: %+v", name, d)
 			}
+		}
+	}
+	for _, ct := range []string{"image/svg+xml", "text/html; charset=utf-8", "TEXT/HTML", "application/xhtml+xml", "message/rfc822"} {
+		a := Attachment{Filename: "notes.dat", ContentType: ct, Data: []byte("x")}
+		if d := CheckAttachments(l, in(a)); d.Disposition != Held || d.Reason != "blocked_attachment_type" {
+			t.Errorf("declared %q: %+v", ct, d)
 		}
 	}
 	inl := InboundMessage{Inline: []Attachment{att("a.png", int(l.MaxInlineBytes)/2+1), att("b.png", int(l.MaxInlineBytes)/2+1)}}

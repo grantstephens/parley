@@ -87,12 +87,12 @@ type completeFailsOnce struct {
 	failed bool
 }
 
-func (s *completeFailsOnce) CompleteOutbox(ctx context.Context, id, providerID string) error {
+func (s *completeFailsOnce) CompleteOutbox(ctx context.Context, it listcore.OutboxItem, providerID string) error {
 	if !s.failed {
 		s.failed = true
 		return errors.New("simulated crash before recording send")
 	}
-	return s.Store.CompleteOutbox(ctx, id, providerID)
+	return s.Store.CompleteOutbox(ctx, it, providerID)
 }
 
 func TestDeliverSurvivesCrashWithoutDoubleSend(t *testing.T) {
@@ -120,6 +120,10 @@ func TestDeliverRetriesFailedSendsThenGivesUp(t *testing.T) {
 	if n := f.deliver(); n != 1 {
 		t.Fatalf("first deliver sent %d (one of two fails)", n)
 	}
+	if n := f.deliver(); n != 0 {
+		t.Fatalf("retried before backoff elapsed, sent %d", n)
+	}
+	*f.now = f.now.Add(10 * time.Minute)
 	if n := f.deliver(); n != 1 {
 		t.Fatalf("retry sent %d", n)
 	}
@@ -133,6 +137,7 @@ func TestDeliverRetriesFailedSendsThenGivesUp(t *testing.T) {
 	gk.FailNext(1000)
 	for i := 0; i < listcore.MaxOutboxAttempts; i++ {
 		g.deliver()
+		*g.now = g.now.Add(time.Hour)
 	}
 	gk.FailNext(0)
 	*g.now = g.now.Add(time.Hour)
@@ -161,5 +166,42 @@ func TestDeliverThreadsReply(t *testing.T) {
 	}
 	if found == 0 {
 		t.Fatal("reply not delivered")
+	}
+}
+
+// countingStore counts the heavy loads Deliver makes.
+type countingStore struct {
+	listcore.Store
+	messages, ancestors, lists int
+}
+
+func (s *countingStore) MessageByID(ctx context.Context, id int64) (listcore.StoredMessage, error) {
+	s.messages++
+	return s.Store.MessageByID(ctx, id)
+}
+func (s *countingStore) Ancestors(ctx context.Context, id int64) ([]listcore.StoredMessage, error) {
+	s.ancestors++
+	return s.Store.Ancestors(ctx, id)
+}
+func (s *countingStore) ListByID(ctx context.Context, id int64) (listcore.List, error) {
+	s.lists++
+	return s.Store.ListByID(ctx, id)
+}
+
+func TestDeliverLoadsEachMessageOncePerRun(t *testing.T) {
+	f := newFx(t)
+	f.withFake()
+	f.ingest(f.msg("jane@members.example.org", "<orig-1@members.example.org>"))
+	reply := f.msg("bob@members.example.org", "<orig-2@members.example.org>")
+	reply.InReplyTo = "<our-1@lists.example.org>"
+	f.ingest(reply)
+	cs := &countingStore{Store: f.st}
+	f.p.Store = cs
+	if n := f.deliver(); n != 4 { // 2 recipients for the first post, 2 for the reply
+		t.Fatalf("sent %d", n)
+	}
+	// Two messages, 2 recipients each: one load per message, not per recipient.
+	if cs.messages > 2 || cs.ancestors > 1 || cs.lists > 2 {
+		t.Fatalf("loads: messages=%d ancestors=%d lists=%d", cs.messages, cs.ancestors, cs.lists)
 	}
 }

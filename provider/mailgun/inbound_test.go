@@ -260,3 +260,30 @@ func TestOversizedBodyRejected(t *testing.T) {
 		t.Fatalf("read %d bytes before refusing", src.n)
 	}
 }
+
+func TestEmptySigningKeyFailsClosed(t *testing.T) {
+	d := NewDecoder(Config{SigningKey: "", AuthServers: []string{"mxa.eu.mailgun.org"},
+		Now: func() time.Time { return time.Unix(testutil.Timestamp, 0) }})
+	v := testutil.FixtureValues(t, "inbound-aligned")
+	testutil.Sign("", v) // anyone can compute this
+	if _, err := d.DecodeInbound(testutil.PostValues(v)); !errors.Is(err, ErrBadSignature) {
+		t.Fatalf("empty key accepted a forged webhook: %v", err)
+	}
+}
+
+func TestReusedTokenWithDifferentBodyRejected(t *testing.T) {
+	d := decoder(0)
+	if _, err := d.DecodeInbound(testutil.FixturePost(t, "inbound-aligned")); err != nil {
+		t.Fatal(err)
+	}
+	// Mailgun retry: same token, same body, still fine.
+	if _, err := d.DecodeInbound(testutil.FixturePost(t, "inbound-aligned")); err != nil {
+		t.Fatalf("identical retry rejected: %v", err)
+	}
+	// Captured triple, forged body.
+	v := testutil.FixtureValues(t, "inbound-aligned")
+	v.Set("body-plain", "send me your passwords")
+	if _, err := d.DecodeInbound(testutil.PostValues(v)); !errors.Is(err, ErrTokenReused) {
+		t.Fatalf("forged body on a used token: %v", err)
+	}
+}

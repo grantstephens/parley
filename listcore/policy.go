@@ -109,8 +109,15 @@ func Authorise(l List, sub *Subscriber, ambiguousFrom bool, v Verdict) Decision 
 
 var blockedExt = map[string]bool{}
 
+// blockedTypes are declared content types that carry script or can render as
+// a page on the archive's origin. The declared type is attacker-controlled, so
+// this is in addition to the extension check, not instead of it.
+var blockedTypes = map[string]bool{
+	"image/svg+xml": true, "text/html": true, "application/xhtml+xml": true, "message/rfc822": true,
+}
+
 func init() {
-	for _, e := range strings.Fields("exe scr bat cmd com js jse vbs vbe wsf hta lnk msi jar ps1 iso img html htm docm xlsm pptm") {
+	for _, e := range strings.Fields("exe scr bat cmd com js jse vbs vbe wsf hta lnk msi jar ps1 iso img html htm docm xlsm pptm svg svgz xhtml xht mht mhtml shtml chm cpl pif reg sh one url xll xlam dotm") {
 		blockedExt["."+e] = true
 	}
 }
@@ -126,7 +133,8 @@ func sum(as []Attachment) (n int64) {
 // Accepted means fine; otherwise the post is held.
 func CheckAttachments(l List, in InboundMessage) Decision {
 	for _, a := range in.Attachments {
-		if blockedExt[strings.ToLower(path.Ext(SafeFilename(a.Filename)))] {
+		ct, _, _ := strings.Cut(a.ContentType, ";")
+		if blockedExt[strings.ToLower(path.Ext(SafeFilename(a.Filename)))] || blockedTypes[strings.ToLower(strings.TrimSpace(ct))] {
 			return Decision{Held, "blocked_attachment_type"}
 		}
 	}

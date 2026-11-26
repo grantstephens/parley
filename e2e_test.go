@@ -116,6 +116,8 @@ func TestFixturesThroughTheWholePipeline(t *testing.T) {
 	}
 	v := testutil.FixtureValues(t, "inbound-sendas-unaligned")
 	v.Set("recipient", hold.Address)
+	v.Set("token", "ffff000000000000000000000000000000000000000000006") // re-signed: a new token is a new webhook
+	testutil.Sign(testutil.SigningKey, v)
 	res, sent = run(testutil.PostValues(v))
 	if res.Disposition != listcore.Held || res.Reason != "non_member" || len(sent) != 0 {
 		t.Fatalf("send-as on hold list: %+v", res)

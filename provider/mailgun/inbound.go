@@ -8,12 +8,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"net/http"
 	"net/mail"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/grantstephens/parley/listcore"
@@ -22,6 +24,9 @@ import (
 var (
 	ErrBadSignature   = errors.New("mailgun: bad webhook signature")
 	ErrStaleTimestamp = errors.New("mailgun: stale webhook timestamp")
+	// ErrTokenReused: the signature covers only timestamp+token, so a token
+	// seen before with a different body is a forgery attempt.
+	ErrTokenReused = errors.New("mailgun: webhook token reused with a different body")
 )
 
 const (
@@ -38,7 +43,16 @@ type Config struct {
 	Now         func() time.Time
 }
 
-type Decoder struct{ c Config }
+type Decoder struct {
+	c    Config
+	mu   sync.Mutex
+	seen map[string]seenToken
+}
+
+type seenToken struct {
+	bodyHash string
+	until    time.Time
+}
 
 var _ listcore.InboundDecoder = (*Decoder)(nil)
 
@@ -49,12 +63,13 @@ func NewDecoder(c Config) *Decoder {
 	if c.Now == nil {
 		c.Now = time.Now
 	}
-	return &Decoder{c: c}
+	return &Decoder{c: c, seen: map[string]seenToken{}}
 }
 
 func (d *Decoder) verify(r *http.Request) error {
 	ts, token, sig := r.PostFormValue("timestamp"), r.PostFormValue("token"), r.PostFormValue("signature")
-	if ts == "" || token == "" || sig == "" {
+	// An empty key would let anyone compute a valid signature: fail closed.
+	if d.c.SigningKey == "" || ts == "" || token == "" || sig == "" {
 		return ErrBadSignature
 	}
 	mac := hmac.New(sha256.New, []byte(d.c.SigningKey))
@@ -161,13 +176,57 @@ func (d *Decoder) DecodeInbound(r *http.Request) (listcore.InboundMessage, error
 		m.MessageID = "<synth-" + hex.EncodeToString(sum[:12]) + "@" + synthDomain + ">"
 	}
 
-	if err := d.files(r, &m); err != nil {
+	h := sha256.New()
+	if err := d.files(r, &m, h); err != nil {
+		return m, err
+	}
+	if err := d.checkToken(r, h); err != nil {
 		return m, err
 	}
 	return m, nil
 }
 
-func (d *Decoder) files(r *http.Request, m *listcore.InboundMessage) error {
+// checkToken remembers each verified token with a hash of its body for the
+// skew window. Mailgun's retries resend the same body, so an identical repeat
+// passes; a captured token carrying any other body is refused. Only tokens
+// with a valid signature are stored, so the map cannot be grown by outsiders.
+func (d *Decoder) checkToken(r *http.Request, files hash.Hash) error {
+	h := sha256.New()
+	keys := make([]string, 0, len(r.PostForm))
+	for k := range r.PostForm {
+		if k != "signature" {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		for _, v := range r.PostForm[k] {
+			fmt.Fprintf(h, "%d:%s=%d:%s\n", len(k), k, len(v), v)
+		}
+	}
+	h.Write(files.Sum(nil))
+	body := hex.EncodeToString(h.Sum(nil))
+	now := d.c.Now()
+	token := r.PostFormValue("token")
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for k, v := range d.seen {
+		if now.After(v.until) {
+			delete(d.seen, k)
+		}
+	}
+	if prev, ok := d.seen[token]; ok {
+		if prev.bodyHash != body {
+			return ErrTokenReused
+		}
+		return nil
+	}
+	d.seen[token] = seenToken{bodyHash: body, until: now.Add(2 * d.c.MaxSkew)}
+	return nil
+}
+
+func (d *Decoder) files(r *http.Request, m *listcore.InboundMessage, h hash.Hash) error {
 	if r.MultipartForm == nil {
 		return nil
 	}
@@ -197,6 +256,8 @@ func (d *Decoder) files(r *http.Request, m *listcore.InboundMessage) error {
 			if err != nil {
 				return err
 			}
+			fmt.Fprintf(h, "%s:%d:", k, len(data))
+			h.Write(data)
 			a := listcore.Attachment{
 				Filename:    listcore.SafeFilename(fh.Filename),
 				ContentType: fh.Header.Get("Content-Type"),

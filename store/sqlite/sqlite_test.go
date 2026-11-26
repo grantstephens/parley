@@ -167,6 +167,7 @@ func TestFindByMessageIDMatchesOriginalAndOurs(t *testing.T) {
 func TestAncestorsAreOldestFirst(t *testing.T) {
 	e := newEnv(t)
 	m1 := e.msg("<1@x>")
+	m1.Attachments = []listcore.Attachment{{Filename: "big.bin", Data: []byte("blob")}}
 	id1, _, _ := e.s.SaveMessage(e.ctx, m1, nil)
 	m2 := e.msg("<2@x>")
 	m2.ParentID = id1
@@ -177,6 +178,11 @@ func TestAncestorsAreOldestFirst(t *testing.T) {
 	got, err := e.s.Ancestors(e.ctx, id3)
 	if err != nil || len(got) != 2 || got[0].ID != id1 || got[1].ID != id2 {
 		t.Fatalf("%+v %v", got, err)
+	}
+	for _, a := range got {
+		if len(a.Attachments)+len(a.Inline) != 0 {
+			t.Errorf("Ancestors loaded attachment blobs for %d", a.ID)
+		}
 	}
 }
 
@@ -190,7 +196,7 @@ func TestClaimThenCompleteRemovesFromQueue(t *testing.T) {
 	if again, _ := e.s.ClaimOutbox(e.ctx, 10); len(again) != 0 {
 		t.Fatalf("claimed twice: %+v", again)
 	}
-	if err := e.s.CompleteOutbox(e.ctx, items[0].ID, "prov-1"); err != nil {
+	if err := e.s.CompleteOutbox(e.ctx, items[0], "prov-1"); err != nil {
 		t.Fatal(err)
 	}
 	*e.now = e.now.Add(time.Hour)
@@ -222,9 +228,10 @@ func TestFailOutboxBecomesTerminalAfterMaxAttempts(t *testing.T) {
 		if err != nil || len(items) != 1 || items[0].Attempts != i {
 			t.Fatalf("attempt %d: %+v %v", i, items, err)
 		}
-		if err := e.s.FailOutbox(e.ctx, items[0].ID, "boom"); err != nil {
+		if err := e.s.FailOutbox(e.ctx, items[0], "boom"); err != nil {
 			t.Fatal(err)
 		}
+		*e.now = e.now.Add(time.Hour)
 	}
 	*e.now = e.now.Add(time.Hour)
 	if got, _ := e.s.ClaimOutbox(e.ctx, 10); len(got) != 0 {
@@ -275,5 +282,45 @@ func TestListByIDRoundTrips(t *testing.T) {
 	}
 	if _, err := e.s.ListByID(e.ctx, 999); !errors.Is(err, listcore.ErrNotFound) {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestFailOutboxBacksOffBeforeRetry(t *testing.T) {
+	e := newEnv(t)
+	e.s.SaveMessage(e.ctx, e.msg("<a@x>"), []int64{2})
+	items, _ := e.s.ClaimOutbox(e.ctx, 10)
+	if err := e.s.FailOutbox(e.ctx, items[0], "503"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := e.s.ClaimOutbox(e.ctx, 10); len(got) != 0 {
+		t.Fatalf("retried with no backoff: %+v", got)
+	}
+	*e.now = e.now.Add(10 * time.Minute)
+	if got, _ := e.s.ClaimOutbox(e.ctx, 10); len(got) != 1 {
+		t.Fatalf("not retried after backoff: %+v", got)
+	}
+}
+
+func TestStaleWorkerCannotUndoCompletedSend(t *testing.T) {
+	e := newEnv(t)
+	e.s.SaveMessage(e.ctx, e.msg("<a@x>"), []int64{2})
+	a, _ := e.s.ClaimOutbox(e.ctx, 10)
+	*e.now = e.now.Add(6 * time.Minute)
+	b, _ := e.s.ClaimOutbox(e.ctx, 10)
+	if len(b) != 1 {
+		t.Fatalf("reclaim: %+v", b)
+	}
+	if err := e.s.CompleteOutbox(e.ctx, b[0], "p"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.FailOutbox(e.ctx, a[0], "late"); !errors.Is(err, listcore.ErrLostLease) {
+		t.Fatalf("stale fail err = %v", err)
+	}
+	if err := e.s.CompleteOutbox(e.ctx, a[0], "p2"); !errors.Is(err, listcore.ErrLostLease) {
+		t.Fatalf("stale complete err = %v", err)
+	}
+	*e.now = e.now.Add(time.Hour)
+	if got, _ := e.s.ClaimOutbox(e.ctx, 10); len(got) != 0 {
+		t.Fatalf("completed item came back: %+v", got)
 	}
 }
