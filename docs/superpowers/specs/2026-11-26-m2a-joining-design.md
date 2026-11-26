@@ -14,6 +14,7 @@ Parley can receive and relay mail, but the only way to get a member in is Go cod
 4. Every join leaves a GDPR consent record (fields below).
 5. An organiser can run a list with a small command-line tool, since there is no admin UI yet.
 6. The join policy (open, approval, invite-only) is enforced.
+7. It runs as a container: a release builds and publishes a Docker image, and an example Compose file deploys it as a Portainer stack behind a reverse proxy and Cloudflare (see "Deployment and release").
 
 ## Non-goals (this slice)
 
@@ -71,7 +72,7 @@ Every response carries `Referrer-Policy: no-referrer` (tokens are in URLs), `Cac
 
 ### Abuse limits
 
-In-process, per instance: per client IP 10 subscribe requests an hour, per address 3 an hour, per list 100 confirmation emails a day (a budget that protects the shared Resend cap; past it the visitor still sees the normal response and the email is not sent, with a Warn log). The client IP is `RemoteAddr` unless `PARLEY_TRUST_PROXY_HEADER` names a single-value header to read it from (for example `CF-Connecting-IP`; for a multi-hop `X-Forwarded-For` the operator must name the header their one trusted proxy sets, and the code takes the last entry). Behind any proxy `RemoteAddr` is the proxy, which would make the per-IP limit one global limit, so at startup, when `PARLEY_BASE_URL` is not a loopback address and no header is configured, the server logs a prominent warning (it does not refuse to start). The per-address and per-list limits still hold either way.
+In-process, per instance: per client IP 10 subscribe requests an hour, per address 3 an hour, per list 100 confirmation emails a day (a budget that protects the shared Resend cap; past it the visitor still sees the normal response and the email is not sent, with a Warn log). The client IP is `RemoteAddr` unless `PARLEY_TRUST_PROXY_HEADER` names a single-value header to read it from (for example `CF-Connecting-IP`; for a multi-hop `X-Forwarded-For` the operator must name the header their one trusted proxy sets, and the code takes the last entry). Behind any proxy `RemoteAddr` is the proxy, which would make the per-IP limit one global limit, so at startup, when `PARLEY_BASE_URL` is not a loopback address and no header is configured, the server logs a prominent warning (it does not refuse to start); the example Compose file sets it to `CF-Connecting-IP`. The per-address and per-list limits still hold either way.
 
 ### Confirmation email
 
@@ -84,6 +85,24 @@ Real signed `unsub` and `manage` links replace the placeholders in `cmd/parley`;
 ### Command-line tool
 
 `parley` with no arguments (or `serve`) runs the server as today. New subcommands operate on the database directly: `list create <slug> <name> <address> [--join open|approval|invite]`, `list set <slug> [--join ...] [--notice-file path]`, `list show <slug>`, `member add <slug> <email> [--name] [--role]`, `member list <slug>`, `member approve <slug> <email>`, `member remove <slug> <email>`. `member list` marks `pending_approval` rows first and prominently. `member approve` activates the subscription and, when `RESEND_API_KEY` is set, sends the person a short "you have been approved" email through `Sender` (send ID `approved-{list}-{member}`, `Auto-Submitted: auto-generated`); without the key it still approves and prints that the person was not notified. Nothing alerts an admin that someone is waiting in this slice. It exists because nothing else can create a list; it is not a substitute for the admin UI.
+
+## Deployment and release
+
+Target (owner, 26 Nov 2026): a **Portainer** stack on the owner's Docker host, behind a **reverse proxy** and **Cloudflare**. The public hostname is `PARLEY_BASE_URL`. TLS ends at Cloudflare and the proxy.
+
+**Image.** A multi-stage Dockerfile: Go build with `CGO_ENABLED=0` (the SQLite driver is pure Go), a minimal non-root runtime image (distroless static or equivalent), the single `parley` binary, `ENTRYPOINT ["/parley"]`, default command `serve`. Built for `linux/amd64` and `linux/arm64` unless the owner's host rules one out. The container reads all configuration from environment variables and logs to stdout. The server listens on `0.0.0.0:8080` inside the container (`PARLEY_ADDR` default in the image), and adds `GET /healthz` (returns 200 with no body once the database is open, no secrets, no auth) for Docker and Portainer health checks. A `HEALTHCHECK` uses the binary itself (`parley healthcheck`), since the runtime image has no curl.
+
+**Secrets.** Each secret setting (`RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `PARLEY_LINK_KEY`, `PARLEY_LINK_KEY_PREVIOUS`) also accepts a `..._FILE` variant naming a file, so Docker or Portainer secrets work; a plain variable still works for Portainer's environment editor.
+
+**Data.** SQLite lives at `PARLEY_DB` (image default `/data/parley.db`) on a named volume; the example Compose file mounts it, and documents that the database must be backed up as a unit with its `-wal` and `-shm` files (or by `sqlite3 .backup`). One replica only: the rate limiter and the outbox loop are in-process.
+
+**Example Compose file** (`deploy/compose.example.yml`): one `parley` service from the published image, a named volume, `restart: unless-stopped`, the health check, environment and secrets wired as above, **no published host port**, and an external network shared with the reverse proxy so only the proxy can reach the container (this is what makes trusting a client-IP header safe). It carries comments for the Cloudflare and proxy settings below and a labelled place for the proxy's routing labels. The CLI runs in the container: `docker exec parley /parley member add ...`.
+
+**Client IP.** In this deployment set `PARLEY_TRUST_PROXY_HEADER=CF-Connecting-IP`, and the reverse proxy must pass that header through unchanged. Trusting it is only safe because the container is reachable solely through the proxy network; the docs say so.
+
+**Cloudflare settings to document** (they would otherwise break the flows): bypass cache for `/c/`, `/u/`, `/m/` and `/lists/`; exempt `POST /u/*` and `POST /webhooks/resend` from bot protection, managed challenges and rate-limit rules (mail providers and Svix cannot solve a challenge, and one-click unsubscribe is a mail-client POST); turn off Email Address Obfuscation and Rocket Loader for the host (they rewrite the pages, and the Content-Security-Policy would block their scripts).
+
+**Release process.** A tag `vX.Y.Z` triggers a build that runs `go vet` and the full test suite, builds the multi-arch image, tags it `X.Y.Z` and `latest`, and pushes it to the registry; the owner updates the stack in Portainer by pulling the new tag. The image embeds its version (`parley version`). The pipeline definition, registry and credentials depend on where the code is hosted (open question below); a local `make release` or script that does the same steps is acceptable as the interim.
 
 ## What the builder decides
 
