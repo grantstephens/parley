@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"mime"
 	"net/http"
 	"net/mail"
 	"sort"
@@ -110,6 +111,13 @@ func (d *Decoder) DecodeInbound(r *http.Request) (listcore.InboundMessage, error
 	if err := r.ParseMultipartForm(maxMemory); err != nil && !errors.Is(err, http.ErrNotMultipart) {
 		return m, fmt.Errorf("mailgun: read body: %w", err)
 	}
+	// Go leaves spilled multipart temp files until the server cleans up; we
+	// have read everything we need by the time we return.
+	defer func() {
+		if r.MultipartForm != nil {
+			r.MultipartForm.RemoveAll()
+		}
+	}()
 	if err := d.verify(r); err != nil {
 		return m, err
 	}
@@ -134,6 +142,10 @@ func (d *Decoder) DecodeInbound(r *http.Request) (listcore.InboundMessage, error
 	m.Subject, _ = firstHeader(m.Headers, "Subject")
 	if m.Subject == "" {
 		m.Subject = r.PostFormValue("subject")
+	}
+	// Raw encoded-words would show up in the archive and defeat subject tagging.
+	if dec, err := new(mime.WordDecoder).DecodeHeader(m.Subject); err == nil {
+		m.Subject = dec
 	}
 	m.ContentType, _ = firstHeader(m.Headers, "Content-Type")
 
@@ -169,16 +181,12 @@ func (d *Decoder) DecodeInbound(r *http.Request) (listcore.InboundMessage, error
 	m.HTML = firstNonEmpty(r.PostFormValue("body-html"), r.PostFormValue("stripped-html"))
 	m.AuthResults = listcore.SelectTrustedAuthResults(m.Headers, d.c.AuthServers)
 
-	if m.MessageID == "" {
-		// Stable across redelivery so a retry of the same post still dedupes.
-		date, _ := firstHeader(m.Headers, "Date")
-		sum := sha256.Sum256([]byte(strings.Join([]string{m.From.Address, m.Subject, date, m.Text, m.HTML}, "\x00")))
-		m.MessageID = "<synth-" + hex.EncodeToString(sum[:12]) + "@" + synthDomain + ">"
-	}
-
 	h := sha256.New()
 	if err := d.files(r, &m, h); err != nil {
 		return m, err
+	}
+	if m.MessageID == "" {
+		m.MessageID = listcore.SynthesiseMessageID(m, synthDomain)
 	}
 	if err := d.checkToken(r, h); err != nil {
 		return m, err

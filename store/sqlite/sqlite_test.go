@@ -324,3 +324,26 @@ func TestStaleWorkerCannotUndoCompletedSend(t *testing.T) {
 		t.Fatalf("completed item came back: %+v", got)
 	}
 }
+
+func TestCountAcceptedFromCountsByEmailCaseInsensitively(t *testing.T) {
+	e := newEnv(t)
+	for i, from := range []string{"Stranger@x.example", "stranger@x.example", "other@x.example"} {
+		m := e.msg("<" + itoa(int64(i)) + "@x>")
+		m.FromEmail = from
+		e.s.SaveMessage(e.ctx, m, nil)
+	}
+	if n, err := e.s.CountAcceptedFrom(e.ctx, e.list.ID, "STRANGER@x.example", e.now.Add(-time.Hour)); err != nil || n != 2 {
+		t.Fatalf("n=%d err=%v", n, err)
+	}
+}
+
+func TestStoredHeadersRoundTrip(t *testing.T) {
+	e := newEnv(t)
+	m := e.msg("<h@x>")
+	m.Headers = []listcore.Header{{Name: "Content-Language", Value: "en"}}
+	id, _, _ := e.s.SaveMessage(e.ctx, m, nil)
+	got, _ := e.s.MessageByID(e.ctx, id)
+	if len(got.Headers) != 1 || got.Headers[0].Value != "en" {
+		t.Fatalf("%+v", got.Headers)
+	}
+}

@@ -2,6 +2,8 @@ package listcore
 
 import (
 	"bytes"
+	"encoding/binary"
+	"hash/crc32"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -145,5 +147,22 @@ func TestPlainFromHTML(t *testing.T) {
 		if got := PlainFromHTML(c.in); got != c.want {
 			t.Errorf("%s: got %q want %q", c.name, got, c.want)
 		}
+	}
+}
+
+func TestStripImageMetadataRefusesHugeDimensions(t *testing.T) {
+	var ihdr bytes.Buffer
+	binary.Write(&ihdr, binary.BigEndian, uint32(5000))
+	binary.Write(&ihdr, binary.BigEndian, uint32(5000))
+	ihdr.Write([]byte{8, 2, 0, 0, 0})
+	var png bytes.Buffer
+	png.Write([]byte("\x89PNG\r\n\x1a\n"))
+	binary.Write(&png, binary.BigEndian, uint32(13))
+	chunk := append([]byte("IHDR"), ihdr.Bytes()...)
+	png.Write(chunk)
+	binary.Write(&png, binary.BigEndian, crc32.ChecksumIEEE(chunk))
+	_, err := StripImageMetadata(Attachment{Data: png.Bytes()})
+	if err == nil || !strings.Contains(err.Error(), "too large") {
+		t.Fatalf("err = %v", err)
 	}
 }

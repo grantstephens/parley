@@ -2,10 +2,13 @@ package listcore
 
 import (
 	"context"
-	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
+	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -17,6 +20,10 @@ type Pipeline struct {
 	Now    func() time.Time
 	NewID  func() string
 	Links  func(Subscriber) (unsubscribe, manage string)
+
+	// postMu makes the rate-limit check and the save one step, so concurrent
+	// webhooks cannot slip past a limit together (single-process deployment).
+	postMu sync.Mutex
 }
 
 type IngestResult struct {
@@ -33,10 +40,34 @@ func (p *Pipeline) now() time.Time {
 	return time.Now()
 }
 
-func synthesiseMessageID(domain string) string {
-	var b [12]byte
-	rand.Read(b[:])
-	return "<synth-" + hex.EncodeToString(b[:]) + "@" + domain + ">"
+// SynthesiseMessageID makes a Message-ID for mail that has none: a hash of
+// the sender, subject, date, bodies and attachments. The same post redelivered
+// gets the same ID and dedupes; different content does not collide.
+func SynthesiseMessageID(in InboundMessage, domain string) string {
+	h := sha256.New()
+	date := ""
+	for _, x := range in.Headers {
+		if strings.EqualFold(x.Name, "Date") {
+			date = x.Value
+			break
+		}
+	}
+	field := func(v string) { fmt.Fprintf(h, "%d:%s|", len(v), v) }
+	for _, v := range []string{strings.ToLower(in.From.Address), in.Subject, date, in.Text, in.HTML} {
+		field(v)
+	}
+	for _, set := range [][]Attachment{in.Attachments, in.Inline} {
+		as := append([]Attachment(nil), set...)
+		sort.SliceStable(as, func(i, j int) bool { return as[i].Filename < as[j].Filename })
+		for _, a := range as {
+			field(a.Filename)
+			field(a.ContentID)
+			fmt.Fprintf(h, "%d:", len(a.Data))
+			h.Write(a.Data)
+		}
+		h.Write([]byte("#"))
+	}
+	return "<synth-" + hex.EncodeToString(h.Sum(nil)[:12]) + "@" + domain + ">"
 }
 
 func addrDomain(a string) string {
@@ -62,7 +93,7 @@ func (p *Pipeline) Ingest(ctx context.Context, in InboundMessage) (IngestResult,
 
 	orig := NormaliseMessageID(in.MessageID)
 	if orig == "" {
-		orig = synthesiseMessageID(l.Domain())
+		orig = SynthesiseMessageID(in, l.Domain())
 	}
 	if _, err := p.Store.FindByMessageID(ctx, l.ID, orig); err == nil {
 		return IngestResult{Disposition: Duplicate, Reason: "duplicate"}, nil
@@ -84,18 +115,30 @@ func (p *Pipeline) Ingest(ctx context.Context, in InboundMessage) (IngestResult,
 	if dec.Disposition == Rejected || dec.Disposition == Dropped {
 		return IngestResult{Disposition: dec.Disposition, Reason: dec.Reason}, nil
 	}
-	if dec.Disposition == Accepted {
-		dec = CheckAttachments(l, in)
+	// Run the attachment check for every post: a held post is stored too, and
+	// must not keep a blocked file around for a moderator to approve.
+	if att := CheckAttachments(l, in); dec.Disposition == Accepted {
+		dec = att
 	}
 	var senderID int64
 	if sub != nil {
 		senderID = sub.Member.ID
 	}
+	p.postMu.Lock()
+	defer p.postMu.Unlock()
 	if dec.Disposition == Accepted {
 		since := p.now().Add(-time.Hour)
-		if n, err := p.Store.CountAccepted(ctx, l.ID, senderID, since); err != nil {
+		var n int
+		var err error
+		if senderID != 0 {
+			n, err = p.Store.CountAccepted(ctx, l.ID, senderID, since)
+		} else {
+			n, err = p.Store.CountAcceptedFrom(ctx, l.ID, in.From.Address, since)
+		}
+		if err != nil {
 			return IngestResult{}, err
-		} else if senderID != 0 && n >= l.MaxPostsPerSenderPerHour {
+		}
+		if n >= l.MaxPostsPerSenderPerHour {
 			dec = Decision{Held, "rate_limited"}
 		} else if n, err := p.Store.CountAccepted(ctx, l.ID, 0, since); err != nil {
 			return IngestResult{}, err
@@ -108,8 +151,13 @@ func (p *Pipeline) Ingest(ctx context.Context, in InboundMessage) (IngestResult,
 	// policy is applied at send time.
 	cids := map[string]bool{}
 	var inline, attachments []Attachment
+	inlineTotal := int64(0)
 	for _, a := range in.Inline {
-		if !SafeInline(a) {
+		inlineTotal += int64(len(a.Data))
+	}
+	for _, a := range in.Inline {
+		// Over the cap: never decode (a decode bomb must not need approval to run).
+		if inlineTotal > l.MaxInlineBytes || !SafeInline(a) {
 			continue
 		}
 		clean, err := StripImageMetadata(a)
@@ -122,6 +170,9 @@ func (p *Pipeline) Ingest(ctx context.Context, in InboundMessage) (IngestResult,
 		inline = append(inline, clean)
 	}
 	for _, a := range in.Attachments {
+		if IsBlockedAttachment(a) {
+			continue
+		}
 		a.Filename = SafeFilename(a.Filename)
 		attachments = append(attachments, a)
 	}
@@ -145,11 +196,22 @@ func (p *Pipeline) Ingest(ctx context.Context, in InboundMessage) (IngestResult,
 		if c == "" {
 			continue
 		}
-		if m, err := p.Store.FindByMessageID(ctx, l.ID, c); err == nil {
+		m, err := p.Store.FindByMessageID(ctx, l.ID, c)
+		if errors.Is(err, ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return IngestResult{}, err
+		}
+		// Recipients never saw a held post: thread to its nearest accepted ancestor.
+		for m.Disposition != Accepted && m.ParentID != 0 {
+			if m, err = p.Store.MessageByID(ctx, m.ParentID); err != nil {
+				return IngestResult{}, err
+			}
+		}
+		if m.Disposition == Accepted {
 			parentID = m.ID
 			break
-		} else if !errors.Is(err, ErrNotFound) {
-			return IngestResult{}, err
 		}
 	}
 
@@ -166,7 +228,15 @@ func (p *Pipeline) Ingest(ctx context.Context, in InboundMessage) (IngestResult,
 		}
 	}
 
-	msg := StoredMessage{
+	var kept []Header
+	for _, h := range in.Headers {
+		for _, ok := range HeaderAllowlist {
+			if strings.EqualFold(h.Name, ok) {
+				kept = append(kept, Header{Name: ok, Value: flatten(h.Value)})
+			}
+		}
+	}
+	msg := StoredMessage{Headers: kept,
 		ListID: l.ID, ParentID: parentID, SenderMemberID: senderID,
 		OriginalMessageID: orig, OurMessageID: "<" + p.NewID() + "@" + l.Domain() + ">",
 		FromEmail: in.From.Address, FromName: flatten(in.From.Name), Subject: flatten(in.Subject),
@@ -314,10 +384,11 @@ func (p *Pipeline) render(ctx context.Context, it OutboxItem, cache map[int64]*t
 			return out, false, err
 		}
 	}
+	if p.Links == nil {
+		return out, false, errors.New("listcore: Pipeline.Links is not set; refusing to send without unsubscribe links")
+	}
 	in := RewriteInput{List: t.l, Msg: t.msg, Sender: sender, To: sub,
 		ParentOurID: t.parentOurID, AncestorOurIDs: t.ancestorOurIDs}
-	if p.Links != nil {
-		in.UnsubscribeURL, in.ManageURL = p.Links(sub)
-	}
+	in.UnsubscribeURL, in.ManageURL = p.Links(sub)
 	return BuildOutbound(in), false, nil
 }

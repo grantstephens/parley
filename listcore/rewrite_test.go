@@ -4,6 +4,7 @@ import (
 	"net/mail"
 	"strings"
 	"testing"
+	"unicode"
 )
 
 func rewriteIn() RewriteInput {
@@ -206,5 +207,19 @@ func TestBuildOutboundSurvivesHostileNames(t *testing.T) {
 	}
 	if got := DisplayLabel(Member{DisplayName: "<Tre>asurer"}); strings.ContainsAny(got, "<>@") {
 		t.Errorf("DisplayLabel left markers: %q", got)
+	}
+}
+
+func TestDisplayLabelRejectsLookalikes(t *testing.T) {
+	for _, n := range []string{"treasurer\uff20council.example", "treasurer\ufe6bcouncil.example", "jane\u200b@x.example"} {
+		if got := DisplayLabel(Member{DisplayName: n}); got != "A member" {
+			t.Errorf("%q → %q", n, got)
+		}
+	}
+	got := DisplayLabel(Member{DisplayName: "Treasurer\u202eevil\u200b"})
+	for _, r := range got {
+		if unicode.Is(unicode.Cf, r) {
+			t.Errorf("format char %U survived in %q", r, got)
+		}
 	}
 }

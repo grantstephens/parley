@@ -89,10 +89,11 @@ func TestIsLoop(t *testing.T) {
 		}
 	}
 	for name, m := range map[string]InboundMessage{
-		"ordinary":          base(),
-		"auto-submitted no": withH("Auto-Submitted", "no"),
-		"other list-id":     withH("List-Id", "Other <other.lists.example.org>"),
-		"normal precedence": withH("Precedence", "first-class"),
+		"ordinary":                  base(),
+		"auto-submitted no":         withH("Auto-Submitted", "no"),
+		"auto-submitted no comment": withH("Auto-Submitted", "no (sent by a human)"),
+		"other list-id":             withH("List-Id", "Other <other.lists.example.org>"),
+		"normal precedence":         withH("Precedence", "first-class"),
 	} {
 		if IsLoop(l, m) {
 			t.Errorf("%s: not a loop", name)

@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -213,13 +214,17 @@ func (s *Store) ActiveSubscribers(ctx context.Context, listID int64) ([]listcore
 func (s *Store) SaveMessage(ctx context.Context, m listcore.StoredMessage, recipients []int64) (int64, bool, error) {
 	var id int64
 	var created bool
-	err := s.tx(ctx, func(tx *sql.Tx) error {
+	hdrs, err := json.Marshal(m.Headers)
+	if err != nil {
+		return 0, false, err
+	}
+	err = s.tx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO messages
 			(list_id, parent_id, sender_member_id, original_message_id, our_message_id, from_email, from_name,
-			 subject, body_text, body_html, disposition, hold_reason, aligned, received_at)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			 subject, body_text, body_html, headers, disposition, hold_reason, aligned, received_at)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			m.ListID, nullID(m.ParentID), nullID(m.SenderMemberID), m.OriginalMessageID, m.OurMessageID,
-			m.FromEmail, m.FromName, m.Subject, m.Text, m.HTML, m.Disposition, m.HoldReason, b2i(m.Aligned),
+			m.FromEmail, m.FromName, m.Subject, m.Text, m.HTML, string(hdrs), m.Disposition, m.HoldReason, b2i(m.Aligned),
 			m.ReceivedAt.Unix())
 		if err != nil {
 			return err
@@ -259,15 +264,19 @@ func (s *Store) SaveMessage(ctx context.Context, m listcore.StoredMessage, recip
 }
 
 const messageSelect = `SELECT id, list_id, COALESCE(parent_id,0), COALESCE(sender_member_id,0), original_message_id,
-	our_message_id, from_email, from_name, subject, body_text, body_html, disposition, hold_reason, aligned, received_at
+	our_message_id, from_email, from_name, subject, body_text, body_html, headers, disposition, hold_reason, aligned, received_at
 	FROM messages`
 
 func scanMessage(r scanner) (listcore.StoredMessage, error) {
 	var m listcore.StoredMessage
 	var aligned int
 	var ts int64
+	var hdrs string
 	err := r.Scan(&m.ID, &m.ListID, &m.ParentID, &m.SenderMemberID, &m.OriginalMessageID, &m.OurMessageID,
-		&m.FromEmail, &m.FromName, &m.Subject, &m.Text, &m.HTML, &m.Disposition, &m.HoldReason, &aligned, &ts)
+		&m.FromEmail, &m.FromName, &m.Subject, &m.Text, &m.HTML, &hdrs, &m.Disposition, &m.HoldReason, &aligned, &ts)
+	if err == nil && hdrs != "" {
+		err = json.Unmarshal([]byte(hdrs), &m.Headers)
+	}
 	m.Aligned = aligned != 0
 	m.ReceivedAt = time.Unix(ts, 0).UTC()
 	return m, err
@@ -350,6 +359,13 @@ func (s *Store) CountAccepted(ctx context.Context, listID, senderMemberID int64,
 	}
 	var n int
 	err := s.db.QueryRowContext(ctx, q, args...).Scan(&n)
+	return n, err
+}
+
+func (s *Store) CountAcceptedFrom(ctx context.Context, listID int64, email string, since time.Time) (int, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM messages WHERE list_id=? AND disposition='accepted'
+		AND lower(from_email)=lower(?) AND received_at>=?`, listID, email, since.Unix()).Scan(&n)
 	return n, err
 }
 

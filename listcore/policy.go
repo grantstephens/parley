@@ -30,7 +30,7 @@ func headerValues(h []Header, name string) []string {
 // bulk mail and the list's own output.
 func IsLoop(l List, in InboundMessage) bool {
 	for _, v := range headerValues(in.Headers, "Auto-Submitted") {
-		if !strings.EqualFold(strings.TrimSpace(v), "no") {
+		if !strings.EqualFold(strings.TrimSpace(stripComments(v)), "no") {
 			return true
 		}
 	}
@@ -69,6 +69,25 @@ func IsLoop(l List, in InboundMessage) bool {
 		}
 	}
 	return false
+}
+
+// stripComments removes RFC 5322 parenthesised comments (nesting allowed).
+func stripComments(s string) string {
+	var b strings.Builder
+	depth := 0
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case c == '\\' && depth > 0:
+			i++
+		case c == '(':
+			depth++
+		case c == ')' && depth > 0:
+			depth--
+		case depth == 0:
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
 }
 
 func isStaff(r Role) bool { return r == RoleOwner || r == RoleModerator }
@@ -133,8 +152,7 @@ func sum(as []Attachment) (n int64) {
 // Accepted means fine; otherwise the post is held.
 func CheckAttachments(l List, in InboundMessage) Decision {
 	for _, a := range in.Attachments {
-		ct, _, _ := strings.Cut(a.ContentType, ";")
-		if blockedExt[strings.ToLower(path.Ext(SafeFilename(a.Filename)))] || blockedTypes[strings.ToLower(strings.TrimSpace(ct))] {
+		if IsBlockedAttachment(a) {
 			return Decision{Held, "blocked_attachment_type"}
 		}
 	}
@@ -145,4 +163,11 @@ func CheckAttachments(l List, in InboundMessage) Decision {
 		return Decision{Held, "inline_too_large"}
 	}
 	return Decision{Disposition: Accepted}
+}
+
+// IsBlockedAttachment reports an executable, script-bearing or page-like type
+// by extension or declared content type.
+func IsBlockedAttachment(a Attachment) bool {
+	ct, _, _ := strings.Cut(a.ContentType, ";")
+	return blockedExt[strings.ToLower(path.Ext(SafeFilename(a.Filename)))] || blockedTypes[strings.ToLower(strings.TrimSpace(ct))]
 }

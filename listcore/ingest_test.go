@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -176,10 +177,26 @@ func TestIngestDuplicateMessageIDIsIgnored(t *testing.T) {
 	if n := f.claimCount(); n != 2 {
 		t.Fatalf("outbox = %d, want 2", n)
 	}
+	// No Message-ID: the synthesised one is a hash of content and attachments,
+	// so a redelivery dedupes and different posts do not collide.
 	e1 := f.ingest(f.msg("jane@members.example.org", ""))
 	e2 := f.ingest(f.msg("jane@members.example.org", ""))
-	if e1.Disposition != listcore.Accepted || e2.Disposition != listcore.Accepted || e1.MessageID == e2.MessageID {
-		t.Fatalf("%+v %+v", e1, e2)
+	if e1.Disposition != listcore.Accepted || e2.Disposition != listcore.Duplicate {
+		t.Fatalf("identical id-less posts: %+v %+v", e1, e2)
+	}
+	other := f.msg("jane@members.example.org", "")
+	other.Text = "different body"
+	withAtt := f.msg("jane@members.example.org", "")
+	withAtt.Attachments = []listcore.Attachment{{Filename: "a.pdf", Data: []byte("one")}}
+	withAtt2 := f.msg("jane@members.example.org", "")
+	withAtt2.Attachments = []listcore.Attachment{{Filename: "a.pdf", Data: []byte("two")}}
+	seen := map[int64]bool{e1.MessageID: true}
+	for i, m := range []listcore.InboundMessage{other, withAtt, withAtt2} {
+		r := f.ingest(m)
+		if r.Disposition != listcore.Accepted || seen[r.MessageID] {
+			t.Errorf("variant %d collided: %+v", i, r)
+		}
+		seen[r.MessageID] = true
 	}
 	m, _ := f.st.MessageByID(f.ctx, e1.MessageID)
 	if !strings.HasPrefix(m.OriginalMessageID, "<") || !strings.HasSuffix(m.OriginalMessageID, ">") {
@@ -322,5 +339,93 @@ func TestIngestReplyThreadsToParent(t *testing.T) {
 	r3 := f.ingest(reply3)
 	if m, _ := f.st.MessageByID(f.ctx, r3.MessageID); m.ParentID != first.MessageID {
 		t.Errorf("by original id: parent = %d, want %d", m.ParentID, first.MessageID)
+	}
+}
+
+func TestIngestHeldPostDropsBlockedAttachmentsAndOversizedInline(t *testing.T) {
+	f := newFx(t)
+	in := f.msg("jane@members.example.org", "<h9@x>")
+	in.AuthResults = f.forged // held for auth_failed
+	in.Attachments = []listcore.Attachment{{Filename: "setup.exe", Data: []byte("MZ")}, {Filename: "ok.pdf", Data: []byte("%PDF")}}
+	in.Inline = []listcore.Attachment{{Filename: "p.jpg", ContentID: "p", Data: append(exifJPEG(t), make([]byte, f.list.MaxInlineBytes+1)...)}}
+	r := f.ingest(in)
+	if r.Disposition != listcore.Held || r.Reason != "auth_failed" {
+		t.Fatalf("%+v", r)
+	}
+	m, _ := f.st.MessageByID(f.ctx, r.MessageID)
+	if len(m.Attachments) != 1 || m.Attachments[0].Filename != "ok.pdf" {
+		t.Errorf("attachments = %+v", m.Attachments)
+	}
+	if len(m.Inline) != 0 {
+		t.Errorf("oversized inline was decoded and stored: %d", len(m.Inline))
+	}
+}
+
+func TestIngestRateLimitsNonMembersPerSender(t *testing.T) {
+	f := newFx(t)
+	open := listcore.NewList("open", "Open", "open@lists.example.org")
+	open.NonMemberPolicy = listcore.NonMemberAccept
+	open, _ = f.st.CreateList(f.ctx, open)
+	auth := strings.Replace(f.aligned, "members.example.org", "elsewhere.example", -1)
+	post := func(from string, i int) listcore.IngestResult {
+		m := f.msg(from, fmt.Sprintf("<%s-%d@x>", strings.Split(from, "@")[0], i))
+		m.Recipient, m.AuthResults = open.Address, auth
+		return f.ingest(m)
+	}
+	for i := 1; i <= 10; i++ {
+		if r := post("stranger@elsewhere.example", i); r.Disposition != listcore.Accepted {
+			t.Fatalf("post %d: %+v", i, r)
+		}
+	}
+	if r := post("stranger@elsewhere.example", 11); r.Disposition != listcore.Held || r.Reason != "rate_limited" {
+		t.Fatalf("11th: %+v", r)
+	}
+	if r := post("other@elsewhere.example", 1); r.Disposition != listcore.Accepted {
+		t.Fatalf("a different non-member is not limited: %+v", r)
+	}
+}
+
+func TestIngestRateLimitHoldsUnderConcurrency(t *testing.T) {
+	f := newFx(t)
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	accepted := 0
+	for i := 0; i < 25; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			r, err := f.p.Ingest(f.ctx, f.msg("jane@members.example.org", fmt.Sprintf("<cc%d@x>", i)))
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			if r.Disposition == listcore.Accepted {
+				mu.Lock()
+				accepted++
+				mu.Unlock()
+			}
+		}(i)
+	}
+	wg.Wait()
+	if accepted != 10 {
+		t.Fatalf("accepted %d, limit is 10", accepted)
+	}
+}
+
+func TestIngestThreadsPastHeldMessages(t *testing.T) {
+	f := newFx(t)
+	a := f.ingest(f.msg("jane@members.example.org", "<a@x>"))
+	held := f.msg("bob@members.example.org", "<b@x>")
+	held.InReplyTo = "<our-1@lists.example.org>"
+	held.AuthResults = f.forged
+	b := f.ingest(held)
+	if b.Disposition != listcore.Held {
+		t.Fatalf("%+v", b)
+	}
+	c := f.msg("dee@members.example.org", "<c@x>")
+	c.InReplyTo = "<our-2@lists.example.org>" // the held message's id: recipients never saw it
+	rc := f.ingest(c)
+	if m, _ := f.st.MessageByID(f.ctx, rc.MessageID); m.ParentID != a.MessageID {
+		t.Errorf("parent = %d, want the accepted ancestor %d", m.ParentID, a.MessageID)
 	}
 }

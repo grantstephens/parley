@@ -233,7 +233,7 @@ func SafeInline(a Attachment) bool {
 	return false
 }
 
-const maxPixels = 50_000_000
+const maxPixels = 16_000_000
 
 // StripImageMetadata decodes and re-encodes the image, dropping EXIF, GPS and
 // any other embedded metadata. Animated GIFs lose animation (only the first

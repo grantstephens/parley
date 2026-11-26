@@ -28,7 +28,10 @@ type RewriteInput struct {
 // a value can never break a header line.
 func flatten(s string) string {
 	s = strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) || r == ' ' || r == ' ' {
+		if unicode.Is(unicode.Cf, r) { // bidi overrides, zero-width characters
+			return -1
+		}
+		if unicode.IsControl(r) || unicode.Is(unicode.Zl, r) || unicode.Is(unicode.Zp, r) {
 			return ' '
 		}
 		return r
@@ -41,6 +44,8 @@ func flatten(s string) string {
 // address (or a role impersonation containing one) becomes a neutral label.
 func DisplayLabel(m Member) string {
 	n := flatten(m.DisplayName)
+	// Fullwidth and small commercial-at look like "@" to a reader.
+	n = strings.NewReplacer("\uff20", "@", "\ufe6b", "@").Replace(n)
 	if strings.Contains(n, "@") {
 		return neutralLabel
 	}
@@ -129,6 +134,13 @@ func BuildOutbound(in RewriteInput) OutboundMessage {
 			{"Precedence", "list"},
 			{"X-Auto-Response-Suppress", "OOF, AutoReply"},
 		},
+	}
+	for _, h := range msg.Headers {
+		for _, ok := range HeaderAllowlist {
+			if strings.EqualFold(h.Name, ok) {
+				out.Headers = append(out.Headers, Header{Name: ok, Value: flatten(h.Value)})
+			}
+		}
 	}
 	if bodyHTML != "" {
 		out.HTML = bodyHTML + hf.String()

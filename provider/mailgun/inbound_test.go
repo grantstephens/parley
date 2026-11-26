@@ -287,3 +287,60 @@ func TestReusedTokenWithDifferentBodyRejected(t *testing.T) {
 		t.Fatalf("forged body on a used token: %v", err)
 	}
 }
+
+func TestSubjectIsRFC2047Decoded(t *testing.T) {
+	v := testutil.FixtureValues(t, "inbound-aligned")
+	setHeaders(t, v, func(h [][2]string) [][2]string {
+		for i := range h {
+			if h[i][0] == "Subject" {
+				h[i][1] = "=?UTF-8?B?UmU6IFtDb3VuY2lsXSBDYWbDqQ==?="
+			}
+		}
+		return h
+	})
+	m, _ := decoder(0).DecodeInbound(testutil.PostValues(v))
+	if m.Subject != "Re: [Council] Café" {
+		t.Errorf("Subject = %q", m.Subject)
+	}
+}
+
+func TestSynthesisedMessageIDCoversAttachments(t *testing.T) {
+	strip := func(v map[string][]string) {
+		setHeaders(t, v, func(h [][2]string) [][2]string {
+			var out [][2]string
+			for _, x := range h {
+				if !strings.EqualFold(x[0], "Message-Id") {
+					out = append(out, x)
+				}
+			}
+			return out
+		})
+		delete(v, "Message-Id")
+	}
+	id := func(data string) string {
+		v := testutil.FixtureValues(t, "inbound-aligned")
+		strip(v)
+		m, err := decoder(0).DecodeInbound(testutil.MultipartPostFiles(t, "", v, []testutil.File{{Field: "attachment-1", Filename: "a.pdf", Data: []byte(data)}}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m.MessageID
+	}
+	if id("one") == id("two") {
+		t.Error("different attachments, same synthesised id")
+	}
+}
+
+func TestMultipartTempFilesAreRemoved(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	big := make([]byte, 9<<20) // over the 8 MB in-memory limit, so Go spills to disk
+	files := []testutil.File{{Field: "attachment-1", Filename: "big.bin", Data: big}}
+	m, err := decoder(0).DecodeInbound(testutil.MultipartPostFiles(t, "inbound-aligned", nil, files))
+	if err != nil || len(m.Attachments) != 1 {
+		t.Fatalf("%v %d", err, len(m.Attachments))
+	}
+	if left, _ := os.ReadDir(tmp); len(left) != 0 {
+		t.Errorf("%d temp files left behind", len(left))
+	}
+}

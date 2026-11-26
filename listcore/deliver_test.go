@@ -205,3 +205,39 @@ func TestDeliverLoadsEachMessageOncePerRun(t *testing.T) {
 		t.Fatalf("loads: messages=%d ancestors=%d lists=%d", cs.messages, cs.ancestors, cs.lists)
 	}
 }
+
+func TestDeliverFailsWithoutLinks(t *testing.T) {
+	f := newFx(t)
+	fk := f.withFake()
+	f.p.Links = nil
+	f.ingest(f.msg("jane@members.example.org", "<m1@x>"))
+	if _, err := f.p.Deliver(f.ctx, 100); err != nil {
+		t.Fatal(err)
+	}
+	if len(fk.Sent()) != 0 {
+		t.Fatalf("sent mail with empty unsubscribe links: %+v", fk.Sent()[0].Headers)
+	}
+}
+
+func TestDeliverCopiesOnlyAllowlistedHeaders(t *testing.T) {
+	f := newFx(t)
+	fk := f.withFake()
+	in := f.msg("jane@members.example.org", "<m1@x>")
+	in.Headers = []listcore.Header{{Name: "Content-Language", Value: "en-GB"}, {Name: "Received", Value: "from evil"}, {Name: "X-Originating-IP", Value: "1.2.3.4"}}
+	f.ingest(in)
+	f.deliver()
+	for _, m := range fk.Sent() {
+		var lang, leaked bool
+		for _, h := range m.Headers {
+			switch strings.ToLower(h.Name) {
+			case "content-language":
+				lang = h.Value == "en-GB"
+			case "received", "x-originating-ip":
+				leaked = true
+			}
+		}
+		if !lang || leaked {
+			t.Errorf("headers = %+v", m.Headers)
+		}
+	}
+}

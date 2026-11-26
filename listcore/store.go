@@ -21,6 +21,7 @@ type StoredMessage struct {
 	OriginalMessageID, OurMessageID      string
 	FromEmail, FromName, Subject         string
 	Text, HTML                           string
+	Headers                              []Header // allowlisted original headers only
 	Disposition                          Disposition
 	HoldReason                           string
 	Aligned                              bool
@@ -55,6 +56,9 @@ type Store interface {
 	Ancestors(ctx context.Context, messageID int64) ([]StoredMessage, error)
 	// CountAccepted with senderMemberID 0 counts the whole list.
 	CountAccepted(ctx context.Context, listID, senderMemberID int64, since time.Time) (int, error)
+	// CountAcceptedFrom counts accepted posts by sender address (case-insensitive),
+	// for non-members who have no member id.
+	CountAcceptedFrom(ctx context.Context, listID int64, email string, since time.Time) (int, error)
 	// ClaimOutbox returns pending items plus items stuck "sending" past a
 	// 5-minute lease, incrementing Attempts.
 	ClaimOutbox(ctx context.Context, limit int) ([]OutboxItem, error)
