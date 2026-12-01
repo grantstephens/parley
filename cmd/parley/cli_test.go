@@ -201,3 +201,32 @@ func TestUsageErrors(t *testing.T) {
 		t.Errorf("duplicate: %d %q", code, errw)
 	}
 }
+
+func TestSetupCreatesTheListAndItsOwnerOnce(t *testing.T) {
+	f := newCfx(t, false)
+	out := f.ok("setup", "club", "The Club", "club@lists.example.org", "boss@example.org", "--owner-name", "Bea Boss")
+	if !strings.Contains(out, "/signin") || !strings.Contains(out, "lists.example.org") {
+		t.Fatalf("no next steps: %s", out)
+	}
+	ctx := context.Background()
+	l, err := f.st.ListBySlug(ctx, "club")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := f.st.Subscriber(ctx, l.ID, "boss@example.org")
+	if err != nil || s.Sub.Role != listcore.RoleOwner || s.Member.DisplayName != "Bea Boss" {
+		t.Fatalf("%+v %v", s, err)
+	}
+	if l.JoinPolicy != listcore.JoinInviteOnly {
+		t.Errorf("a new list must start closed, got %s", l.JoinPolicy)
+	}
+	if code, _, errw := f.run("setup", "club", "Other", "o@lists.example.org", "x@example.org"); code != 1 || !strings.Contains(errw, "already exists") {
+		t.Fatalf("second setup: %d %s", code, errw)
+	}
+	if code, _, _ := f.run("setup", "x", "X"); code != 2 {
+		t.Fatalf("usage: %d", code)
+	}
+	if code, _, errw := f.run("setup", "y", "Y", "not-an-address", "x@example.org"); code != 1 || !strings.Contains(errw, "not a plain email") {
+		t.Fatalf("%d %s", code, errw)
+	}
+}

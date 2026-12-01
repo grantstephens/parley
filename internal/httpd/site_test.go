@@ -396,3 +396,24 @@ func TestClientIP(t *testing.T) {
 		}
 	}
 }
+
+func TestManagePageOffersAndSavesTheDeliveryMode(t *testing.T) {
+	f := newSfx(t, listcore.JoinOpen, "")
+	d := f.member("dave@example.org")
+	path := "/m/" + f.tok(listcore.PurposeManage, d.Member.ID)
+	if body := f.do("GET", path, "").Body.String(); !strings.Contains(body, `name="mode"`) || !strings.Contains(body, "One daily digest") {
+		t.Fatalf("no mode choice:\n%s", body)
+	}
+	if w := f.do("POST", path, url.Values{"name": {"Dave"}, "mode": {"weekly"}}.Encode()); w.Code != 200 {
+		t.Fatalf("%d", w.Code)
+	}
+	if s, _ := f.st.Subscriber(f.ctx, f.list.ID, "dave@example.org"); s.Sub.Mode != listcore.ModeWeekly {
+		t.Fatalf("mode = %v", s.Sub.Mode)
+	}
+	if w := f.do("POST", path, url.Values{"name": {"Dave"}, "mode": {"carrier-pigeon"}}.Encode()); w.Code != 400 || !strings.Contains(w.Body.String(), "isn&#39;t available") {
+		t.Fatalf("junk mode: %d %s", w.Code, w.Body.String())
+	}
+	if s, _ := f.st.Subscriber(f.ctx, f.list.ID, "dave@example.org"); s.Sub.Mode != listcore.ModeWeekly {
+		t.Fatalf("a refused mode changed the member: %v", s.Sub.Mode)
+	}
+}

@@ -212,11 +212,11 @@ func main() {
 				os.Exit(1)
 			}
 			return
-		case "list", "member":
+		case "list", "member", "setup":
 			os.Exit(cliMain(os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
 		case "serve":
 		default:
-			fmt.Fprintln(os.Stderr, "usage: parley [serve|version|healthcheck|list ...|member ...]")
+			fmt.Fprintln(os.Stderr, "usage: parley [serve|version|healthcheck|setup ...|list ...|member ...]")
 			os.Exit(2)
 		}
 	}
@@ -247,14 +247,24 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	clock := time.Now
+	limiter := listcore.NewLimiter(clock)
 	p := &listcore.Pipeline{
-		Store: st, Sender: sender, Now: time.Now, NewID: newID, Log: log,
+		Store: st, Sender: sender, Now: clock, NewID: newID, Log: log,
 		Links: signer.Links(c.BaseURL),
 	}
-	joiner := &listcore.Joiner{Store: st, Sender: sender, Signer: signer, Limiter: listcore.NewLimiter(time.Now),
-		Now: time.Now, BaseURL: c.BaseURL, Log: log, Async: true}
+	joiner := &listcore.Joiner{Store: st, Sender: sender, Signer: signer, Limiter: limiter,
+		Now: clock, BaseURL: c.BaseURL, Log: log, Async: true}
 	defer joiner.Wait()
-	site, err := httpd.NewSite(httpd.Site{J: joiner, TrustHeader: c.TrustHeader, Log: log})
+	auth := &listcore.Auth{Store: st, Sender: sender, Signer: signer, Limiter: limiter, Now: clock, BaseURL: c.BaseURL, Log: log, Async: true}
+	defer auth.Wait()
+	digester := &listcore.Digester{Store: st, Sender: sender, Links: signer.Links(c.BaseURL), Now: clock, BaseURL: c.BaseURL, Log: log}
+	moderator := &listcore.Moderator{Store: st, Sender: sender, Now: clock, BaseURL: c.BaseURL, Log: log}
+	app := &httpd.App{
+		Auth: auth, Joiner: joiner, Digest: digester, Mod: moderator, Store: st, BaseURL: c.BaseURL, Log: log,
+		Admin: &listcore.Admin{Store: st, Sender: sender, Signer: signer, Now: clock, BaseURL: c.BaseURL, Log: log},
+	}
+	site, err := httpd.NewSite(httpd.Site{J: joiner, TrustHeader: c.TrustHeader, Log: log, App: app})
 	if err != nil {
 		return err
 	}
@@ -269,22 +279,37 @@ func run(log *slog.Logger) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	go func() {
-		t := time.NewTicker(5 * time.Second)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				if n, err := p.Deliver(ctx, 50); err != nil {
-					log.Error("deliver", "err", err)
-				} else if n > 0 {
-					log.Info("delivered", "sent", n)
-				}
+	go runJobs(ctx, log, jobs{
+		deliver: func(ctx context.Context) {
+			if n, err := p.Deliver(ctx, 50); err != nil {
+				log.Error("deliver", "err", err)
+			} else if n > 0 {
+				log.Info("delivered", "sent", n)
 			}
-		}
-	}()
+		},
+		minute: func(ctx context.Context) {
+			if n, err := digester.Run(ctx); err != nil {
+				log.Error("digests", "err", err)
+			} else if n > 0 {
+				log.Info("digests sent", "n", n)
+			}
+			if n, err := moderator.Notify(ctx); err != nil {
+				log.Error("moderator notices", "err", err)
+			} else if n > 0 {
+				log.Info("moderator notices sent", "n", n)
+			}
+		},
+		hour: func(ctx context.Context) {
+			if n, err := moderator.Purge(ctx); err != nil {
+				log.Error("purge held posts", "err", err)
+			} else if n > 0 {
+				log.Info("expired held posts deleted", "n", n)
+			}
+			if err := st.PurgeExpired(ctx); err != nil {
+				log.Error("purge sessions", "err", err)
+			}
+		},
+	})
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -296,4 +321,31 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	return nil
+}
+
+// jobs are the periodic tasks: the outbox every few seconds, digests and
+// moderator notices every minute, clean-up every hour.
+type jobs struct{ deliver, minute, hour func(context.Context) }
+
+func runJobs(ctx context.Context, log *slog.Logger, j jobs) {
+	fast, min, hr := time.NewTicker(5*time.Second), time.NewTicker(time.Minute), time.NewTicker(time.Hour)
+	defer fast.Stop()
+	defer min.Stop()
+	defer hr.Stop()
+	// Run the slow jobs once at start, so a restart after downtime catches up
+	// (a missed digest goes out on recovery; the cursor makes that safe).
+	j.minute(ctx)
+	j.hour(ctx)
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-fast.C:
+			j.deliver(ctx)
+		case <-min.C:
+			j.minute(ctx)
+		case <-hr.C:
+			j.hour(ctx)
+		}
+	}
 }

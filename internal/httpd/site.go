@@ -189,8 +189,14 @@ func (s *site) unsub(w http.ResponseWriter, r *http.Request) {
 
 func (s *site) manageData(v listcore.ManageView, saved bool) Page {
 	unsub := s.J.Signer.Sign(listcore.Claims{Purpose: listcore.PurposeUnsub, ListID: v.List.ID, MemberID: v.Member.ID})
-	return Page{List: v.List, Email: v.Member.Email, Name: v.Member.DisplayName,
-		ShowAddress: v.Member.ShowAddress, Unsub: "/u/" + unsub, Saved: saved}
+	pg := Page{List: v.List, Email: v.Member.Email, Name: v.Member.DisplayName,
+		ShowAddress: v.Member.ShowAddress, Unsub: "/u/" + unsub, Saved: saved, Mode: string(v.Mode)}
+	for _, m := range []listcore.DeliveryMode{listcore.ModeAll, listcore.ModeDaily, listcore.ModeWeekly, listcore.ModeWebOnly} {
+		if v.List.Allows(m) || m == v.Mode {
+			pg.Modes = append(pg.Modes, modeOption{string(m), modeLabel(m)})
+		}
+	}
+	return pg
 }
 
 func (s *site) managePage(w http.ResponseWriter, r *http.Request) {
@@ -210,6 +216,19 @@ func (s *site) manage(w http.ResponseWriter, r *http.Request) {
 	if err := s.J.SaveProfile(r.Context(), tok, r.PostFormValue("name"), r.PostFormValue("show_address") != ""); err != nil {
 		s.fail(w, err, "manage save")
 		return
+	}
+	if mode := r.PostFormValue("mode"); mode != "" {
+		if err := s.J.SaveMode(r.Context(), tok, listcore.DeliveryMode(mode)); errors.Is(err, listcore.ErrModeNotAllowed) {
+			if v, verr := s.J.ManageView(r.Context(), tok); verr == nil {
+				pg := s.manageData(v, false)
+				pg.Err = "That choice isn't available on this list."
+				s.r.page(w, http.StatusBadRequest, "manage", pg)
+				return
+			}
+		} else if err != nil {
+			s.fail(w, err, "manage mode")
+			return
+		}
 	}
 	v, err := s.J.ManageView(r.Context(), tok)
 	if err != nil {

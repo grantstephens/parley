@@ -31,6 +31,9 @@ type Page struct {
 	Saved       bool
 	ShowAddress bool
 	Source      string
+	// Mode and Modes drive the delivery choice on the manage page.
+	Mode  string
+	Modes []modeOption
 }
 
 type renderer struct{ pages, apps map[string]*template.Template }

@@ -1,6 +1,7 @@
 {{define "title"}}Your subscription{{end}}
 {{define "content"}}
 <h1>Your subscription</h1>
+{{if .Err}}<p class="problem">Problem: {{.Err}}</p>{{end}}
 <p class="addr">{{.Email}}</p>
 {{if .Saved}}<p><span class="pill pill-ok">Saved</span></p>{{end}}
 <form method="post">
@@ -9,7 +10,12 @@
 <input id="name" name="name" type="text" maxlength="100" value="{{.Name}}" autocomplete="name">
 <span class="hint">This is the name other members see on your posts, on every list you're in.</span>
 </div>
-<div class="check">
+{{if .Modes}}<div class="field">
+<label for="mode">How you get email</label>
+<select id="mode" name="mode">{{$cur := .Mode}}{{range .Modes}}<option value="{{.Value}}"{{if eq .Value $cur}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+<span class="hint">Digests arrive once a day or week, at the time the list sets.</span>
+</div>
+{{end}}<div class="check">
 <input id="show_address" name="show_address" type="checkbox" value="1"{{if .ShowAddress}} checked{{end}}>
 <label for="show_address">Show my email address to other members<span class="hint">Organisers can always see it. This applies to every list you're in.</span></label>
 </div>

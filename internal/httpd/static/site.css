@@ -89,7 +89,7 @@ p { margin: 0 0 1rem; }
 
 .field { margin: 0 0 1rem; }
 .field label { display: block; margin-bottom: 0.25rem; font-weight: 700; }
-.field input[type="text"] {
+.field input[type="text"], .field select {
   width: 100%;
   min-height: 44px;
   padding: 0.5rem 0.75rem;

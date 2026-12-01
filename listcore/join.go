@@ -69,6 +69,7 @@ type UnsubView struct {
 type ManageView struct {
 	List   List
 	Member Member
+	Mode   DeliveryMode
 }
 
 // Joiner runs the public joining flow: request, confirm, leave, manage. It
@@ -335,7 +336,7 @@ func (j *Joiner) ManageView(ctx context.Context, token string) (ManageView, erro
 	if err != nil {
 		return ManageView{}, err
 	}
-	return ManageView{List: l, Member: sub.Member}, nil
+	return ManageView{List: l, Member: sub.Member, Mode: sub.Sub.Mode}, nil
 }
 
 // SaveProfile changes the member-level name and address visibility. An empty
@@ -351,3 +352,23 @@ func (j *Joiner) SaveProfile(ctx context.Context, token, name string, showAddres
 	}
 	return j.Store.SetProfile(ctx, sub.Member.ID, name, showAddress)
 }
+
+// SaveMode changes how the member gets this list's email. A mode the list
+// does not allow is refused; the member's current mode is always accepted so
+// saving the form unchanged never fails.
+func (j *Joiner) SaveMode(ctx context.Context, token string, mode DeliveryMode) error {
+	sub, l, err := j.subscriberFor(ctx, token, PurposeManage)
+	if err != nil {
+		return err
+	}
+	if mode == sub.Sub.Mode {
+		return nil
+	}
+	if !l.Allows(mode) {
+		return ErrModeNotAllowed
+	}
+	return j.Store.SetMode(ctx, l.ID, sub.Member.ID, mode)
+}
+
+// ErrModeNotAllowed means the list's organisers have not allowed that mode.
+var ErrModeNotAllowed = errors.New("listcore: that delivery mode is not available on this list")

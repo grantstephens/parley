@@ -35,6 +35,7 @@ type cliEnv struct {
 }
 
 const cliUsage = `usage:
+  parley setup <slug> <name> <address> <owner-email> [--owner-name NAME]   first list and its owner
   parley list create <slug> <name> <address> [--join open|approval|invite]
   parley list set <slug> [--join open|approval|invite] [--notice-file path]
   parley list show <slug>
@@ -123,6 +124,9 @@ func dispatch(args []string, env cliEnv, out io.Writer) error {
 	ctx := context.Background()
 	if len(args) < 2 {
 		return usagef("expected a command")
+	}
+	if args[0] == "setup" {
+		return setup(ctx, env, args[1:], out)
 	}
 	group, cmd, rest := args[0], args[1], args[2:]
 	switch group + " " + cmd {
@@ -347,5 +351,44 @@ func memberRemove(ctx context.Context, env cliEnv, args []string, out io.Writer)
 		return err
 	}
 	fmt.Fprintf(out, "removed %s from %s\n", sub.Member.Email, l.Slug)
+	return nil
+}
+
+// setup creates a list and its first owner in one step, who then signs in at
+// /signin with an emailed link. It does nothing if the list already exists.
+func setup(ctx context.Context, env cliEnv, args []string, out io.Writer) error {
+	pos, fl, err := splitArgs(args, "owner-name")
+	if err != nil {
+		return usagef("%v", err)
+	}
+	if len(pos) != 4 {
+		return usagef("setup needs <slug> <name> <address> <owner-email>")
+	}
+	slug, name, address, ownerEmail := pos[0], pos[1], pos[2], pos[3]
+	if _, ok := bareAddress(address); !ok {
+		return fmt.Errorf("%q is not a plain email address", address)
+	}
+	if _, ok := bareAddress(ownerEmail); !ok {
+		return fmt.Errorf("%q is not a plain email address", ownerEmail)
+	}
+	if _, err := env.Store.ListBySlug(ctx, slug); err == nil {
+		return fmt.Errorf("list %q already exists: nothing changed", slug)
+	}
+	l, err := env.Store.CreateList(ctx, listcore.NewList(slug, name, address))
+	if err != nil {
+		return err
+	}
+	ownerName := fl["owner-name"]
+	if ownerName == "" {
+		ownerName, _, _ = strings.Cut(ownerEmail, "@")
+	}
+	if _, err := env.Store.AddMember(ctx, l.ID, listcore.Member{Email: ownerEmail, DisplayName: ownerName}, listcore.RoleOwner, l.DefaultMode); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "created %s <%s> with owner %s\n\n", l.Name, l.Address, ownerEmail)
+	fmt.Fprintln(out, "Next:")
+	fmt.Fprintln(out, "  1. Open PARLEY_BASE_URL/signin, enter the owner address and follow the emailed link.")
+	fmt.Fprintln(out, "  2. In Settings write a privacy notice and choose how people join.")
+	fmt.Fprintln(out, "  3. In Email setup check the DNS records for", l.Domain())
 	return nil
 }
