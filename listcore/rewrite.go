@@ -72,11 +72,6 @@ func applyTag(subject, tag string) string {
 	return strings.TrimSpace(marker + " " + subject)
 }
 
-func unsubscribeMailto(l List) string {
-	local, domain, _ := strings.Cut(l.Address, "@")
-	return local + "+unsubscribe@" + domain
-}
-
 // BuildOutbound renders one recipient's copy of an accepted post. Every
 // recipient gets the same rendering.
 func BuildOutbound(in RewriteInput) OutboundMessage {
@@ -129,7 +124,9 @@ func BuildOutbound(in RewriteInput) OutboundMessage {
 		Headers: []Header{
 			{"List-Id", flatten(l.Name) + " <" + ListIDValue(l) + ">"},
 			{"List-Post", "<mailto:" + l.Address + ">"},
-			{"List-Unsubscribe", "<" + in.UnsubscribeURL + ">, <mailto:" + unsubscribeMailto(l) + ">"},
+			// HTTPS only: a mailto: form needs email commands, which do not exist yet,
+			// and a dead address is worse than none. RFC 8058 one-click needs only this.
+			{"List-Unsubscribe", "<" + in.UnsubscribeURL + ">"},
 			{"List-Unsubscribe-Post", "List-Unsubscribe=One-Click"},
 			{"Precedence", "list"},
 			{"X-Auto-Response-Suppress", "OOF, AutoReply"},
