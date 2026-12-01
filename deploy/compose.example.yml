@@ -17,13 +17,20 @@ services:
       PARLEY_BASE_URL: ${PARLEY_BASE_URL}
       RESEND_API_KEY: ${RESEND_API_KEY}
       RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET}   # the whsec_... value from Resend's webhook page
-      # Or use Docker secrets instead of the two lines above: set RESEND_API_KEY_FILE
-      # and RESEND_WEBHOOK_SECRET_FILE to /run/secrets/<name> and define `secrets:` below.
+      # Signs every unsubscribe, manage and confirm link. Generate once with
+      #   openssl rand -base64 32
+      # and KEEP IT: changing it breaks the links already sitting in members' inboxes.
+      # To rotate, move the old value to PARLEY_LINK_KEY_PREVIOUS (verify-only) and set a new one.
+      PARLEY_LINK_KEY: ${PARLEY_LINK_KEY}
+      # PARLEY_LINK_KEY_PREVIOUS: ${PARLEY_LINK_KEY_PREVIOUS}
+      # Or use Docker secrets instead of the lines above: set RESEND_API_KEY_FILE,
+      # RESEND_WEBHOOK_SECRET_FILE and PARLEY_LINK_KEY_FILE to /run/secrets/<name> and
+      # define `secrets:` below.
       #
-      # Behind Cloudflare and a reverse proxy, the real client address arrives in a header.
-      # Available from the joining milestone (M2a); safe ONLY because this container is
-      # reachable solely through the proxy network:
-      # PARLEY_TRUST_PROXY_HEADER: CF-Connecting-IP
+      # Behind Cloudflare and a reverse proxy the real visitor address arrives in a header.
+      # Sign-up limits are per visitor, so without this every visitor looks like the proxy.
+      # Safe ONLY because this container is reachable solely through the proxy network.
+      PARLEY_TRUST_PROXY_HEADER: CF-Connecting-IP
 
     volumes:
       - parley-data:/data       # the SQLite database. Back up the .db AND its -wal/-shm files
@@ -60,3 +67,11 @@ networks:
 #     external: true
 #   resend_webhook_secret:
 #     external: true
+#   parley_link_key:
+#     external: true
+
+# Administering lists (there is no admin UI yet): run the CLI inside the container.
+#   docker exec parley /parley list create club "The Club" club@lists.example.org
+#   docker exec parley /parley list set club --notice-file /data/notice.txt --join open
+#   docker exec parley /parley member list club
+#   docker exec parley /parley member approve club someone@example.org

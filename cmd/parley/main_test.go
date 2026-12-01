@@ -1,16 +1,22 @@
 package main
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
+
+// testLinkKey is 32 bytes of 'A', base64 encoded.
+const testLinkKey = "QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE="
 
 func env(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
 
 func TestConfigRequiresSecretsAndBaseURL(t *testing.T) {
-	full := map[string]string{"RESEND_API_KEY": "k", "RESEND_WEBHOOK_SECRET": "whsec_c2VjcmV0", "PARLEY_BASE_URL": "https://lists.example.org"}
+	full := map[string]string{"RESEND_API_KEY": "k", "RESEND_WEBHOOK_SECRET": "whsec_c2VjcmV0", "PARLEY_BASE_URL": "https://lists.example.org", "PARLEY_LINK_KEY": testLinkKey}
 	if _, err := loadConfig(env(full)); err != nil {
 		t.Fatalf("complete config rejected: %v", err)
 	}
@@ -28,7 +34,7 @@ func TestConfigRequiresSecretsAndBaseURL(t *testing.T) {
 }
 
 func TestConfigDefaults(t *testing.T) {
-	c, err := loadConfig(env(map[string]string{"RESEND_API_KEY": "k", "RESEND_WEBHOOK_SECRET": "whsec_c2VjcmV0", "PARLEY_BASE_URL": "https://x.example/"}))
+	c, err := loadConfig(env(map[string]string{"RESEND_API_KEY": "k", "RESEND_WEBHOOK_SECRET": "whsec_c2VjcmV0", "PARLEY_BASE_URL": "https://x.example/", "PARLEY_LINK_KEY": testLinkKey}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,20 +56,21 @@ func TestSecretsCanComeFromFiles(t *testing.T) {
 		"RESEND_API_KEY_FILE":        write("k", "re_from_file\n"),
 		"RESEND_WEBHOOK_SECRET_FILE": write("w", "whsec_c2VjcmV0\n"),
 		"PARLEY_BASE_URL":            "https://x.example",
+		"PARLEY_LINK_KEY":            testLinkKey,
 	}))
 	if err != nil || c.APIKey != "re_from_file" || c.WebhookSecret != "whsec_c2VjcmV0" {
 		t.Fatalf("%+v %v (trailing newline must be trimmed)", c, err)
 	}
 	if _, err := loadConfig(env(map[string]string{"RESEND_API_KEY": "k", "RESEND_API_KEY_FILE": write("k2", "x"),
-		"RESEND_WEBHOOK_SECRET": "whsec_c2VjcmV0", "PARLEY_BASE_URL": "https://x.example"})); err == nil {
+		"RESEND_WEBHOOK_SECRET": "whsec_c2VjcmV0", "PARLEY_BASE_URL": "https://x.example", "PARLEY_LINK_KEY": testLinkKey})); err == nil {
 		t.Error("both RESEND_API_KEY and RESEND_API_KEY_FILE set was accepted")
 	}
 	if _, err := loadConfig(env(map[string]string{"RESEND_API_KEY_FILE": dir + "/missing",
-		"RESEND_WEBHOOK_SECRET": "whsec_c2VjcmV0", "PARLEY_BASE_URL": "https://x.example"})); err == nil {
+		"RESEND_WEBHOOK_SECRET": "whsec_c2VjcmV0", "PARLEY_BASE_URL": "https://x.example", "PARLEY_LINK_KEY": testLinkKey})); err == nil {
 		t.Error("an unreadable secret file was accepted")
 	}
 	if _, err := loadConfig(env(map[string]string{"RESEND_API_KEY_FILE": write("empty", "\n"),
-		"RESEND_WEBHOOK_SECRET": "whsec_c2VjcmV0", "PARLEY_BASE_URL": "https://x.example"})); err == nil {
+		"RESEND_WEBHOOK_SECRET": "whsec_c2VjcmV0", "PARLEY_BASE_URL": "https://x.example", "PARLEY_LINK_KEY": testLinkKey})); err == nil {
 		t.Error("an empty secret file was accepted")
 	}
 }
@@ -89,5 +96,91 @@ func TestHealthcheckUsesTheListenPort(t *testing.T) {
 		if got := probeAddr(in); got != want {
 			t.Errorf("probeAddr(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func baseEnv(extra map[string]string) func(string) string {
+	m := map[string]string{"RESEND_API_KEY": "k", "RESEND_WEBHOOK_SECRET": "whsec_c2VjcmV0", "PARLEY_BASE_URL": "https://x.example", "PARLEY_LINK_KEY": testLinkKey}
+	for k, v := range extra {
+		m[k] = v
+	}
+	return env(m)
+}
+
+func TestLinkKeyIsRequiredAndMustBeStrong(t *testing.T) {
+	c, err := loadConfig(baseEnv(nil))
+	if err != nil || len(c.LinkKey) != 32 {
+		t.Fatalf("%d bytes, %v", len(c.LinkKey), err)
+	}
+	for name, v := range map[string]string{
+		"missing":    "",
+		"not base64": "!!!not base64!!!",
+		"too short":  "c2hvcnQ=",
+		"31 bytes":   "QUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUE=",
+	} {
+		if _, err := loadConfig(baseEnv(map[string]string{"PARLEY_LINK_KEY": v})); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	// Unpadded base64 (what some secret stores produce) is fine.
+	if _, err := loadConfig(baseEnv(map[string]string{"PARLEY_LINK_KEY": strings.TrimRight(testLinkKey, "=")})); err != nil {
+		t.Errorf("unpadded: %v", err)
+	}
+}
+
+func TestLinkKeysCanComeFromFilesAndRotate(t *testing.T) {
+	dir := t.TempDir()
+	cur, prev := filepath.Join(dir, "cur"), filepath.Join(dir, "prev")
+	os.WriteFile(cur, []byte(testLinkKey+"\n"), 0o600)
+	os.WriteFile(prev, []byte("QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI=\n"), 0o600)
+	c, err := loadConfig(env(map[string]string{
+		"RESEND_API_KEY": "k", "RESEND_WEBHOOK_SECRET": "whsec_c2VjcmV0", "PARLEY_BASE_URL": "https://x.example",
+		"PARLEY_LINK_KEY_FILE": cur, "PARLEY_LINK_KEY_PREVIOUS_FILE": prev,
+	}))
+	if err != nil || len(c.LinkKey) != 32 || len(c.LinkKeyPrevious) != 1 || c.LinkKeyPrevious[0][0] != 'B' {
+		t.Fatalf("%+v %v", c, err)
+	}
+	if _, err := loadConfig(baseEnv(map[string]string{"PARLEY_LINK_KEY_PREVIOUS": "c2hvcnQ="})); err == nil {
+		t.Error("a short previous key was accepted")
+	}
+}
+
+func TestTrustProxyHeaderIsRead(t *testing.T) {
+	c, err := loadConfig(baseEnv(map[string]string{"PARLEY_TRUST_PROXY_HEADER": "CF-Connecting-IP"}))
+	if err != nil || c.TrustHeader != "CF-Connecting-IP" {
+		t.Fatalf("%+v %v", c, err)
+	}
+}
+
+func TestProxyWarning(t *testing.T) {
+	for _, tc := range []struct {
+		base, header string
+		warn         bool
+	}{
+		{"https://lists.example.org", "", true},
+		{"https://lists.example.org", "CF-Connecting-IP", false},
+		{"http://localhost:8080", "", false},
+		{"http://127.0.0.1:8080", "", false},
+		{"http://[::1]:8080", "", false},
+	} {
+		if got := proxyWarning(tc.base, tc.header) != ""; got != tc.warn {
+			t.Errorf("%s header=%q: warn=%v, want %v", tc.base, tc.header, got, tc.warn)
+		}
+	}
+}
+
+func TestCLIEntryPointUsesTheDatabase(t *testing.T) {
+	db := filepath.Join(t.TempDir(), "cli.db")
+	get := env(map[string]string{"PARLEY_DB": db})
+	var out, errw bytes.Buffer
+	if code := cliMain([]string{"list", "create", "club", "The Club", "club@lists.example.org"}, get, &out, &errw); code != 0 {
+		t.Fatalf("create: %d %s", code, errw.String())
+	}
+	out.Reset()
+	if code := cliMain([]string{"list", "show", "club"}, get, &out, &errw); code != 0 || !strings.Contains(out.String(), "The Club") {
+		t.Fatalf("show: %d %s %s", code, out.String(), errw.String())
+	}
+	if code := cliMain([]string{"list", "show", "nope"}, get, &out, &errw); code == 0 {
+		t.Error("unknown list succeeded")
 	}
 }

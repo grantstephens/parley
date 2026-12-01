@@ -271,6 +271,8 @@ The app needs an always-on host with a persistent volume, so it cannot run on fr
 
 ## Milestones and testing
 
+> Status 1 Dec 2026: M0, M1, M1b (as the Resend adapter) and the web-joining part of M2 ("M2a") are built; sign-in and CSV import/export (M2b) are next. See `docs/HANDOFF.md`.
+
 The spike has picked Mailgun (decision 1), so the build can start; the rest runs in this order.
 
 1. **M0, spike:** the provider tests above. Done for Mailgun inbound, signing, outbound headers and bounces; the rest runs in M1b.

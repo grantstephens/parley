@@ -2,16 +2,17 @@
 
 Read this first if you are a Claude session (or a person) picking the project up on another machine. Everything decided is in the spec and the plans; this file holds the context that lived only in conversations.
 
-## State (26 Nov 2026)
+## State (1 Dec 2026)
 
-- **M1 (core pipeline) and M1b (Resend adapter) are built**, on branch `m1b-resend-adapter` (branched from `m1-core-pipeline`). Neither branch is merged or pushed. `.git` is deliberately not synced between machines (Syncthing excludes it): the history lives on the machine that made it.
+- **M1 (core pipeline), M1b (Resend adapter) and M2a (joining through a website) are built.** M1 and M1b are merged to `main` and pushed to the public repo `grantstephens/parley`; M2a is on branch `m2a-joining` until merged. `.git` is deliberately not synced between machines (Syncthing excludes it): the history lives on the machine that made it.
 - **Spec:** `Discussion list app — spec (draft).md`. Decision 1 is **Resend**; the "Results: Resend" and "Resend decoder rules" sections hold what was measured. Mailgun is the documented fallback.
-- **Plans:** `docs/superpowers/plans/2026-11-26-m1-core-pipeline.md` and `...-m1b-resend-adapter.md`. Future ideas live in `docs/future-ideas.md`.
+- **Designs and plans:** `docs/superpowers/specs/` (M2a joining; site design: the Noticeboard look, the calm rule, tokens) and `docs/superpowers/plans/` (M1, M1b, M2a, and `m2a-live-run.md`, the manual acceptance run that has NOT been done yet). Future ideas live in `docs/future-ideas.md`.
+- **Next, in the spec's order:** M2b (magic-link sign-in, admin identity, CSV import/export), then M3 (permissions, moderation queue, delivery modes, digests), then M4 (archive). M3 and M4 both need sign-in, so M2b comes first.
 - Product name is **Parley**. Scope: discussion list first; minutes, agendas and meetings come later.
 
 ## Running it
 
-`cmd/parley` serves `POST /webhooks/resend` and runs the outbox loop every 5 s. Environment: `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET` (`whsec_…`), `PARLEY_BASE_URL`, and optionally `PARLEY_DB` (default `parley.db`) and `PARLEY_ADDR` (default `127.0.0.1:8080`). It refuses to start without the first three. There is no way yet to create lists or members except in code: lists and members are added by hand through `store/sqlite`.
+`cmd/parley` serves `POST /webhooks/resend` and runs the outbox loop every 5 s. Environment: `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET` (`whsec_…`), `PARLEY_BASE_URL`, and optionally `PARLEY_DB` (default `parley.db`) and `PARLEY_ADDR` (default `127.0.0.1:8080`). It refuses to start without those and without `PARLEY_LINK_KEY` (base64, 32+ bytes; signs every link). Set `PARLEY_TRUST_PROXY_HEADER` (e.g. `CF-Connecting-IP`) behind a proxy or the per-visitor sign-up limit is global; the server warns if you forget. Lists and members are managed with the CLI (`parley list ...`, `parley member ...`; see the README); there is no admin UI yet.
 
 To receive real mail locally, expose the port (`tailscale funnel --bg 8080`, needs the `funnel` node attribute in the ACL) and create a Resend webhook for that URL with the events `email.received`, `email.sent`, `email.delivered`, `email.bounced`, `email.complained`. Delete the webhook and stop the tunnel afterwards: the URL is public and scanners find it within seconds.
 
@@ -43,7 +44,7 @@ Experiment tools in `spike/`: `recv` (capture-only webhook receiver with a `mode
 - Outlook, Yahoo and Apple Mail inbound and outbound threading; Gmail and Google Workspace were checked.
 - Mail to `list+anything@domain` (subaddress commands such as `+join`) is delivered by Resend intact but dropped by `Ingest` as an unknown list. Commands are a later milestone.
 - Resend does not report the envelope sender, so a bounce with an ordinary From and no DSN markers is not recognised as one.
-- **The unsubscribe and manage links `cmd/parley` puts in footers are placeholders**: the pages do not exist and the URLs are unsigned member ids. Do not deploy before magic-link signing exists (M2).
+- **Joining (M2a) has had no live run.** All of it is tested against fakes and a real SQLite, and the binary was smoke-tested, but no real confirmation mail has gone through Resend to a real inbox. Do `docs/superpowers/plans/m2a-live-run.md` first. Known gaps: no admin alert when someone waits for approval; no welcome mail; no erasure or per-member export; the rate limiter is in-process (single replica); confirmation mails count against Resend's 100-a-day free cap (a 100-a-day per-list budget limits the damage); an address on a list that has since been closed to joining can still unsubscribe but not rejoin.
 - The Mailgun adapter is not built (the M1 decoder under `provider/mailgun` still works for fixtures). Its account is gated to 9 recipients per call and has no send idempotency.
 - Secrets: the old Mailgun and Resend keys were exposed in a session transcript; confirm they are revoked. Keys live only in a gitignored `.env`.
 

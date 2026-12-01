@@ -5,12 +5,15 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strings"
@@ -25,6 +28,27 @@ import (
 
 type config struct {
 	DB, Addr, BaseURL, APIKey, WebhookSecret string
+	// LinkKey signs the unsubscribe, manage and confirm links; the previous
+	// keys only verify, so the key can be rotated without killing old footers.
+	LinkKey         []byte
+	LinkKeyPrevious [][]byte
+	// TrustHeader names the header the one trusted proxy sets to the visitor's IP.
+	TrustHeader string
+}
+
+// linkKey decodes a base64 signing key and insists on at least 32 bytes.
+func linkKey(name, v string) ([]byte, error) {
+	v = strings.TrimSpace(v)
+	b, err := base64.StdEncoding.DecodeString(v)
+	if err != nil {
+		if b, err = base64.RawStdEncoding.DecodeString(v); err != nil {
+			return nil, fmt.Errorf("%s is not base64 (generate one with: openssl rand -base64 32)", name)
+		}
+	}
+	if len(b) < 32 {
+		return nil, fmt.Errorf("%s must decode to at least 32 bytes (generate one with: openssl rand -base64 32)", name)
+	}
+	return b, nil
 }
 
 // secret reads a setting from NAME, or from the file named by NAME_FILE (for
@@ -50,13 +74,35 @@ func secret(get func(string) string, name string) (string, error) {
 }
 
 func loadConfig(get func(string) string) (config, error) {
-	c := config{DB: get("PARLEY_DB"), Addr: get("PARLEY_ADDR"), BaseURL: strings.TrimRight(get("PARLEY_BASE_URL"), "/")}
+	c := config{DB: get("PARLEY_DB"), Addr: get("PARLEY_ADDR"), BaseURL: strings.TrimRight(get("PARLEY_BASE_URL"), "/"),
+		TrustHeader: strings.TrimSpace(get("PARLEY_TRUST_PROXY_HEADER"))}
 	var err error
 	if c.APIKey, err = secret(get, "RESEND_API_KEY"); err != nil {
 		return c, err
 	}
 	if c.WebhookSecret, err = secret(get, "RESEND_WEBHOOK_SECRET"); err != nil {
 		return c, err
+	}
+	rawKey, err := secret(get, "PARLEY_LINK_KEY")
+	if err != nil {
+		return c, err
+	}
+	if rawKey == "" {
+		return c, errors.New("PARLEY_LINK_KEY is required (generate one with: openssl rand -base64 32)")
+	}
+	if c.LinkKey, err = linkKey("PARLEY_LINK_KEY", rawKey); err != nil {
+		return c, err
+	}
+	prev, err := secret(get, "PARLEY_LINK_KEY_PREVIOUS")
+	if err != nil {
+		return c, err
+	}
+	if prev != "" {
+		k, err := linkKey("PARLEY_LINK_KEY_PREVIOUS", prev)
+		if err != nil {
+			return c, err
+		}
+		c.LinkKeyPrevious = [][]byte{k}
 	}
 	if c.DB == "" {
 		c.DB = "parley.db"
@@ -70,6 +116,46 @@ func loadConfig(get func(string) string) (config, error) {
 		}
 	}
 	return c, nil
+}
+
+// proxyWarning returns a message when the service is public but no client-IP
+// header is configured: behind any proxy the socket peer is the proxy, which
+// would make the per-visitor signup limit one global limit.
+func proxyWarning(baseURL, trustHeader string) string {
+	if trustHeader != "" {
+		return ""
+	}
+	u, err := url.Parse(baseURL)
+	if err != nil {
+		return ""
+	}
+	host := u.Hostname()
+	if ip := net.ParseIP(host); host == "localhost" || (ip != nil && ip.IsLoopback()) {
+		return ""
+	}
+	return "PARLEY_BASE_URL is not a loopback address but PARLEY_TRUST_PROXY_HEADER is not set: behind a proxy every visitor will look like the proxy, so the per-visitor signup limit becomes one global limit. Set it to the header your trusted proxy sets (CF-Connecting-IP behind Cloudflare)."
+}
+
+// cliMain runs an administration command against the configured database.
+func cliMain(args []string, get func(string) string, out, errw io.Writer) int {
+	dbPath := get("PARLEY_DB")
+	if dbPath == "" {
+		dbPath = "parley.db"
+	}
+	st, err := sqlite.Open(dbPath, time.Now)
+	if err != nil {
+		fmt.Fprintln(errw, "parley:", err)
+		return 1
+	}
+	defer st.Close()
+	env := cliEnv{Store: st, Now: time.Now}
+	if key, err := secret(get, "RESEND_API_KEY"); err != nil {
+		fmt.Fprintln(errw, "parley:", err)
+		return 1
+	} else if key != "" {
+		env.Sender = resend.NewSender(resend.Config{APIKey: key})
+	}
+	return runCLI(args, env, out, errw)
 }
 
 // probeAddr turns a listen address into one a local health check can dial.
@@ -126,9 +212,11 @@ func main() {
 				os.Exit(1)
 			}
 			return
+		case "list", "member":
+			os.Exit(cliMain(os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
 		case "serve":
 		default:
-			fmt.Fprintln(os.Stderr, "usage: parley [serve|version|healthcheck]")
+			fmt.Fprintln(os.Stderr, "usage: parley [serve|version|healthcheck|list ...|member ...]")
 			os.Exit(2)
 		}
 	}
@@ -154,17 +242,28 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	rc := resend.Config{APIKey: c.APIKey}
+	sender := resend.NewSender(rc)
+	signer, err := listcore.NewSigner(c.LinkKey, c.LinkKeyPrevious, time.Now)
+	if err != nil {
+		return err
+	}
 	p := &listcore.Pipeline{
-		Store: st, Sender: resend.NewSender(rc), Now: time.Now, NewID: newID, Log: log,
-		// Placeholder links: the pages behind them (magic-link unsubscribe and
-		// manage) are not built yet and these URLs are not signed.
-		Links: func(s listcore.Subscriber) (string, string) {
-			return fmt.Sprintf("%s/u/%d", c.BaseURL, s.Member.ID), fmt.Sprintf("%s/m/%d", c.BaseURL, s.Member.ID)
-		},
+		Store: st, Sender: sender, Now: time.Now, NewID: newID, Log: log,
+		Links: signer.Links(c.BaseURL),
+	}
+	joiner := &listcore.Joiner{Store: st, Sender: sender, Signer: signer, Limiter: listcore.NewLimiter(time.Now),
+		Now: time.Now, BaseURL: c.BaseURL, Log: log}
+	site, err := httpd.NewSite(httpd.Site{J: joiner, TrustHeader: c.TrustHeader, Log: log})
+	if err != nil {
+		return err
+	}
+	if w := proxyWarning(c.BaseURL, c.TrustHeader); w != "" {
+		log.Warn(w)
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/healthz", httpd.Healthz())
 	mux.Handle("/webhooks/resend", httpd.NewWebhookHandler(v, resend.NewDecoder(rc, v), p, log))
+	mux.Handle("/", site)
 	srv := &http.Server{Addr: c.Addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
