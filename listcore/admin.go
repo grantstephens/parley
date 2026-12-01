@@ -1,0 +1,355 @@
+package listcore
+
+import (
+	"context"
+	"encoding/csv"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/mail"
+	"strings"
+	"time"
+)
+
+const (
+	// MaxImportRows bounds one CSV import.
+	MaxImportRows       = 5000
+	reconfirmLifetime   = 14 * 24 * time.Hour
+	maxReportedProblems = 20
+)
+
+// CSVColumns are the export columns, and the columns an import understands.
+// The consent columns of an import are recorded but marked unverified.
+var CSVColumns = []string{"email", "name", "role", "mode", "status", "can_post", "method", "requested_at", "confirmed_at",
+	"approved_at", "unsubscribed_at", "unsubscribe_reason", "source_origin", "notice_version", "consent_unverified", "show_address"}
+
+// Admin holds the owner-level operations on a list's people.
+type Admin struct {
+	Store   Store
+	Sender  Sender
+	Signer  *Signer
+	Now     func() time.Time
+	BaseURL string
+	Log     *slog.Logger
+}
+
+func (a *Admin) now() time.Time {
+	if a.Now != nil {
+		return a.Now()
+	}
+	return time.Now()
+}
+
+// csvSafe stops a spreadsheet running a cell as a formula: a leading = + - @
+// tab or return gets a quote in front.
+func csvSafe(s string) string {
+	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
+		return "'" + s
+	}
+	return s
+}
+
+func ts(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
+}
+
+// ExportCSV writes every member of the list, including those who left, with
+// the whole consent record.
+func (a *Admin) ExportCSV(ctx context.Context, l List, w io.Writer) error {
+	subs, err := a.Store.Members(ctx, l.ID)
+	if err != nil {
+		return err
+	}
+	cw := csv.NewWriter(w)
+	if err := cw.Write(CSVColumns); err != nil {
+		return err
+	}
+	for _, s := range subs {
+		canPost := ""
+		if s.Sub.CanPost != nil {
+			canPost = fmt.Sprint(*s.Sub.CanPost)
+		}
+		row := []string{csvSafe(s.Member.Email), csvSafe(s.Member.DisplayName), string(s.Sub.Role), string(s.Sub.Mode), string(s.Sub.Status),
+			canPost, string(s.Sub.Method), ts(s.Sub.RequestedAt), ts(s.Sub.ConfirmedAt), ts(s.Sub.ApprovedAt), ts(s.Sub.UnsubscribedAt),
+			string(s.Sub.UnsubscribeReason), csvSafe(s.Sub.SourceOrigin), fmt.Sprint(s.Sub.NoticeVersion),
+			fmt.Sprint(s.Sub.ConsentUnverified), fmt.Sprint(s.Member.ShowAddress)}
+		if err := cw.Write(row); err != nil {
+			return err
+		}
+	}
+	cw.Flush()
+	return cw.Error()
+}
+
+type ImportOptions struct {
+	// Reconfirm leaves new members pending and emails each a link; they get
+	// no list mail until they press Confirm.
+	Reconfirm bool
+}
+
+type ImportReport struct {
+	Added, Updated, Skipped, Invalid int
+	// Pending are the members still waiting to confirm after a reconfirm import.
+	Pending  []Subscriber
+	Problems []string
+}
+
+func (r *ImportReport) problem(line int, msg string) {
+	r.Invalid++
+	if len(r.Problems) < maxReportedProblems {
+		r.Problems = append(r.Problems, fmt.Sprintf("line %d: %s", line, msg))
+	}
+}
+
+func parseTime(s string) time.Time {
+	t, err := time.Parse(time.RFC3339, strings.TrimSpace(s))
+	if err != nil {
+		return time.Time{}
+	}
+	return t
+}
+
+// ImportCSV adds members from a CSV in the export's layout. Only an email
+// column is required. Consent in the file is recorded as the importer's word,
+// not the person's (unverified). A person who left is never brought back by a
+// file, and neither is anyone suppressed; roles above moderator are ignored.
+func (a *Admin) ImportCSV(ctx context.Context, l List, r io.Reader, opt ImportOptions) (ImportReport, error) {
+	var rep ImportReport
+	cr := csv.NewReader(r)
+	cr.FieldsPerRecord = -1
+	cr.LazyQuotes = true
+	head, err := cr.Read()
+	if err != nil {
+		return rep, errors.New("the file is empty or is not a CSV")
+	}
+	col := map[string]int{}
+	for i, h := range head {
+		h = strings.ToLower(strings.TrimSpace(strings.TrimPrefix(h, "\ufeff")))
+		if _, dup := col[h]; !dup {
+			col[h] = i
+		}
+	}
+	if _, ok := col["email"]; !ok {
+		return rep, errors.New("the file needs an email column")
+	}
+	get := func(rec []string, name string) string {
+		if i, ok := col[name]; ok && i < len(rec) {
+			return strings.TrimSpace(rec[i])
+		}
+		return ""
+	}
+	now := a.now()
+	for line := 2; ; line++ {
+		rec, err := cr.Read()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			rep.problem(line, "unreadable row")
+			continue
+		}
+		if line-1 > MaxImportRows {
+			return rep, fmt.Errorf("more than %d rows: split the file", MaxImportRows)
+		}
+		email, ok := parseAddress(strings.TrimPrefix(get(rec, "email"), "'"))
+		if !ok {
+			rep.problem(line, "not an email address")
+			continue
+		}
+		role := Role(get(rec, "role"))
+		if role != RoleModerator {
+			role = RoleMember
+		}
+		mode := DeliveryMode(get(rec, "mode"))
+		if !l.Allows(mode) {
+			mode = l.DefaultMode
+		}
+		p := ImportParams{ListID: l.ID, Email: email, Name: cleanName(get(rec, "name")), Role: role, Mode: mode,
+			Reconfirm: opt.Reconfirm, RequestedAt: parseTime(get(rec, "requested_at")), ConfirmedAt: parseTime(get(rec, "confirmed_at")),
+			Origin: cleanName(get(rec, "source_origin")), NoticeVersion: l.NoticeVersion}
+		if p.RequestedAt.IsZero() {
+			p.RequestedAt = now
+		}
+		if p.Origin == "" {
+			p.Origin = "import"
+		}
+		out, sub, err := a.Store.ImportMember(ctx, p)
+		if err != nil {
+			return rep, err
+		}
+		switch out {
+		case ImportAdded:
+			rep.Added++
+		case ImportUpdated:
+			rep.Updated++
+		default:
+			rep.Skipped++
+			continue
+		}
+		if sub.Sub.Status == StatusPendingConfirmation {
+			rep.Pending = append(rep.Pending, sub)
+		}
+	}
+	return rep, nil
+}
+
+// SendReconfirmations emails every member of the list who is waiting to
+// confirm. It returns how many mails the provider accepted. The send IDs are
+// stable, so pressing the button twice does not mail anyone twice.
+func (a *Admin) SendReconfirmations(ctx context.Context, l List) (int, error) {
+	subs, err := a.Store.Members(ctx, l.ID)
+	if err != nil {
+		return 0, err
+	}
+	var batch []OutboundMessage
+	for _, s := range subs {
+		if s.Sub.Status != StatusPendingConfirmation {
+			continue
+		}
+		batch = append(batch, a.reconfirmMail(l, s))
+	}
+	sent := 0
+	for len(batch) > 0 {
+		n := min(sendChunk, len(batch))
+		for _, r := range a.Sender.SendBatch(ctx, batch[:n]) {
+			if r.Err == nil {
+				sent++
+			} else if a.Log != nil {
+				a.Log.Warn("reconfirmation mail failed", "list", l.Slug, "err", r.Err.Error())
+			}
+		}
+		batch = batch[n:]
+	}
+	return sent, nil
+}
+
+func (a *Admin) reconfirmMail(l List, s Subscriber) OutboundMessage {
+	iat := a.now()
+	tok := a.Signer.Sign(Claims{Purpose: PurposeReconfirm, ListID: l.ID, MemberID: s.Member.ID, Email: s.Member.Email,
+		IssuedAt: iat, Expires: iat.Add(reconfirmLifetime)})
+	id := fmt.Sprintf("reconfirm-%d-%d-%d", l.ID, s.Member.ID, s.Sub.RequestedAt.Unix())
+	link := strings.TrimRight(a.BaseURL, "/") + "/r/" + tok
+	var b strings.Builder
+	fmt.Fprintf(&b, "An organiser of %s added this address to the list and would like you to confirm you want to be on it.\n\n", flatten(l.Name))
+	fmt.Fprintf(&b, "Until you confirm, you will not get any list email. To confirm, open this link and press the Confirm button:\n\n%s\n\n", link)
+	b.WriteString("The link works for 14 days. If you don't want to be on the list, ignore this email and nothing more happens.\n")
+	return OutboundMessage{
+		ID: id, To: mail.Address{Address: s.Member.Email}, From: mail.Address{Name: flatten(l.Name), Address: l.Address},
+		Subject: "Please confirm you want to be on " + flatten(l.Name), MessageID: "<" + id + "@" + l.Domain() + ">",
+		Text: b.String(), Headers: []Header{{Name: "Auto-Submitted", Value: "auto-generated"}},
+	}
+}
+
+// ReconfirmView and Reconfirm are the page and button for an imported
+// member's confirmation link. They live on Joiner so the public pages share
+// one set of services.
+func (j *Joiner) checkReconfirm(ctx context.Context, token string) (Claims, List, Subscriber, error) {
+	c, err := j.Signer.Verify(token, PurposeReconfirm)
+	if err != nil || c.MemberID == 0 {
+		return c, List{}, Subscriber{}, ErrInvalidLink
+	}
+	sub, l, err := j.subscriberFor(ctx, token, PurposeReconfirm)
+	if err != nil {
+		return c, l, sub, err
+	}
+	if sub.Sub.Status != StatusPendingConfirmation && sub.Sub.Status != StatusActive {
+		return c, l, sub, ErrInvalidLink
+	}
+	if sup, err := j.Store.IsSuppressed(ctx, sub.Member.Email); err != nil || sup {
+		return c, l, sub, ErrInvalidLink
+	}
+	return c, l, sub, nil
+}
+
+func (j *Joiner) ReconfirmView(ctx context.Context, token string) (ConfirmView, error) {
+	_, l, sub, err := j.checkReconfirm(ctx, token)
+	if err != nil {
+		return ConfirmView{}, err
+	}
+	return ConfirmView{List: l, Email: sub.Member.Email}, nil
+}
+
+// Reconfirm activates the member. Idempotent.
+func (j *Joiner) Reconfirm(ctx context.Context, token string) (ConfirmResult, List, error) {
+	_, l, sub, err := j.checkReconfirm(ctx, token)
+	if err != nil {
+		return 0, List{}, err
+	}
+	if sub.Sub.Status == StatusActive {
+		return ConfirmAlready, l, nil
+	}
+	if err := j.Store.ConfirmImported(ctx, l.ID, sub.Member.ID, l.NoticeVersion); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return 0, l, ErrInvalidLink
+		}
+		return 0, l, err
+	}
+	return ConfirmJoined, l, nil
+}
+
+// EraseMember anonymises a person. An owner must be demoted first, so the
+// list is never left without one by accident.
+func (a *Admin) EraseMember(ctx context.Context, memberID int64) error {
+	ms, err := a.Store.Memberships(ctx, memberID)
+	if err != nil {
+		return err
+	}
+	for _, m := range ms {
+		if m.Sub.Sub.Role == RoleOwner && m.Sub.Sub.Active {
+			return errors.New("this person owns a list: make someone else the owner first")
+		}
+	}
+	return a.Store.EraseMember(ctx, memberID)
+}
+
+// MemberJSON is a person's data-access export.
+func (a *Admin) MemberJSON(ctx context.Context, memberID int64) ([]byte, error) {
+	d, err := a.Store.MemberData(ctx, memberID)
+	if err != nil {
+		return nil, err
+	}
+	type sub struct {
+		List              string `json:"list"`
+		Role              string `json:"role"`
+		Mode              string `json:"delivery_mode"`
+		Status            string `json:"status"`
+		Method            string `json:"method"`
+		RequestedAt       string `json:"requested_at,omitempty"`
+		ConfirmedAt       string `json:"confirmed_at,omitempty"`
+		UnsubscribedAt    string `json:"unsubscribed_at,omitempty"`
+		UnsubscribeReason string `json:"unsubscribe_reason,omitempty"`
+		SourceOrigin      string `json:"source_origin,omitempty"`
+		NoticeVersion     int    `json:"privacy_notice_version"`
+		ConsentUnverified bool   `json:"consent_unverified"`
+	}
+	type post struct {
+		List    string `json:"list_id"`
+		Subject string `json:"subject"`
+		At      string `json:"received_at"`
+		Status  string `json:"status"`
+		Text    string `json:"text"`
+	}
+	out := struct {
+		Email       string   `json:"email"`
+		Name        string   `json:"name"`
+		ShowAddress bool     `json:"show_address"`
+		Alternates  []string `json:"alternate_addresses"`
+		Lists       []sub    `json:"memberships"`
+		Posts       []post   `json:"posts"`
+	}{Email: d.Member.Email, Name: d.Member.DisplayName, ShowAddress: d.Member.ShowAddress, Alternates: d.Alternates}
+	for _, m := range d.Memberships {
+		s := m.Sub.Sub
+		out.Lists = append(out.Lists, sub{List: m.List.Name, Role: string(s.Role), Mode: string(s.Mode), Status: string(s.Status),
+			Method: string(s.Method), RequestedAt: ts(s.RequestedAt), ConfirmedAt: ts(s.ConfirmedAt), UnsubscribedAt: ts(s.UnsubscribedAt),
+			UnsubscribeReason: string(s.UnsubscribeReason), SourceOrigin: s.SourceOrigin, NoticeVersion: s.NoticeVersion, ConsentUnverified: s.ConsentUnverified})
+	}
+	for _, p := range d.Posts {
+		out.Posts = append(out.Posts, post{List: fmt.Sprint(p.ListID), Subject: p.Subject, At: ts(p.ReceivedAt), Status: string(p.Disposition), Text: p.Text})
+	}
+	return json.MarshalIndent(out, "", "  ")
+}
