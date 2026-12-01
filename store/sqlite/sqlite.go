@@ -22,6 +22,11 @@ var schema string
 
 const leaseDuration = 5 * time.Minute
 
+// schemaVersion is stored in PRAGMA user_version. The schema uses CREATE TABLE
+// IF NOT EXISTS, which would silently skip new columns on an older file, so a
+// database of any other version is refused rather than half-used.
+const schemaVersion = 2
+
 type Store struct {
 	db  *sql.DB
 	now func() time.Time
@@ -40,11 +45,36 @@ func Open(path string, now func() time.Time) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := db.Exec(schema); err != nil {
+	if err := prepare(db); err != nil {
 		db.Close()
-		return nil, fmt.Errorf("sqlite: apply schema: %w", err)
+		return nil, err
 	}
 	return &Store{db: db, now: now}, nil
+}
+
+// prepare applies the schema to an empty database and checks the version of
+// an existing one.
+func prepare(db *sql.DB) error {
+	var version, tables int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
+		return err
+	}
+	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name='lists'`).Scan(&tables); err != nil {
+		return err
+	}
+	if tables > 0 && version != schemaVersion {
+		return fmt.Errorf("sqlite: database has schema version %d, this build needs %d: delete it or migrate it", version, schemaVersion)
+	}
+	if tables == 0 && version != 0 && version != schemaVersion {
+		return fmt.Errorf("sqlite: empty database has unexpected version %d: delete it or migrate it", version)
+	}
+	if _, err := db.Exec(schema); err != nil {
+		return fmt.Errorf("sqlite: apply schema: %w", err)
+	}
+	if _, err := db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -88,11 +118,11 @@ func (s *Store) CreateList(ctx context.Context, l listcore.List) (listcore.List,
 	res, err := s.db.ExecContext(ctx, `INSERT INTO lists
 		(slug, name, address, post_policy, non_member_policy, join_policy, default_mode, remote_images,
 		 archive_public, max_attachment_bytes, max_inline_bytes, max_posts_per_sender_per_hour,
-		 max_posts_per_list_per_hour, subject_tag)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		 max_posts_per_list_per_hour, subject_tag, privacy_notice, notice_version)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		l.Slug, l.Name, l.Address, l.PostPolicy, l.NonMemberPolicy, l.JoinPolicy, l.DefaultMode, l.RemoteImages,
 		b2i(l.ArchivePublic), l.MaxAttachmentBytes, l.MaxInlineBytes, l.MaxPostsPerSenderPerHour,
-		l.MaxPostsPerListPerHour, l.SubjectTag)
+		l.MaxPostsPerListPerHour, l.SubjectTag, l.PrivacyNotice, l.NoticeVersion)
 	if err != nil {
 		return l, err
 	}
@@ -114,11 +144,12 @@ func (s *Store) AddMember(ctx context.Context, listID int64, m listcore.Member, 
 		} else if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO subscriptions (list_id, member_id, role, mode, active) VALUES (?,?,?,?,1)`,
+		if _, err := tx.ExecContext(ctx, `INSERT INTO subscriptions (list_id, member_id, role, mode, active, status, method) VALUES (?,?,?,?,1,'active','admin_added')`,
 			listID, m.ID, role, mode); err != nil {
 			return err
 		}
-		sub = listcore.Subscriber{Member: m, Sub: listcore.Subscription{ListID: listID, MemberID: m.ID, Role: role, Mode: mode, Active: true}}
+		sub = listcore.Subscriber{Member: m, Sub: listcore.Subscription{ListID: listID, MemberID: m.ID, Role: role, Mode: mode, Active: true,
+			Status: listcore.StatusActive, Method: listcore.MethodAdminAdded}}
 		return nil
 	})
 	return sub, err
@@ -128,14 +159,14 @@ func (s *Store) AddMember(ctx context.Context, listID int64, m listcore.Member, 
 
 const listSelect = `SELECT id, slug, name, address, post_policy, non_member_policy, join_policy,
 	default_mode, remote_images, archive_public, max_attachment_bytes, max_inline_bytes,
-	max_posts_per_sender_per_hour, max_posts_per_list_per_hour, subject_tag FROM lists`
+	max_posts_per_sender_per_hour, max_posts_per_list_per_hour, subject_tag, privacy_notice, notice_version FROM lists`
 
 func (s *Store) oneList(ctx context.Context, where string, arg any) (listcore.List, error) {
 	var l listcore.List
 	var archive int
 	err := s.db.QueryRowContext(ctx, listSelect+where, arg).Scan(&l.ID, &l.Slug, &l.Name, &l.Address, &l.PostPolicy,
 		&l.NonMemberPolicy, &l.JoinPolicy, &l.DefaultMode, &l.RemoteImages, &archive, &l.MaxAttachmentBytes,
-		&l.MaxInlineBytes, &l.MaxPostsPerSenderPerHour, &l.MaxPostsPerListPerHour, &l.SubjectTag)
+		&l.MaxInlineBytes, &l.MaxPostsPerSenderPerHour, &l.MaxPostsPerListPerHour, &l.SubjectTag, &l.PrivacyNotice, &l.NoticeVersion)
 	l.ArchivePublic = archive != 0
 	return l, notFound(err)
 }
@@ -144,26 +175,43 @@ func (s *Store) ListByAddress(ctx context.Context, address string) (listcore.Lis
 	return s.oneList(ctx, ` WHERE lower(address)=lower(?)`, address)
 }
 
+func (s *Store) ListBySlug(ctx context.Context, slug string) (listcore.List, error) {
+	return s.oneList(ctx, ` WHERE slug=?`, slug)
+}
+
 func (s *Store) ListByID(ctx context.Context, id int64) (listcore.List, error) {
 	return s.oneList(ctx, ` WHERE id=?`, id)
 }
 
 const subscriberSelect = `SELECT m.id, m.email, m.display_name, m.show_address,
-	s.list_id, s.role, s.can_post, s.mode, s.active, (x.email IS NOT NULL)
+	s.list_id, s.role, s.can_post, s.mode, s.active, (x.email IS NOT NULL),
+	s.status, s.requested_at, s.confirmed_at, s.unsubscribed_at, s.approved_at, s.method,
+	s.source_origin, s.notice_version, s.unsubscribe_reason
 	FROM subscriptions s JOIN members m ON m.id = s.member_id
 	LEFT JOIN suppressions x ON x.email = m.email`
+
+func unixOrZero(n sql.NullInt64) time.Time {
+	if !n.Valid {
+		return time.Time{}
+	}
+	return time.Unix(n.Int64, 0).UTC()
+}
 
 type scanner interface{ Scan(...any) error }
 
 func scanSubscriber(r scanner) (listcore.Subscriber, error) {
 	var sub listcore.Subscriber
 	var show, active, suppressed int
-	var canPost sql.NullInt64
+	var canPost, req, conf, unsub, appr sql.NullInt64
 	err := r.Scan(&sub.Member.ID, &sub.Member.Email, &sub.Member.DisplayName, &show,
-		&sub.Sub.ListID, &sub.Sub.Role, &canPost, &sub.Sub.Mode, &active, &suppressed)
+		&sub.Sub.ListID, &sub.Sub.Role, &canPost, &sub.Sub.Mode, &active, &suppressed,
+		&sub.Sub.Status, &req, &conf, &unsub, &appr, &sub.Sub.Method,
+		&sub.Sub.SourceOrigin, &sub.Sub.NoticeVersion, &sub.Sub.UnsubscribeReason)
 	if err != nil {
 		return sub, err
 	}
+	sub.Sub.RequestedAt, sub.Sub.ConfirmedAt = unixOrZero(req), unixOrZero(conf)
+	sub.Sub.UnsubscribedAt, sub.Sub.ApprovedAt = unixOrZero(unsub), unixOrZero(appr)
 	sub.Member.ShowAddress = show != 0
 	sub.Sub.MemberID = sub.Member.ID
 	sub.Sub.Active = active != 0

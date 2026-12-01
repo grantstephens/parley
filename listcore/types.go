@@ -3,7 +3,10 @@
 // database driver, provider package or web framework.
 package listcore
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
 
 type Role string
 
@@ -77,6 +80,11 @@ type List struct {
 	MaxPostsPerSenderPerHour int
 	MaxPostsPerListPerHour   int
 	SubjectTag               string
+	// PrivacyNotice is shown on the confirm page; NoticeVersion is bumped
+	// whenever its text changes, and is what a consent record stores. A list
+	// with an empty notice cannot take public sign-ups.
+	PrivacyNotice string
+	NoticeVersion int
 }
 
 // Domain is the part of the list address after the "@".
@@ -113,12 +121,47 @@ type Member struct {
 	ShowAddress        bool
 }
 
+// SubStatus is where a membership stands. Active is the delivery switch and
+// is true only for StatusActive.
+type SubStatus string
+
+const (
+	StatusActive          SubStatus = "active"
+	StatusPendingApproval SubStatus = "pending_approval"
+	StatusUnsubscribed    SubStatus = "unsubscribed"
+)
+
+// JoinMethod records how a membership began (the consent record).
+type JoinMethod string
+
+const (
+	MethodWebForm    JoinMethod = "web_form"
+	MethodAdminAdded JoinMethod = "admin_added"
+)
+
+// UnsubReason records who ended a membership.
+type UnsubReason string
+
+const (
+	ReasonMember   UnsubReason = "member"
+	ReasonOneClick UnsubReason = "one_click"
+	ReasonAdmin    UnsubReason = "admin"
+)
+
 type Subscription struct {
 	ListID, MemberID int64
 	Role             Role
 	CanPost          *bool
 	Mode             DeliveryMode
 	Active           bool
+	Status           SubStatus
+	// Consent record. ConfirmedAt is zero for members an admin added: nobody
+	// confirmed those on the person's behalf.
+	RequestedAt, ConfirmedAt, UnsubscribedAt, ApprovedAt time.Time
+	Method                                               JoinMethod
+	SourceOrigin                                         string
+	NoticeVersion                                        int
+	UnsubscribeReason                                    UnsubReason
 	// Suppressed means delivery to this address has stopped (hard bounce or
 	// complaint). The member keeps their membership and their right to post.
 	Suppressed bool

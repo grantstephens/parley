@@ -38,6 +38,7 @@ type OutboxItem struct {
 type Store interface {
 	ListByAddress(ctx context.Context, address string) (List, error)
 	ListByID(ctx context.Context, id int64) (List, error)
+	ListBySlug(ctx context.Context, slug string) (List, error)
 	// Subscriber is case-insensitive on email; ErrNotFound if absent.
 	Subscriber(ctx context.Context, listID int64, email string) (Subscriber, error)
 	SubscriberByMemberID(ctx context.Context, listID, memberID int64) (Subscriber, error)
