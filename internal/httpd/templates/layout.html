@@ -1,0 +1,19 @@
+{{define "layout"}}<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{{template "title" .}}</title>
+<link rel="stylesheet" href="/static/site.css">
+</head>
+<body>
+<main>
+<div class="card">
+{{if .List.Name}}<span class="pill pill-list">{{.List.Name}}</span>{{end}}
+{{template "content" .}}
+</div>
+</main>
+<footer>Powered by <a href="{{.Source}}" rel="noopener noreferrer">Parley</a> (open source, AGPL-3.0)</footer>
+</body>
+</html>{{end}}

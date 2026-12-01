@@ -461,3 +461,38 @@ func TestDeliverLogsEverySendFailure(t *testing.T) {
 		t.Fatalf("failure not logged with its reason and item id: %q", out)
 	}
 }
+
+func TestDeliverSkipsMemberWhoUnsubscribedAfterQueueing(t *testing.T) {
+	f := newFx(t)
+	fk := f.withFake()
+	f.ingest(f.msg("jane@members.example.org", "<m1@x>"))
+	if err := f.st.Unsubscribe(f.ctx, f.list.ID, f.bob.Member.ID, listcore.ReasonOneClick); err != nil {
+		t.Fatal(err)
+	}
+	f.deliver()
+	for _, m := range fk.Sent() {
+		if m.To.Address == "bob@members.example.org" {
+			t.Fatalf("sent to someone who left: %+v", m.To)
+		}
+	}
+	if len(fk.Sent()) == 0 {
+		t.Fatal("nobody was sent anything")
+	}
+	if n := f.deliver(); n != 0 {
+		t.Errorf("leftover work after delivery: %d", n)
+	}
+}
+
+func TestOutboundCarriesOnlyTheHTTPSUnsubscribeHeader(t *testing.T) {
+	f := newFx(t)
+	fk := f.withFake()
+	f.ingest(f.msg("jane@members.example.org", "<m1@x>"))
+	f.deliver()
+	for _, m := range fk.Sent() {
+		for _, h := range m.Headers {
+			if h.Name == "List-Unsubscribe" && (strings.Contains(h.Value, "mailto:") || !strings.HasPrefix(h.Value, "<https://")) {
+				t.Errorf("List-Unsubscribe = %q", h.Value)
+			}
+		}
+	}
+}

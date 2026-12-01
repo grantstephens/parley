@@ -1,0 +1,14 @@
+{{define "title"}}Confirm your subscription{{end}}
+{{define "content"}}
+<h1>Join {{.List.Name}}</h1>
+<p>You're confirming this address:</p>
+<p class="addr">{{.Email}}</p>
+<div class="notice">
+<p class="label">How we use your address</p>
+{{range .Paras}}<p>{{.}}</p>
+{{end}}</div>
+<form method="post">
+<button class="btn btn-primary" type="submit">Confirm subscription</button>
+</form>
+<p class="fine">Not you? Ignore the email and nothing happens.</p>
+{{end}}

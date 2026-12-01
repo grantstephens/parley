@@ -51,7 +51,7 @@ func TestBuildOutboundMatchesSpikeHeaders(t *testing.T) {
 	for k, want := range map[string]string{
 		"List-Id":                  "Council <council.lists.example.org>",
 		"List-Post":                "<mailto:council@lists.example.org>",
-		"List-Unsubscribe":         "<https://lists.example.org/u/abc>, <mailto:council+unsubscribe@lists.example.org>",
+		"List-Unsubscribe":         "<https://lists.example.org/u/abc>",
 		"List-Unsubscribe-Post":    "List-Unsubscribe=One-Click",
 		"Precedence":               "list",
 		"X-Auto-Response-Suppress": "OOF, AutoReply",

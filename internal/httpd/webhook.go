@@ -1,4 +1,5 @@
-// Package httpd holds the HTTP surface: today only the Resend webhook.
+// Package httpd holds the HTTP surface: the Resend webhook and the public
+// joining pages.
 package httpd
 
 import (

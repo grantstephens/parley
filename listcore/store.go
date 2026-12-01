@@ -35,9 +35,32 @@ type OutboxItem struct {
 	Attempts            int
 }
 
+// ConfirmParams is one press of the Confirm button. RequestedAt is when the
+// confirmation link was issued; Policy is the list's join policy now.
+type ConfirmParams struct {
+	ListID        int64
+	Email, Name   string
+	RequestedAt   time.Time
+	Policy        JoinPolicy
+	Origin        string
+	NoticeVersion int
+}
+
+type JoinOutcome int
+
+const (
+	JoinActivated JoinOutcome = iota + 1
+	JoinPendingApproval
+	JoinAlreadyActive
+	// JoinRefused: the address is suppressed, or the person left after the
+	// link was issued, or the list takes no public sign-ups.
+	JoinRefused
+)
+
 type Store interface {
 	ListByAddress(ctx context.Context, address string) (List, error)
 	ListByID(ctx context.Context, id int64) (List, error)
+	ListBySlug(ctx context.Context, slug string) (List, error)
 	// Subscriber is case-insensitive on email; ErrNotFound if absent.
 	Subscriber(ctx context.Context, listID int64, email string) (Subscriber, error)
 	SubscriberByMemberID(ctx context.Context, listID, memberID int64) (Subscriber, error)
@@ -79,6 +102,23 @@ type Store interface {
 	// member's mailbox holds: the original ID if they sent it, else the
 	// provider ID of their copy. Messages with neither are absent.
 	MailboxMessageIDs(ctx context.Context, memberID int64, messageIDs []int64) (map[int64]string, error)
+	// ConfirmJoin completes a double opt-in in one transaction: creates the
+	// member if new (a name is set only when none exists, never overwritten),
+	// writes the consent record and returns the resulting subscriber.
+	ConfirmJoin(ctx context.Context, c ConfirmParams) (JoinOutcome, Subscriber, error)
+	// Unsubscribe ends a membership but keeps the row as history. Idempotent:
+	// the first time and reason are kept. ErrNotFound if there is no membership.
+	Unsubscribe(ctx context.Context, listID, memberID int64, reason UnsubReason) error
+	ApproveMember(ctx context.Context, listID, memberID int64) error
+	// RemoveMember deletes the subscription row only.
+	RemoveMember(ctx context.Context, listID, memberID int64) error
+	// Members returns every membership of the list, pending approvals first,
+	// then by address.
+	Members(ctx context.Context, listID int64) ([]Subscriber, error)
+	// SetProfile changes the member-level name and address-visibility choice.
+	SetProfile(ctx context.Context, memberID int64, name string, showAddress bool) error
+	IsSuppressed(ctx context.Context, email string) (bool, error)
+	UpdateList(ctx context.Context, l List) error
 	// SuppressMember stops delivery to an address (hard bounce, complaint).
 	// Idempotent and case-insensitive; the subscriber methods then report the
 	// member as inactive.

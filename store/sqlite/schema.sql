@@ -13,7 +13,9 @@ CREATE TABLE IF NOT EXISTS lists (
   max_inline_bytes INTEGER NOT NULL,
   max_posts_per_sender_per_hour INTEGER NOT NULL,
   max_posts_per_list_per_hour INTEGER NOT NULL,
-  subject_tag TEXT NOT NULL
+  subject_tag TEXT NOT NULL,
+  privacy_notice TEXT NOT NULL DEFAULT '',
+  notice_version INTEGER NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX IF NOT EXISTS lists_address ON lists (lower(address));
 
@@ -32,6 +34,15 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   can_post INTEGER,
   mode TEXT NOT NULL,
   active INTEGER NOT NULL DEFAULT 1,
+  status TEXT NOT NULL DEFAULT 'active',
+  requested_at INTEGER,
+  confirmed_at INTEGER,
+  unsubscribed_at INTEGER,
+  approved_at INTEGER,
+  method TEXT NOT NULL DEFAULT 'admin_added',
+  source_origin TEXT NOT NULL DEFAULT '',
+  notice_version INTEGER NOT NULL DEFAULT 0,
+  unsubscribe_reason TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (list_id, member_id)
 );
 

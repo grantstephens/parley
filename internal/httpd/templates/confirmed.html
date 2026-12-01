@@ -1,0 +1,13 @@
+{{define "title"}}{{if eq .State "pending"}}Waiting for approval{{else}}You're subscribed{{end}}{{end}}
+{{define "content"}}
+{{if eq .State "pending"}}
+<h1>Thanks, you're nearly in</h1>
+<p>An organiser of {{.List.Name}} needs to approve new members. You'll get an email when they have.</p>
+{{else if eq .State "already"}}
+<h1>You're already subscribed</h1>
+<p>Nothing more to do. Mail from {{.List.Name}} will keep arriving.</p>
+{{else}}
+<h1>You're subscribed</h1>
+<p>Welcome to {{.List.Name}}. Every message has an unsubscribe link at the bottom if you ever want to leave.</p>
+{{end}}
+{{end}}

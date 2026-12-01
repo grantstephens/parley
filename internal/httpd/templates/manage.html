@@ -1,0 +1,21 @@
+{{define "title"}}Your subscription{{end}}
+{{define "content"}}
+<h1>Your subscription</h1>
+<p class="addr">{{.Email}}</p>
+{{if .Saved}}<p><span class="pill pill-ok">Saved</span></p>{{end}}
+<form method="post">
+<div class="field">
+<label for="name">Your name</label>
+<input id="name" name="name" type="text" maxlength="100" value="{{.Name}}" autocomplete="name">
+<span class="hint">This is the name other members see on your posts, on every list you're in.</span>
+</div>
+<div class="check">
+<input id="show_address" name="show_address" type="checkbox" value="1"{{if .ShowAddress}} checked{{end}}>
+<label for="show_address">Show my email address to other members<span class="hint">Organisers can always see it. This applies to every list you're in.</span></label>
+</div>
+<div class="actions">
+<button class="btn btn-primary" type="submit">Save changes</button>
+<a class="btn btn-ghost" href="{{.Unsub}}">Unsubscribe instead</a>
+</div>
+</form>
+{{end}}
