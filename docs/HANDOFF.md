@@ -33,6 +33,7 @@ Experiment tools in `spike/`: `recv` (capture-only webhook receiver with a `mode
 
 ## Not verified, or known gaps
 
+- **Interim default delivery mode is `all`, not the spec's daily digest** (spec decision 6). Digests are M3 and only `all`-mode members are sent posts, so a daily default would have members who join (web form or CLI) confirm and then silently receive nothing. `listcore.NewList` carries a comment; switch it back to `ModeDaily` when M3 ships digests, and make the join/manage pages offer a choice then.
 - Whether the free tier's 100-a-day cap pauses receiving (we went past 100 and nothing stopped). Ask Resend or read the usage page. A paid plan is needed for any real list.
 - Inline images: verified. The decoder requests `?html_format=cid`; Resend then returns `<img src="cid:logo1">` and the attachment with `content_id: "<logo1>"` (brackets stripped by the decoder). Without the parameter the HTML embeds `data:` URIs.
 - Real complaint events could not be triggered; suppression is built from permanent bounces and complaints but only the bounce path was exercised.

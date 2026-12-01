@@ -98,13 +98,17 @@ func (l List) Domain() string {
 // NewList returns a list with privacy-first defaults.
 func NewList(slug, name, address string) List {
 	return List{
-		Slug:                     slug,
-		Name:                     name,
-		Address:                  address,
-		PostPolicy:               PostAnyMember,
-		NonMemberPolicy:          NonMemberReject,
-		JoinPolicy:               JoinInviteOnly,
-		DefaultMode:              ModeDaily,
+		Slug:            slug,
+		Name:            name,
+		Address:         address,
+		PostPolicy:      PostAnyMember,
+		NonMemberPolicy: NonMemberReject,
+		JoinPolicy:      JoinInviteOnly,
+		// The spec's default for new members is a daily digest, but digests are
+		// not built until M3 and only ModeAll members are sent posts today. A
+		// digest default now would mean a person who joins receives nothing.
+		// Switch this back to ModeDaily when M3 delivers digests.
+		DefaultMode:              ModeAll,
 		RemoteImages:             RemoteImagesBlock,
 		ArchivePublic:            false,
 		MaxAttachmentBytes:       5 << 20,
