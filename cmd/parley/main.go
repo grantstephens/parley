@@ -252,7 +252,8 @@ func run(log *slog.Logger) error {
 		Links: signer.Links(c.BaseURL),
 	}
 	joiner := &listcore.Joiner{Store: st, Sender: sender, Signer: signer, Limiter: listcore.NewLimiter(time.Now),
-		Now: time.Now, BaseURL: c.BaseURL, Log: log}
+		Now: time.Now, BaseURL: c.BaseURL, Log: log, Async: true}
+	defer joiner.Wait()
 	site, err := httpd.NewSite(httpd.Site{J: joiner, TrustHeader: c.TrustHeader, Log: log})
 	if err != nil {
 		return err

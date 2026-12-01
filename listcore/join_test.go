@@ -439,3 +439,48 @@ func TestManageSavesNameAndShowAddress(t *testing.T) {
 		t.Errorf("cross-purpose: %v", err)
 	}
 }
+
+// blockingSender holds every send until released, to prove the visitor's
+// response does not wait for the provider.
+type blockingSender struct {
+	release chan struct{}
+	sent    chan listcore.OutboundMessage
+}
+
+func (b *blockingSender) SendBatch(_ context.Context, msgs []listcore.OutboundMessage) []listcore.SendResult {
+	<-b.release
+	out := make([]listcore.SendResult, len(msgs))
+	for i, m := range msgs {
+		b.sent <- m
+		out[i] = listcore.SendResult{ID: m.ID}
+	}
+	return out
+}
+func (b *blockingSender) Capabilities() listcore.Capabilities { return listcore.Capabilities{} }
+
+func TestAsyncSendDoesNotMakeNewAddressesSlowerThanKnownOnes(t *testing.T) {
+	f := newJfx(t, listcore.JoinOpen, "notice")
+	bs := &blockingSender{release: make(chan struct{}), sent: make(chan listcore.OutboundMessage, 4)}
+	f.j.Sender, f.j.Async = bs, true
+
+	done := make(chan listcore.JoinResult, 1)
+	go func() { done <- f.join("brand.new@example.org") }()
+	select {
+	case r := <-done:
+		if r != listcore.JoinCheckEmail {
+			t.Fatalf("result = %v", r)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the response waited for the mail provider: response time would reveal whether an address is new")
+	}
+	close(bs.release)
+	f.j.Wait()
+	select {
+	case m := <-bs.sent:
+		if m.To.Address != "brand.new@example.org" {
+			t.Errorf("sent to %s", m.To.Address)
+		}
+	default:
+		t.Fatal("the confirmation was never sent")
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/mail"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 )
@@ -80,7 +81,18 @@ type Joiner struct {
 	Now     func() time.Time
 	BaseURL string
 	Log     *slog.Logger
+	// Async sends confirmation mail in the background. Without it a new
+	// address makes the visitor wait on the mail provider and a known one does
+	// not, and that difference in response time reveals who is on the list.
+	// Servers set it; tests leave it off so sends are visible immediately.
+	Async bool
+
+	wg sync.WaitGroup
 }
+
+// Wait blocks until background confirmation sends have finished (for a clean
+// shutdown and for tests).
+func (j *Joiner) Wait() { j.wg.Wait() }
 
 func (j *Joiner) now() time.Time {
 	if j.Now != nil {
@@ -178,14 +190,27 @@ func (j *Joiner) RequestJoin(ctx context.Context, r JoinRequest) JoinResult {
 	iat := j.now()
 	tok := j.Signer.Sign(Claims{Purpose: PurposeConfirm, ListID: l.ID, Email: email, Name: cleanName(r.Name), Origin: origin, IssuedAt: iat})
 	msg := j.confirmationMail(l, email, tok, iat)
-	res := j.Sender.SendBatch(ctx, []OutboundMessage{msg})
-	if len(res) != 1 || res[0].Err != nil {
-		var cause error
-		if len(res) == 1 {
-			cause = res[0].Err
+	send := func(ctx context.Context) {
+		res := j.Sender.SendBatch(ctx, []OutboundMessage{msg})
+		if len(res) != 1 || res[0].Err != nil {
+			var cause error
+			if len(res) == 1 {
+				cause = res[0].Err
+			}
+			j.warn("join: confirmation mail failed", "list", l.Slug, "err", cause)
 		}
-		j.warn("join: confirmation mail failed", "list", l.Slug, "err", cause)
 	}
+	if !j.Async {
+		send(ctx)
+		return JoinCheckEmail
+	}
+	j.wg.Add(1)
+	go func() {
+		defer j.wg.Done()
+		bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		send(bg)
+	}()
 	return JoinCheckEmail
 }
 
