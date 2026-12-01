@@ -1,0 +1,9 @@
+{{define "title"}}Unsubscribe{{end}}
+{{define "content"}}
+<h1>Unsubscribe from {{.List.Name}}?</h1>
+<p class="addr">{{.Email}}</p>
+<form method="post">
+<button class="btn btn-primary" type="submit">Unsubscribe</button>
+</form>
+<p class="fine">You can rejoin later if you change your mind.</p>
+{{end}}

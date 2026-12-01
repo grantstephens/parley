@@ -1,0 +1,152 @@
+/* Parley: the Noticeboard look. System fonts only, no external assets, no
+   inline styles (the CSP forbids all three). Colour means "look here": the one
+   coral button is the page's single action. */
+:root {
+  --paper: #fff8ec;
+  --card: #ffffff;
+  --ink: #1f2a44;
+  --muted: #5a6482;
+  --accent: #c8402a;
+  --accent-hover: #b83a24;
+  --sun: #ffcf5c;
+  --line: #e9e1cf;
+  --bad-bg: #fbd5cd;
+  --bad-ink: #9b2c1a;
+  --ok-bg: #d4efd9;
+  --ok-ink: #1d6b33;
+  --font: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+main { padding: 1rem; }
+
+.card {
+  max-width: 32rem;
+  margin: 1.5rem auto;
+  padding: 1.5rem;
+  background: var(--card);
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+}
+
+h1 {
+  margin: 0.75rem 0 0.5rem;
+  font-size: 1.5rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+p { margin: 0 0 1rem; }
+
+.pill {
+  display: inline-block;
+  padding: 0.125rem 0.75rem;
+  border-radius: 999px;
+  background: var(--line);
+  color: var(--ink);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+.pill-list { background: var(--sun); font-size: 0.875rem; }
+.pill-ok { background: var(--ok-bg); color: var(--ok-ink); }
+.pill-bad { background: var(--bad-bg); color: var(--bad-ink); }
+
+.addr { font-weight: 700; word-break: break-all; }
+
+.notice {
+  margin: 0 0 1.25rem;
+  padding: 0.75rem 1rem;
+  border-left: 4px solid var(--sun);
+  background: var(--paper);
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.notice p:last-child { margin-bottom: 0; }
+.notice .label { margin: 0 0 0.25rem; font-weight: 700; color: var(--ink); }
+
+.fine { margin: 1rem 0 0; color: var(--muted); font-size: 0.875rem; }
+
+.problem {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border-radius: 12px;
+  background: var(--bad-bg);
+  color: var(--bad-ink);
+  font-weight: 700;
+}
+
+.field { margin: 0 0 1rem; }
+.field label { display: block; margin-bottom: 0.25rem; font-weight: 700; }
+.field input[type="text"] {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+}
+.check { display: flex; gap: 0.625rem; align-items: flex-start; margin: 0 0 1.25rem; }
+.check input { width: 1.5rem; height: 1.5rem; flex: none; margin: 0.125rem 0 0; accent-color: var(--ink); }
+.check label { font-weight: 400; }
+.hint { display: block; color: var(--muted); font-size: 0.875rem; }
+
+.btn {
+  display: inline-block;
+  min-height: 44px;
+  padding: 0.625rem 1.5rem;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  font: inherit;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+.btn-primary { background: var(--accent); color: var(--card); width: 100%; }
+.btn-primary:hover { background: var(--accent-hover); }
+.btn-ghost { background: var(--card); color: var(--ink); border-color: var(--ink); }
+.btn-ghost:hover { background: var(--paper); }
+
+.actions { display: flex; flex-direction: column; gap: 0.75rem; }
+
+a { color: var(--ink); }
+
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+.btn-primary:focus-visible { outline-color: var(--ink); box-shadow: 0 0 0 2px var(--card); }
+
+footer {
+  max-width: 32rem;
+  margin: 0 auto 1.5rem;
+  padding: 0 1rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+@media (min-width: 40rem) {
+  .btn-primary { width: auto; }
+  .actions { flex-direction: row; align-items: center; }
+  h1 { font-size: 1.625rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+}
