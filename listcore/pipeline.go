@@ -94,6 +94,13 @@ func (p *Pipeline) Ingest(ctx context.Context, in InboundMessage) (IngestResult,
 		return IngestResult{Disposition: Dropped, Reason: "loop"}, nil
 	}
 
+	// A blocked sender is dropped without a trace: no notice, no bounce.
+	if denied, err := p.Store.IsDenied(ctx, l.ID, in.From.Address); err != nil {
+		return IngestResult{}, err
+	} else if denied {
+		return IngestResult{Disposition: Dropped, Reason: "denied"}, nil
+	}
+
 	orig := NormaliseMessageID(in.MessageID)
 	if orig == "" {
 		orig = SynthesiseMessageID(in, l.Domain())
@@ -132,6 +139,16 @@ func (p *Pipeline) Ingest(ctx context.Context, in InboundMessage) (IngestResult,
 	}
 	p.postMu.Lock()
 	defer p.postMu.Unlock()
+	// New members' first posts wait for a moderator when the list asks for it.
+	if dec.Disposition == Accepted && sub != nil && l.ModerateFirstN > 0 && !isStaff(sub.Sub.Role) {
+		n, err := p.Store.CountAccepted(ctx, l.ID, senderID, time.Time{})
+		if err != nil {
+			return IngestResult{}, err
+		}
+		if n < l.ModerateFirstN {
+			dec = Decision{Held, "first_posts"}
+		}
+	}
 	if dec.Disposition == Accepted {
 		since := p.now().Add(-time.Hour)
 		var n int

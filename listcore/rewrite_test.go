@@ -223,3 +223,20 @@ func TestDisplayLabelRejectsLookalikes(t *testing.T) {
 		}
 	}
 }
+
+func TestLiveQuoteTrimmingIsOffByDefaultAndPlainTextOnlyWhenOn(t *testing.T) {
+	l := NewList("a", "A", "a@lists.example.org")
+	msg := StoredMessage{ID: 1, OurMessageID: "<x@lists.example.org>", Subject: "s",
+		Text: "Yes.\n\nOn Mon, Sam wrote:\n> old words\n", HTML: "<p>Yes.</p><blockquote>old words</blockquote>"}
+	in := RewriteInput{List: l, Msg: msg, To: Subscriber{Member: Member{ID: 2, Email: "t@x.example"}}, UnsubscribeURL: "https://x/u", ManageURL: "https://x/m"}
+	out := BuildOutbound(in)
+	if !strings.Contains(out.Text, "old words") || out.HTML == "" {
+		t.Fatalf("default must keep quotes and HTML: %q", out.Text)
+	}
+	l.QuoteTrimLive = true
+	in.List = l
+	out = BuildOutbound(in)
+	if strings.Contains(out.Text, "old words") || !strings.Contains(out.Text, "Yes.") || out.HTML != "" {
+		t.Fatalf("trimmed: %q html=%q", out.Text, out.HTML)
+	}
+}

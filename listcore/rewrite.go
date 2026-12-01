@@ -94,6 +94,13 @@ func BuildOutbound(in RewriteInput) OutboundMessage {
 		bodyText = PlainFromHTML(bodyHTML)
 	}
 
+	// Optional live trimming is plain text only: the HTML part would still
+	// carry the quotes, so it is dropped when the list asks for trimmed mail.
+	if l.QuoteTrimLive {
+		bodyText = TrimQuotes(bodyText)
+		bodyHTML = ""
+	}
+
 	// Footers.
 	var tf strings.Builder
 	tf.WriteString("\n\n-- \n" + flatten(l.Name) + "\n")
