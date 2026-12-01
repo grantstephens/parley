@@ -569,3 +569,186 @@ func (s *Store) SuppressMember(ctx context.Context, email, reason string) error 
 		strings.TrimSpace(email), reason, s.now().Unix())
 	return err
 }
+
+// ---- joining, leaving and administration ----
+
+func (s *Store) ConfirmJoin(ctx context.Context, c listcore.ConfirmParams) (listcore.JoinOutcome, listcore.Subscriber, error) {
+	if c.Policy != listcore.JoinOpen && c.Policy != listcore.JoinApproval {
+		return listcore.JoinRefused, listcore.Subscriber{}, nil
+	}
+	now := s.now().Unix()
+	var out listcore.JoinOutcome
+	var memberID int64
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		var one int
+		err := tx.QueryRowContext(ctx, `SELECT 1 FROM suppressions WHERE email=?`, c.Email).Scan(&one)
+		if err == nil {
+			out = listcore.JoinRefused
+			return nil
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+
+		var name string
+		err = tx.QueryRowContext(ctx, `SELECT id, display_name FROM members WHERE lower(email)=lower(?)`, c.Email).Scan(&memberID, &name)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			name = strings.TrimSpace(c.Name)
+			if name == "" {
+				name, _, _ = strings.Cut(c.Email, "@")
+			}
+			res, err := tx.ExecContext(ctx, `INSERT INTO members (email, display_name, show_address) VALUES (?,?,0)`, c.Email, name)
+			if err != nil {
+				return err
+			}
+			memberID, _ = res.LastInsertId()
+		case err != nil:
+			return err
+		case name == "" && strings.TrimSpace(c.Name) != "":
+			if _, err := tx.ExecContext(ctx, `UPDATE members SET display_name=? WHERE id=?`, strings.TrimSpace(c.Name), memberID); err != nil {
+				return err
+			}
+		}
+
+		var status string
+		var unsubAt sql.NullInt64
+		err = tx.QueryRowContext(ctx, `SELECT status, unsubscribed_at FROM subscriptions WHERE list_id=? AND member_id=?`,
+			c.ListID, memberID).Scan(&status, &unsubAt)
+		exists := err == nil
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if exists {
+			switch listcore.SubStatus(status) {
+			case listcore.StatusActive:
+				out = listcore.JoinAlreadyActive
+				return nil
+			case listcore.StatusPendingApproval:
+				out = listcore.JoinPendingApproval
+				return nil
+			}
+			if unsubAt.Valid && unsubAt.Int64 > c.RequestedAt.Unix() {
+				out = listcore.JoinRefused
+				return nil
+			}
+		}
+
+		newStatus, active := listcore.StatusActive, 1
+		out = listcore.JoinActivated
+		if c.Policy == listcore.JoinApproval {
+			newStatus, active, out = listcore.StatusPendingApproval, 0, listcore.JoinPendingApproval
+		}
+		if exists {
+			_, err = tx.ExecContext(ctx, `UPDATE subscriptions SET status=?, active=?, requested_at=?, confirmed_at=?,
+				unsubscribed_at=NULL, approved_at=NULL, method='web_form', source_origin=?, notice_version=?, unsubscribe_reason=''
+				WHERE list_id=? AND member_id=?`,
+				newStatus, active, c.RequestedAt.Unix(), now, c.Origin, c.NoticeVersion, c.ListID, memberID)
+			return err
+		}
+		var mode string
+		if err := tx.QueryRowContext(ctx, `SELECT default_mode FROM lists WHERE id=?`, c.ListID).Scan(&mode); err != nil {
+			return notFound(err)
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO subscriptions
+			(list_id, member_id, role, mode, active, status, requested_at, confirmed_at, method, source_origin, notice_version)
+			VALUES (?,?,?,?,?,?,?,?,'web_form',?,?)`,
+			c.ListID, memberID, listcore.RoleMember, mode, active, newStatus, c.RequestedAt.Unix(), now, c.Origin, c.NoticeVersion)
+		return err
+	})
+	if err != nil {
+		return 0, listcore.Subscriber{}, err
+	}
+	if out == listcore.JoinRefused || memberID == 0 {
+		return out, listcore.Subscriber{}, nil
+	}
+	sub, err := s.SubscriberByMemberID(ctx, c.ListID, memberID)
+	return out, sub, err
+}
+
+// changed turns an UPDATE's result into ErrNotFound when no membership exists
+// and nil when it exists but needed no change.
+func (s *Store) changed(ctx context.Context, res sql.Result, err error, listID, memberID int64) error {
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		return nil
+	}
+	var one int
+	return notFound(s.db.QueryRowContext(ctx, `SELECT 1 FROM subscriptions WHERE list_id=? AND member_id=?`, listID, memberID).Scan(&one))
+}
+
+func (s *Store) Unsubscribe(ctx context.Context, listID, memberID int64, reason listcore.UnsubReason) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE subscriptions SET status='unsubscribed', active=0, unsubscribed_at=?, unsubscribe_reason=?
+		WHERE list_id=? AND member_id=? AND status != 'unsubscribed'`, s.now().Unix(), string(reason), listID, memberID)
+	return s.changed(ctx, res, err, listID, memberID)
+}
+
+func (s *Store) ApproveMember(ctx context.Context, listID, memberID int64) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE subscriptions SET status='active', active=1, approved_at=?
+		WHERE list_id=? AND member_id=? AND status='pending_approval'`, s.now().Unix(), listID, memberID)
+	return s.changed(ctx, res, err, listID, memberID)
+}
+
+func (s *Store) RemoveMember(ctx context.Context, listID, memberID int64) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM subscriptions WHERE list_id=? AND member_id=?`, listID, memberID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return listcore.ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) Members(ctx context.Context, listID int64) ([]listcore.Subscriber, error) {
+	rows, err := s.db.QueryContext(ctx, subscriberSelect+` WHERE s.list_id=?
+		ORDER BY (s.status='pending_approval') DESC, lower(m.email)`, listID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []listcore.Subscriber
+	for rows.Next() {
+		sub, err := scanSubscriber(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, sub)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) SetProfile(ctx context.Context, memberID int64, name string, showAddress bool) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE members SET display_name=?, show_address=? WHERE id=?`, name, b2i(showAddress), memberID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return listcore.ErrNotFound
+	}
+	return nil
+}
+
+func (s *Store) IsSuppressed(ctx context.Context, email string) (bool, error) {
+	var one int
+	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM suppressions WHERE email=?`, email).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (s *Store) UpdateList(ctx context.Context, l listcore.List) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE lists SET name=?, post_policy=?, non_member_policy=?, join_policy=?, default_mode=?,
+		remote_images=?, archive_public=?, subject_tag=?, privacy_notice=?, notice_version=? WHERE id=?`,
+		l.Name, l.PostPolicy, l.NonMemberPolicy, l.JoinPolicy, l.DefaultMode, l.RemoteImages, b2i(l.ArchivePublic),
+		l.SubjectTag, l.PrivacyNotice, l.NoticeVersion, l.ID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return listcore.ErrNotFound
+	}
+	return nil
+}
