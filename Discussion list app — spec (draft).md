@@ -271,7 +271,7 @@ The app needs an always-on host with a persistent volume, so it cannot run on fr
 
 ## Milestones and testing
 
-> Status 1 Dec 2026: M0, M1, M1b (as the Resend adapter) and the web-joining part of M2 ("M2a") are built; sign-in and CSV import/export (M2b) are next. See `docs/HANDOFF.md`.
+> Status 1 Dec 2026: every milestone above is built (M0, M1, M1b as the Resend adapter, M2 including sign-in and CSV, M3, M4, M5, and the practical parts of M6). Nothing has had a live run. The deviations (server-rendered admin instead of Preact, no first-run web wizard, no email commands) are listed in `docs/HANDOFF.md`.
 
 The spike has picked Mailgun (decision 1), so the build can start; the rest runs in this order.
 

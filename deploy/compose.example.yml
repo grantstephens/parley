@@ -17,7 +17,7 @@ services:
       PARLEY_BASE_URL: ${PARLEY_BASE_URL}
       RESEND_API_KEY: ${RESEND_API_KEY}
       RESEND_WEBHOOK_SECRET: ${RESEND_WEBHOOK_SECRET}   # the whsec_... value from Resend's webhook page
-      # Signs every unsubscribe, manage and confirm link. Generate once with
+      # Signs every sign-in, unsubscribe, manage and confirm link. Generate once with
       #   openssl rand -base64 32
       # and KEEP IT: changing it breaks the links already sitting in members' inboxes.
       # To rotate, move the old value to PARLEY_LINK_KEY_PREVIOUS (verify-only) and set a new one.
@@ -71,6 +71,8 @@ networks:
 #     external: true
 
 # Administering lists (there is no admin UI yet): run the CLI inside the container.
+#   docker exec parley /parley setup club "The Club" club@lists.example.org you@example.org
+#   (then sign in at $PARLEY_BASE_URL/signin and do the rest in the admin)
 #   docker exec parley /parley list create club "The Club" club@lists.example.org
 #   docker exec parley /parley list set club --notice-file /data/notice.txt --join open
 #   docker exec parley /parley member list club

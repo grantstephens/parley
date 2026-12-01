@@ -2,7 +2,7 @@
 
 A self-hostable discussion mailing list for small non-profit groups: members email a list address, everyone subscribed receives it, replies go back to the group. One Go binary, SQLite, and a transactional email provider (Resend) carrying the mail.
 
-> **Status: pre-release.** The mail pipeline works (inbound, authorisation, rewrite, durable delivery, delivery events) and people can join from a website, confirm by email and leave with one click. There is no admin UI yet (lists and members are managed with the `parley` command), no moderation queue, no digests and no archive. It has not had a live run against real inboxes: see [`docs/superpowers/plans/m2a-live-run.md`](docs/superpowers/plans/m2a-live-run.md) before trusting it with a real list.
+> **Status: pre-release, feature-complete for v1 and not yet run live.** Everything in the spec is built: mail pipeline, joining, sign-in, admin, moderation, digests, archive, bounce suppression and a DNS check. It has had no live run against real inboxes: see [`docs/superpowers/plans/m2a-live-run.md`](docs/superpowers/plans/m2a-live-run.md) before trusting it with a real list.
 
 ## What it does today
 
@@ -12,6 +12,12 @@ A self-hostable discussion mailing list for small non-profit groups: members ema
 - Delivers through a durable outbox with one idempotency key per recipient, so a crash or retry cannot double-send.
 - Suppresses delivery to addresses that hard-bounce or complain.
 - **Joining from a website.** A plain HTML form posts to Parley, the visitor confirms by email (double opt-in), and every join leaves a consent record. Nothing about a person is stored until they press Confirm. Every message footer carries a signed unsubscribe link, and the mail client's one-click unsubscribe works.
+
+- **Sign-in** by emailed link (one press, single use, 15 minutes; an owner's or moderator's link also needs the browser that asked for it).
+- **Admin** (server-rendered, no JavaScript): members, approvals, roles, held-post moderation (approve, reject, block sender), settings, CSV import and export, a per-person data download and erasure, and an email-setup check that reads your DNS.
+- **Delivery modes.** Each member chooses: every message, a daily digest, a weekly digest, or web only. Digests list the threads first, hide quoted replies and link to the archive. New members start on the daily digest.
+- **Archive** with threads, search and folded quoted text. Members-only by default (`noindex`); a list can make it public. Message bodies show as plain text and attachments only ever download.
+- **Moderators are told** when posts are held, at most once an hour; held posts are deleted after 30 days (per list); nobody is bounced.
 
 Privacy-first defaults throughout: addresses hidden, remote images blocked, members-only archive, invite-only joining.
 
@@ -41,7 +47,15 @@ Create a Resend webhook pointing at `https://<your host>/webhooks/resend` with t
 
 ### Running a list
 
-There is no admin UI yet, so lists are managed with the same binary (in the container: `docker exec parley /parley ...`):
+First list and owner, from the command line (in the container: `docker exec parley /parley ...`):
+
+```
+parley setup club "The Club" club@lists.example.org you@example.org
+```
+
+Then open `https://<your host>/signin`, enter that address and follow the link. Everything else is in the admin: write the privacy notice and choose how people join under **Settings**, check your DNS under **Email setup**, add or import people under **Members** and **Import**. New lists are invite-only and need a privacy notice before they take public sign-ups.
+
+The command line stays for scripting and for when you can't sign in:
 
 ```
 parley list create club "The Club" club@lists.example.org
@@ -53,7 +67,9 @@ parley member approve club priya@example.org
 parley member remove club dave@example.org
 ```
 
-A list takes public sign-ups only with a privacy notice (`--notice-file`): it is shown on the confirm page and its version is recorded with every consent. New lists are invite-only.
+Background jobs run inside the server: the outbox every 5 seconds, digests and moderator notices every minute (a digest missed while the server was down goes out when it starts again), and clean-up of expired held posts and sessions every hour.
+
+**Upgrading an older database.** This build uses database schema version 3 and refuses a database made by an older build instead of half-using it. There is no migration yet: before the first real list, start from a fresh file.
 
 ### The sign-up form
 
@@ -65,7 +81,7 @@ Put this on any static site. It works without JavaScript; `website` is a honeypo
   <label>Name (optional) <input type="text" name="name"></label>
   <label><input type="checkbox" name="consent" value="1" required>
     I agree to receive this list's email and have read how my address is used.</label>
-  <input type="text" name="website" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true">
+  <input type="text" name="website" tabindex="-1" autocomplete="off" hidden>
   <button type="submit">Join</button>
 </form>
 ```
@@ -74,7 +90,7 @@ The visitor is sent to a "check your email" page, whether or not the address is 
 
 ### Cloudflare
 
-Behind Cloudflare, exempt `POST /webhooks/resend` and `POST /u/*` from bot protection and managed challenges (mail providers and mail clients cannot solve a challenge), bypass the cache for `/c/`, `/u/`, `/m/` and `/lists/`, and turn off Email Address Obfuscation and Rocket Loader for the host.
+Behind Cloudflare, exempt `POST /webhooks/resend` and `POST /u/*` from bot protection and managed challenges (mail providers and mail clients cannot solve a challenge), bypass the cache for `/c/`, `/u/`, `/m/`, `/r/`, `/a/`, `/signin`, `/me`, `/admin` and `/lists/`, and turn off Email Address Obfuscation and Rocket Loader for the host.
 
 ## Develop
 

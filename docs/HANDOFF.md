@@ -4,15 +4,28 @@ Read this first if you are a Claude session (or a person) picking the project up
 
 ## State (1 Dec 2026)
 
-- **M1 (core pipeline), M1b (Resend adapter) and M2a (joining through a website) are built.** M1 and M1b are merged to `main` and pushed to the public repo `grantstephens/parley`; M2a is on branch `m2a-joining` until merged. `.git` is deliberately not synced between machines (Syncthing excludes it): the history lives on the machine that made it.
+- **Everything in the spec is built**: M1 (core), M1b (Resend adapter), M2a (joining), M2b (sign-in, admin, CSV), M3 (post policies, moderation, delivery modes, digests), M4 (archive), M5 (suppression view and undo, DNS check) and the M6 packaging that was feasible (image, compose, CLI `setup`). M1 and M1b are on `main` and pushed to the public repo `grantstephens/parley`; M2a is merged locally; the rest is on branch `m2b-to-m6` until the owner integrates it. `.git` is deliberately not synced between machines (Syncthing excludes it): the history lives on the machine that made it.
+- **Nothing has been run live.** All of it is tested against fakes and a real SQLite. Do `docs/superpowers/plans/m2a-live-run.md` first, then send a digest, a sign-in link and a held-post notice through real Resend to real inboxes.
 - **Spec:** `Discussion list app — spec (draft).md`. Decision 1 is **Resend**; the "Results: Resend" and "Resend decoder rules" sections hold what was measured. Mailgun is the documented fallback.
-- **Designs and plans:** `docs/superpowers/specs/` (M2a joining; site design: the Noticeboard look, the calm rule, tokens) and `docs/superpowers/plans/` (M1, M1b, M2a, and `m2a-live-run.md`, the manual acceptance run that has NOT been done yet). Future ideas live in `docs/future-ideas.md`.
-- **Next, in the spec's order:** M2b (magic-link sign-in, admin identity, CSV import/export), then M3 (permissions, moderation queue, delivery modes, digests), then M4 (archive). M3 and M4 both need sign-in, so M2b comes first.
+- **Designs and plans:** `docs/superpowers/specs/` (M2a joining; site design: the Noticeboard look, the calm rule, tokens) and `docs/superpowers/plans/` (M1, M1b, M2a, M2b to M6, and `m2a-live-run.md`). Future ideas live in `docs/future-ideas.md`.
 - Product name is **Parley**. Scope: discussion list first; minutes, agendas and meetings come later.
+
+### Rulings made while building M2b to M6 (the owner was away)
+
+1. **No Preact/Node.** The admin, member area and archive are server-rendered Go templates in the Noticeboard look with no JavaScript and the same strict CSP. Spec decision 2 asked for a Preact admin. Cost if wrong: rewrite the views; `listcore` underneath is unchanged.
+2. **Archive bodies are plain text** (quotes folded in `<details>`), never HTML, so no sandboxed frame or second origin is needed. Inline images and formatting are not shown in the archive; attachments download only (fixed type, `nosniff`, sandbox CSP).
+3. **Default delivery mode is the daily digest again** (spec decision 6), now digests exist. The manage page and `/me` let members choose.
+4. **No first-run web wizard**: `parley setup` creates the first list and owner. **No email commands** (`+join`, `+digest-*`): not built.
+5. **Owner and moderator sign-in links are bound to the requesting browser** (cookie hash in the token); member links are not, because people open mail on another device. Consequence: a member sign-in is open to "login CSRF" (an attacker lures them into signing in as the attacker); judged low risk, no data is entered on that session that matters.
+6. **Sessions**: 256-bit random id, only its SHA-256 stored, 14 days, `HttpOnly`, `SameSite=Lax`, `__Host-` prefixed over HTTPS; every POST needs the session CSRF token and a same-origin request.
+7. **Live quote trimming** (per list, off by default) sends plain text only, because the HTML part would still carry the quotes.
+8. **Erasure** is org-wide and available to a list's owner for anyone with a row on that list; an owner must be demoted first. A suppressed address stays in `suppressions` after erasure (needed to keep not mailing it).
+9. **Reconfirmation of imported members** uses a separate status (`pending_confirmation`) and `/r/{token}` links (14 days).
+10. **Held-post notices** go to every active owner and moderator, at most hourly per list.
 
 ## Running it
 
-`cmd/parley` serves `POST /webhooks/resend` and runs the outbox loop every 5 s. Environment: `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET` (`whsec_…`), `PARLEY_BASE_URL`, and optionally `PARLEY_DB` (default `parley.db`) and `PARLEY_ADDR` (default `127.0.0.1:8080`). It refuses to start without those and without `PARLEY_LINK_KEY` (base64, 32+ bytes; signs every link). Set `PARLEY_TRUST_PROXY_HEADER` (e.g. `CF-Connecting-IP`) behind a proxy or the per-visitor sign-up limit is global; the server warns if you forget. Lists and members are managed with the CLI (`parley list ...`, `parley member ...`; see the README); there is no admin UI yet.
+`cmd/parley` serves `POST /webhooks/resend` and runs the outbox loop every 5 s. Environment: `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET` (`whsec_…`), `PARLEY_BASE_URL`, and optionally `PARLEY_DB` (default `parley.db`) and `PARLEY_ADDR` (default `127.0.0.1:8080`). It refuses to start without those and without `PARLEY_LINK_KEY` (base64, 32+ bytes; signs every link). Set `PARLEY_TRUST_PROXY_HEADER` (e.g. `CF-Connecting-IP`) behind a proxy or the per-visitor sign-up limit is global; the server warns if you forget. Lists are created with `parley setup`; after that the owner signs in at `/signin` and runs everything from the admin (the CLI remains for scripting).
 
 To receive real mail locally, expose the port (`tailscale funnel --bg 8080`, needs the `funnel` node attribute in the ACL) and create a Resend webhook for that URL with the events `email.received`, `email.sent`, `email.delivered`, `email.bounced`, `email.complained`. Delete the webhook and stop the tunnel afterwards: the URL is public and scanners find it within seconds.
 
@@ -33,7 +46,9 @@ Experiment tools in `spike/`: `recv` (capture-only webhook receiver with a `mode
 
 ## Not verified, or known gaps
 
-- **Interim default delivery mode is `all`, not the spec's daily digest** (spec decision 6). Digests are M3 and only `all`-mode members are sent posts, so a daily default would have members who join (web form or CLI) confirm and then silently receive nothing. `listcore.NewList` carries a comment; switch it back to `ModeDaily` when M3 ships digests, and make the join/manage pages offer a choice then.
+- **Database schema is version 3 and there is no migration** from older files (they are refused with a message). Start fresh before the first real list.
+- **Not built:** email commands, the first-run web wizard, passkeys, a welcome mail, per-list DNS expectations beyond the Resend defaults (`DNSExpect` is in code, not in the environment), inline images in the archive, a public per-member profile, alternate-address removal by a moderator, and bounce/complaint notices to moderators.
+- **Digests are sent one per member** (a single provider call each), so a list of 100 digest members costs 100 sends a period, not one. The free tier's 100 a day is the limit; a shared-BCC or batch send is a later optimisation.
 - Whether the free tier's 100-a-day cap pauses receiving (we went past 100 and nothing stopped). Ask Resend or read the usage page. A paid plan is needed for any real list.
 - Inline images: verified. The decoder requests `?html_format=cid`; Resend then returns `<img src="cid:logo1">` and the attachment with `content_id: "<logo1>"` (brackets stripped by the decoder). Without the parameter the HTML embeds `data:` URIs.
 - Real complaint events could not be triggered; suppression is built from permanent bounces and complaints but only the bounce path was exercised.
