@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -278,7 +279,7 @@ func TestActiveSubscribersExcludesInactive(t *testing.T) {
 func TestListByIDRoundTrips(t *testing.T) {
 	e := newEnv(t)
 	got, err := e.s.ListByID(e.ctx, e.list.ID)
-	if err != nil || got != e.list {
+	if err != nil || !reflect.DeepEqual(got, e.list) {
 		t.Fatalf("got %+v, %v want %+v", got, err, e.list)
 	}
 	if _, err := e.s.ListByID(e.ctx, 999); !errors.Is(err, listcore.ErrNotFound) {

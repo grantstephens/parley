@@ -85,6 +85,40 @@ type List struct {
 	// with an empty notice cannot take public sign-ups.
 	PrivacyNotice string
 	NoticeVersion int
+
+	// Digests go out at DigestHour (0-23) local time in Timezone (an IANA
+	// name); weekly digests on DigestWeekday (0 Sunday .. 6 Saturday).
+	DigestHour, DigestWeekday int
+	Timezone                  string
+	// AllowedModes are the delivery modes a member may pick.
+	AllowedModes []DeliveryMode
+	// HeldDays is how long a held post waits for a moderator before it is deleted.
+	HeldDays int
+	// ModerateFirstN holds a member's first N posts for review (0 = off).
+	ModerateFirstN int
+	// QuoteTrimLive trims quoted replies in live email too (off by default;
+	// the archive and digests always trim).
+	QuoteTrimLive bool
+	// LastModNotice is when moderators were last emailed about held posts.
+	LastModNotice time.Time
+}
+
+// Allows reports whether members may choose mode on this list.
+func (l List) Allows(mode DeliveryMode) bool {
+	for _, m := range l.AllowedModes {
+		if m == mode {
+			return true
+		}
+	}
+	return false
+}
+
+// Location is the list's timezone, falling back to UTC for a bad name.
+func (l List) Location() *time.Location {
+	if loc, err := time.LoadLocation(l.Timezone); err == nil {
+		return loc
+	}
+	return time.UTC
 }
 
 // Domain is the part of the list address after the "@".
@@ -98,17 +132,18 @@ func (l List) Domain() string {
 // NewList returns a list with privacy-first defaults.
 func NewList(slug, name, address string) List {
 	return List{
-		Slug:            slug,
-		Name:            name,
-		Address:         address,
-		PostPolicy:      PostAnyMember,
-		NonMemberPolicy: NonMemberReject,
-		JoinPolicy:      JoinInviteOnly,
-		// The spec's default for new members is a daily digest, but digests are
-		// not built until M3 and only ModeAll members are sent posts today. A
-		// digest default now would mean a person who joins receives nothing.
-		// Switch this back to ModeDaily when M3 delivers digests.
-		DefaultMode:              ModeAll,
+		Slug:                     slug,
+		Name:                     name,
+		Address:                  address,
+		PostPolicy:               PostAnyMember,
+		NonMemberPolicy:          NonMemberReject,
+		JoinPolicy:               JoinInviteOnly,
+		DefaultMode:              ModeDaily,
+		DigestHour:               7,
+		DigestWeekday:            1,
+		Timezone:                 "Europe/London",
+		AllowedModes:             []DeliveryMode{ModeAll, ModeDaily, ModeWeekly, ModeWebOnly},
+		HeldDays:                 30,
 		RemoteImages:             RemoteImagesBlock,
 		ArchivePublic:            false,
 		MaxAttachmentBytes:       5 << 20,
@@ -133,6 +168,9 @@ const (
 	StatusActive          SubStatus = "active"
 	StatusPendingApproval SubStatus = "pending_approval"
 	StatusUnsubscribed    SubStatus = "unsubscribed"
+	// StatusPendingConfirmation is an imported member who has been asked to
+	// confirm and has not yet pressed the button. No mail is sent to them.
+	StatusPendingConfirmation SubStatus = "pending_confirmation"
 )
 
 // JoinMethod records how a membership began (the consent record).
@@ -141,6 +179,7 @@ type JoinMethod string
 const (
 	MethodWebForm    JoinMethod = "web_form"
 	MethodAdminAdded JoinMethod = "admin_added"
+	MethodImport     JoinMethod = "import"
 )
 
 // UnsubReason records who ended a membership.
@@ -150,6 +189,7 @@ const (
 	ReasonMember   UnsubReason = "member"
 	ReasonOneClick UnsubReason = "one_click"
 	ReasonAdmin    UnsubReason = "admin"
+	ReasonErased   UnsubReason = "erased"
 )
 
 type Subscription struct {
@@ -169,6 +209,10 @@ type Subscription struct {
 	// Suppressed means delivery to this address has stopped (hard bounce or
 	// complaint). The member keeps their membership and their right to post.
 	Suppressed bool
+	// DigestCursor is the id of the last message included in a digest.
+	DigestCursor int64
+	// ConsentUnverified marks consent supplied by an importer, not by the person.
+	ConsentUnverified bool
 }
 
 type Subscriber struct {

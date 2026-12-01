@@ -15,7 +15,15 @@ CREATE TABLE IF NOT EXISTS lists (
   max_posts_per_list_per_hour INTEGER NOT NULL,
   subject_tag TEXT NOT NULL,
   privacy_notice TEXT NOT NULL DEFAULT '',
-  notice_version INTEGER NOT NULL DEFAULT 0
+  notice_version INTEGER NOT NULL DEFAULT 0,
+  digest_hour INTEGER NOT NULL DEFAULT 7,
+  digest_weekday INTEGER NOT NULL DEFAULT 1,
+  timezone TEXT NOT NULL DEFAULT 'Europe/London',
+  held_days INTEGER NOT NULL DEFAULT 30,
+  moderate_first_n INTEGER NOT NULL DEFAULT 0,
+  allowed_modes TEXT NOT NULL DEFAULT 'all,daily,weekly,web_only',
+  quote_trim_live INTEGER NOT NULL DEFAULT 0,
+  last_mod_notice INTEGER NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX IF NOT EXISTS lists_address ON lists (lower(address));
 
@@ -43,6 +51,8 @@ CREATE TABLE IF NOT EXISTS subscriptions (
   source_origin TEXT NOT NULL DEFAULT '',
   notice_version INTEGER NOT NULL DEFAULT 0,
   unsubscribe_reason TEXT NOT NULL DEFAULT '',
+  digest_cursor INTEGER NOT NULL DEFAULT 0,
+  consent_unverified INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (list_id, member_id)
 );
 
@@ -101,3 +111,43 @@ CREATE TABLE IF NOT EXISTS suppressions (
 );
 CREATE INDEX IF NOT EXISTS outbox_provider ON outbox (provider_id) WHERE provider_id != '';
 CREATE INDEX IF NOT EXISTS outbox_member_message ON outbox (member_id, message_id);
+
+CREATE TABLE IF NOT EXISTS denied_senders (
+  list_id INTEGER NOT NULL REFERENCES lists(id),
+  email TEXT NOT NULL COLLATE NOCASE,
+  at INTEGER NOT NULL,
+  PRIMARY KEY (list_id, email)
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  id_hash TEXT PRIMARY KEY,
+  member_id INTEGER NOT NULL REFERENCES members(id),
+  csrf TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sessions_member ON sessions (member_id);
+
+CREATE TABLE IF NOT EXISTS used_tokens (
+  id TEXT PRIMARY KEY,
+  expires_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS alt_addresses (
+  email TEXT PRIMARY KEY COLLATE NOCASE,
+  member_id INTEGER NOT NULL REFERENCES members(id),
+  confirmed_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS alt_member ON alt_addresses (member_id);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(subject, body, from_name, content='messages', content_rowid='id');
+CREATE TRIGGER IF NOT EXISTS messages_ai AFTER INSERT ON messages BEGIN
+  INSERT INTO messages_fts(rowid, subject, body, from_name) VALUES (new.id, new.subject, new.body_text, new.from_name);
+END;
+CREATE TRIGGER IF NOT EXISTS messages_ad AFTER DELETE ON messages BEGIN
+  INSERT INTO messages_fts(messages_fts, rowid, subject, body, from_name) VALUES ('delete', old.id, old.subject, old.body_text, old.from_name);
+END;
+CREATE TRIGGER IF NOT EXISTS messages_au AFTER UPDATE OF subject, body_text, from_name ON messages BEGIN
+  INSERT INTO messages_fts(messages_fts, rowid, subject, body, from_name) VALUES ('delete', old.id, old.subject, old.body_text, old.from_name);
+  INSERT INTO messages_fts(rowid, subject, body, from_name) VALUES (new.id, new.subject, new.body_text, new.from_name);
+END;

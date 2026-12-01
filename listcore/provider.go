@@ -13,6 +13,8 @@ type Attachment struct {
 	Filename, ContentType string
 	Data                  []byte
 	ContentID             string
+	// ID and Size are set only when read back from the store.
+	ID, Size int64
 }
 
 type InboundMessage struct {

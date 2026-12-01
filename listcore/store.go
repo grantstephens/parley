@@ -123,4 +123,112 @@ type Store interface {
 	// Idempotent and case-insensitive; the subscriber methods then report the
 	// member as inactive.
 	SuppressMember(ctx context.Context, email, reason string) error
+
+	Lists(ctx context.Context) ([]List, error)
+	SetMode(ctx context.Context, listID, memberID int64, mode DeliveryMode) error
+	SetRole(ctx context.Context, listID, memberID int64, role Role) error
+	SetCanPost(ctx context.Context, listID, memberID int64, canPost *bool) error
+	// MemberByEmail matches the primary or a confirmed alternate address.
+	MemberByEmail(ctx context.Context, email string) (Member, error)
+	// Memberships lists every list the member has a row on, by list name.
+	Memberships(ctx context.Context, memberID int64) ([]Membership, error)
+	// ImportMember adds or updates one imported member; see ImportParams.
+	ImportMember(ctx context.Context, p ImportParams) (ImportOutcome, Subscriber, error)
+	// ConfirmImported activates an imported member who pressed Confirm.
+	ConfirmImported(ctx context.Context, listID, memberID int64, noticeVersion int) error
+
+	CreateSession(ctx context.Context, s Session) error
+	// SessionByHash returns the session and its member; ErrNotFound if absent or expired.
+	SessionByHash(ctx context.Context, hash string) (Session, Member, error)
+	DeleteSession(ctx context.Context, hash string) error
+	// UseToken records a single-use token id; fresh is false if it was used before.
+	UseToken(ctx context.Context, id string, expires time.Time) (fresh bool, err error)
+	// PurgeExpired deletes expired sessions and used-token records.
+	PurgeExpired(ctx context.Context) error
+
+	// HeldMessages are the list's held posts, newest first (attachment data not loaded).
+	HeldMessages(ctx context.Context, listID int64) ([]StoredMessage, error)
+	// ReleaseHeld accepts a held post and queues it for recipients in one
+	// transaction. ErrNotFound if the message is not (or no longer) held.
+	ReleaseHeld(ctx context.Context, messageID int64, recipients []int64) error
+	// DeleteHeld deletes a held post. ErrNotFound if it is not held.
+	DeleteHeld(ctx context.Context, messageID int64) error
+	DenySender(ctx context.Context, listID int64, email string) error
+	IsDenied(ctx context.Context, listID int64, email string) (bool, error)
+	// PurgeHeld deletes held posts received before the cutoff.
+	PurgeHeld(ctx context.Context, listID int64, before time.Time) (int, error)
+	CountHeldSince(ctx context.Context, listID int64, since time.Time) (int, error)
+	SetModNotice(ctx context.Context, listID int64, at time.Time) error
+
+	// MessagesAfter returns accepted posts with id > afterID received at or
+	// before upTo, oldest first. Attachments carry names and sizes, not data.
+	MessagesAfter(ctx context.Context, listID, afterID int64, upTo time.Time) ([]StoredMessage, error)
+	AdvanceDigest(ctx context.Context, listID, memberID, cursor int64) error
+
+	// ArchiveIndex returns accepted posts newest first without bodies.
+	ArchiveIndex(ctx context.Context, listID int64, limit int) ([]StoredMessage, error)
+	SearchArchive(ctx context.Context, listID int64, query string, limit int) ([]StoredMessage, error)
+	// Thread returns every accepted post in the thread containing messageID,
+	// oldest first, with bodies and attachment metadata.
+	Thread(ctx context.Context, listID, messageID int64) ([]StoredMessage, error)
+	// AttachmentData returns one non-inline attachment of an accepted post.
+	AttachmentData(ctx context.Context, listID, messageID, attachmentID int64) (Attachment, error)
+
+	// EraseMember anonymises a person everywhere the store keeps them.
+	EraseMember(ctx context.Context, memberID int64) error
+	MemberData(ctx context.Context, memberID int64) (MemberData, error)
+	// AddAlt records a confirmed alternate address; it fails if another
+	// member already uses the address.
+	AddAlt(ctx context.Context, memberID int64, email string) error
+	Alts(ctx context.Context, memberID int64) ([]string, error)
+	RemoveAlt(ctx context.Context, memberID int64, email string) error
+
+	Suppressions(ctx context.Context) ([]Suppression, error)
+	Unsuppress(ctx context.Context, email string) error
+}
+
+type Membership struct {
+	List List
+	Sub  Subscriber
+}
+
+type Session struct {
+	IDHash, CSRF         string
+	MemberID             int64
+	CreatedAt, ExpiresAt time.Time
+}
+
+type Suppression struct {
+	Email, Reason string
+	At            time.Time
+}
+
+type ImportOutcome string
+
+const (
+	ImportAdded   ImportOutcome = "added"
+	ImportUpdated ImportOutcome = "updated"
+	ImportSkipped ImportOutcome = "skipped"
+)
+
+// ImportParams is one CSV row. Reconfirm leaves the member pending until they
+// press Confirm; otherwise they are active at once with unverified consent.
+type ImportParams struct {
+	ListID        int64
+	Email, Name   string
+	Role          Role
+	Mode          DeliveryMode
+	Reconfirm     bool
+	RequestedAt   time.Time
+	ConfirmedAt   time.Time
+	Origin        string
+	NoticeVersion int
+}
+
+// MemberData is everything held about one person, for a data-access request.
+type MemberData struct {
+	Member      Member
+	Alternates  []string
+	Memberships []Membership
+	Posts       []StoredMessage
 }

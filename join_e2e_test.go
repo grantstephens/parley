@@ -36,6 +36,7 @@ func TestJoinAndLeaveThroughTheWholeServer(t *testing.T) {
 	defer st.Close()
 	l := listcore.NewList("club", "The Club", "club@lists.example.org")
 	l.JoinPolicy, l.PrivacyNotice, l.NoticeVersion = listcore.JoinOpen, "We keep your address to send list mail.", 1
+	l.DefaultMode = listcore.ModeAll // this test is about live delivery; digests have their own tests
 	if l, err = st.CreateList(ctx, l); err != nil {
 		t.Fatal(err)
 	}

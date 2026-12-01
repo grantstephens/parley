@@ -25,7 +25,7 @@ const leaseDuration = 5 * time.Minute
 // schemaVersion is stored in PRAGMA user_version. The schema uses CREATE TABLE
 // IF NOT EXISTS, which would silently skip new columns on an older file, so a
 // database of any other version is refused rather than half-used.
-const schemaVersion = 2
+const schemaVersion = 3
 
 type Store struct {
 	db  *sql.DB
@@ -118,11 +118,13 @@ func (s *Store) CreateList(ctx context.Context, l listcore.List) (listcore.List,
 	res, err := s.db.ExecContext(ctx, `INSERT INTO lists
 		(slug, name, address, post_policy, non_member_policy, join_policy, default_mode, remote_images,
 		 archive_public, max_attachment_bytes, max_inline_bytes, max_posts_per_sender_per_hour,
-		 max_posts_per_list_per_hour, subject_tag, privacy_notice, notice_version)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		 max_posts_per_list_per_hour, subject_tag, privacy_notice, notice_version,
+		 digest_hour, digest_weekday, timezone, held_days, moderate_first_n, allowed_modes, quote_trim_live)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		l.Slug, l.Name, l.Address, l.PostPolicy, l.NonMemberPolicy, l.JoinPolicy, l.DefaultMode, l.RemoteImages,
 		b2i(l.ArchivePublic), l.MaxAttachmentBytes, l.MaxInlineBytes, l.MaxPostsPerSenderPerHour,
-		l.MaxPostsPerListPerHour, l.SubjectTag, l.PrivacyNotice, l.NoticeVersion)
+		l.MaxPostsPerListPerHour, l.SubjectTag, l.PrivacyNotice, l.NoticeVersion,
+		l.DigestHour, l.DigestWeekday, l.Timezone, l.HeldDays, l.ModerateFirstN, modesCSV(l.AllowedModes), b2i(l.QuoteTrimLive))
 	if err != nil {
 		return l, err
 	}
@@ -144,8 +146,9 @@ func (s *Store) AddMember(ctx context.Context, listID int64, m listcore.Member, 
 		} else if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO subscriptions (list_id, member_id, role, mode, active, status, method) VALUES (?,?,?,?,1,'active','admin_added')`,
-			listID, m.ID, role, mode); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO subscriptions (list_id, member_id, role, mode, active, status, method, digest_cursor)
+			VALUES (?,?,?,?,1,'active','admin_added',(SELECT COALESCE(MAX(id),0) FROM messages WHERE list_id=?))`,
+			listID, m.ID, role, mode, listID); err != nil {
 			return err
 		}
 		sub = listcore.Subscriber{Member: m, Sub: listcore.Subscription{ListID: listID, MemberID: m.ID, Role: role, Mode: mode, Active: true,
@@ -159,16 +162,58 @@ func (s *Store) AddMember(ctx context.Context, listID int64, m listcore.Member, 
 
 const listSelect = `SELECT id, slug, name, address, post_policy, non_member_policy, join_policy,
 	default_mode, remote_images, archive_public, max_attachment_bytes, max_inline_bytes,
-	max_posts_per_sender_per_hour, max_posts_per_list_per_hour, subject_tag, privacy_notice, notice_version FROM lists`
+	max_posts_per_sender_per_hour, max_posts_per_list_per_hour, subject_tag, privacy_notice, notice_version,
+	digest_hour, digest_weekday, timezone, held_days, moderate_first_n, allowed_modes, quote_trim_live, last_mod_notice FROM lists`
 
 func (s *Store) oneList(ctx context.Context, where string, arg any) (listcore.List, error) {
 	var l listcore.List
-	var archive int
-	err := s.db.QueryRowContext(ctx, listSelect+where, arg).Scan(&l.ID, &l.Slug, &l.Name, &l.Address, &l.PostPolicy,
-		&l.NonMemberPolicy, &l.JoinPolicy, &l.DefaultMode, &l.RemoteImages, &archive, &l.MaxAttachmentBytes,
-		&l.MaxInlineBytes, &l.MaxPostsPerSenderPerHour, &l.MaxPostsPerListPerHour, &l.SubjectTag, &l.PrivacyNotice, &l.NoticeVersion)
-	l.ArchivePublic = archive != 0
+	l, err := scanList(s.db.QueryRowContext(ctx, listSelect+where, arg))
 	return l, notFound(err)
+}
+
+func scanList(r scanner) (listcore.List, error) {
+	var l listcore.List
+	var archive, trim int
+	var modes string
+	var notice int64
+	err := r.Scan(&l.ID, &l.Slug, &l.Name, &l.Address, &l.PostPolicy,
+		&l.NonMemberPolicy, &l.JoinPolicy, &l.DefaultMode, &l.RemoteImages, &archive, &l.MaxAttachmentBytes,
+		&l.MaxInlineBytes, &l.MaxPostsPerSenderPerHour, &l.MaxPostsPerListPerHour, &l.SubjectTag, &l.PrivacyNotice, &l.NoticeVersion,
+		&l.DigestHour, &l.DigestWeekday, &l.Timezone, &l.HeldDays, &l.ModerateFirstN, &modes, &trim, &notice)
+	l.ArchivePublic = archive != 0
+	l.QuoteTrimLive = trim != 0
+	l.LastModNotice = unixOrZero(sql.NullInt64{Int64: notice, Valid: notice != 0})
+	for _, m := range strings.Split(modes, ",") {
+		if m = strings.TrimSpace(m); m != "" {
+			l.AllowedModes = append(l.AllowedModes, listcore.DeliveryMode(m))
+		}
+	}
+	return l, err
+}
+
+func modesCSV(ms []listcore.DeliveryMode) string {
+	var parts []string
+	for _, m := range ms {
+		parts = append(parts, string(m))
+	}
+	return strings.Join(parts, ",")
+}
+
+func (s *Store) Lists(ctx context.Context) ([]listcore.List, error) {
+	rows, err := s.db.QueryContext(ctx, listSelect+` ORDER BY lower(name)`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []listcore.List
+	for rows.Next() {
+		l, err := scanList(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
 }
 
 func (s *Store) ListByAddress(ctx context.Context, address string) (listcore.List, error) {
@@ -186,7 +231,7 @@ func (s *Store) ListByID(ctx context.Context, id int64) (listcore.List, error) {
 const subscriberSelect = `SELECT m.id, m.email, m.display_name, m.show_address,
 	s.list_id, s.role, s.can_post, s.mode, s.active, (x.email IS NOT NULL),
 	s.status, s.requested_at, s.confirmed_at, s.unsubscribed_at, s.approved_at, s.method,
-	s.source_origin, s.notice_version, s.unsubscribe_reason
+	s.source_origin, s.notice_version, s.unsubscribe_reason, s.digest_cursor, s.consent_unverified
 	FROM subscriptions s JOIN members m ON m.id = s.member_id
 	LEFT JOIN suppressions x ON x.email = m.email`
 
@@ -201,12 +246,12 @@ type scanner interface{ Scan(...any) error }
 
 func scanSubscriber(r scanner) (listcore.Subscriber, error) {
 	var sub listcore.Subscriber
-	var show, active, suppressed int
+	var show, active, suppressed, unverified int
 	var canPost, req, conf, unsub, appr sql.NullInt64
 	err := r.Scan(&sub.Member.ID, &sub.Member.Email, &sub.Member.DisplayName, &show,
 		&sub.Sub.ListID, &sub.Sub.Role, &canPost, &sub.Sub.Mode, &active, &suppressed,
 		&sub.Sub.Status, &req, &conf, &unsub, &appr, &sub.Sub.Method,
-		&sub.Sub.SourceOrigin, &sub.Sub.NoticeVersion, &sub.Sub.UnsubscribeReason)
+		&sub.Sub.SourceOrigin, &sub.Sub.NoticeVersion, &sub.Sub.UnsubscribeReason, &sub.Sub.DigestCursor, &unverified)
 	if err != nil {
 		return sub, err
 	}
@@ -216,6 +261,7 @@ func scanSubscriber(r scanner) (listcore.Subscriber, error) {
 	sub.Sub.MemberID = sub.Member.ID
 	sub.Sub.Active = active != 0
 	sub.Sub.Suppressed = suppressed != 0
+	sub.Sub.ConsentUnverified = unverified != 0
 	if canPost.Valid {
 		v := canPost.Int64 != 0
 		sub.Sub.CanPost = &v
@@ -224,7 +270,7 @@ func scanSubscriber(r scanner) (listcore.Subscriber, error) {
 }
 
 func (s *Store) Subscriber(ctx context.Context, listID int64, email string) (listcore.Subscriber, error) {
-	sub, err := scanSubscriber(s.db.QueryRowContext(ctx, subscriberSelect+` WHERE s.list_id=? AND lower(m.email)=lower(?)`, listID, email))
+	sub, err := scanSubscriber(s.db.QueryRowContext(ctx, subscriberSelect+` WHERE s.list_id=? AND (lower(m.email)=lower(?) OR m.id IN (SELECT member_id FROM alt_addresses WHERE email=?))`, listID, email, email))
 	return sub, notFound(err)
 }
 
@@ -650,9 +696,9 @@ func (s *Store) ConfirmJoin(ctx context.Context, c listcore.ConfirmParams) (list
 			return notFound(err)
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO subscriptions
-			(list_id, member_id, role, mode, active, status, requested_at, confirmed_at, method, source_origin, notice_version)
-			VALUES (?,?,?,?,?,?,?,?,'web_form',?,?)`,
-			c.ListID, memberID, listcore.RoleMember, mode, active, newStatus, c.RequestedAt.Unix(), now, c.Origin, c.NoticeVersion)
+			(list_id, member_id, role, mode, active, status, requested_at, confirmed_at, method, source_origin, notice_version, digest_cursor)
+			VALUES (?,?,?,?,?,?,?,?,'web_form',?,?,(SELECT COALESCE(MAX(id),0) FROM messages WHERE list_id=?))`,
+			c.ListID, memberID, listcore.RoleMember, mode, active, newStatus, c.RequestedAt.Unix(), now, c.Origin, c.NoticeVersion, c.ListID)
 		return err
 	})
 	if err != nil {
@@ -703,7 +749,7 @@ func (s *Store) RemoveMember(ctx context.Context, listID, memberID int64) error 
 
 func (s *Store) Members(ctx context.Context, listID int64) ([]listcore.Subscriber, error) {
 	rows, err := s.db.QueryContext(ctx, subscriberSelect+` WHERE s.list_id=?
-		ORDER BY (s.status='pending_approval') DESC, lower(m.email)`, listID)
+		ORDER BY (s.status IN ('pending_approval','pending_confirmation')) DESC, lower(m.email)`, listID)
 	if err != nil {
 		return nil, err
 	}
@@ -741,9 +787,13 @@ func (s *Store) IsSuppressed(ctx context.Context, email string) (bool, error) {
 
 func (s *Store) UpdateList(ctx context.Context, l listcore.List) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE lists SET name=?, post_policy=?, non_member_policy=?, join_policy=?, default_mode=?,
-		remote_images=?, archive_public=?, subject_tag=?, privacy_notice=?, notice_version=? WHERE id=?`,
+		remote_images=?, archive_public=?, subject_tag=?, privacy_notice=?, notice_version=?,
+		digest_hour=?, digest_weekday=?, timezone=?, held_days=?, moderate_first_n=?, allowed_modes=?, quote_trim_live=?,
+		max_attachment_bytes=?, max_posts_per_sender_per_hour=?, max_posts_per_list_per_hour=? WHERE id=?`,
 		l.Name, l.PostPolicy, l.NonMemberPolicy, l.JoinPolicy, l.DefaultMode, l.RemoteImages, b2i(l.ArchivePublic),
-		l.SubjectTag, l.PrivacyNotice, l.NoticeVersion, l.ID)
+		l.SubjectTag, l.PrivacyNotice, l.NoticeVersion,
+		l.DigestHour, l.DigestWeekday, l.Timezone, l.HeldDays, l.ModerateFirstN, modesCSV(l.AllowedModes), b2i(l.QuoteTrimLive),
+		l.MaxAttachmentBytes, l.MaxPostsPerSenderPerHour, l.MaxPostsPerListPerHour, l.ID)
 	if err != nil {
 		return err
 	}

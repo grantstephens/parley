@@ -19,7 +19,7 @@ func TestNewListIsPrivacyFirst(t *testing.T) {
 	if l.PostPolicy != PostAnyMember {
 		t.Errorf("PostPolicy = %q", l.PostPolicy)
 	}
-	if l.DefaultMode != ModeAll {
+	if l.DefaultMode != ModeDaily {
 		t.Errorf("DefaultMode = %q", l.DefaultMode)
 	}
 	if l.MaxAttachmentBytes != 5<<20 || l.MaxInlineBytes != 2<<20 {
