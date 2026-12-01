@@ -38,10 +38,10 @@ const (
 
 // Claims is what a link carries. Expires zero means it never expires.
 type Claims struct {
-	Purpose           Purpose
-	ListID, MemberID  int64
-	Email, Name       string
-	IssuedAt, Expires time.Time
+	Purpose             Purpose
+	ListID, MemberID    int64
+	Email, Name, Origin string
+	IssuedAt, Expires   time.Time
 }
 
 type payload struct {
@@ -51,6 +51,7 @@ type payload struct {
 	E   string `json:"e,omitempty"`
 	M   int64  `json:"m,omitempty"`
 	N   string `json:"n,omitempty"`
+	O   string `json:"o,omitempty"`
 	Iat int64  `json:"iat"`
 	Exp int64  `json:"exp,omitempty"`
 }
@@ -102,7 +103,7 @@ func (s *Signer) Sign(c Claims) string {
 			c.Expires = c.IssuedAt.Add(manageLifetime)
 		}
 	}
-	p := payload{V: 1, P: string(c.Purpose), L: c.ListID, E: c.Email, M: c.MemberID, N: c.Name, Iat: c.IssuedAt.Unix()}
+	p := payload{V: 1, P: string(c.Purpose), L: c.ListID, E: c.Email, M: c.MemberID, N: c.Name, O: c.Origin, Iat: c.IssuedAt.Unix()}
 	if !c.Expires.IsZero() {
 		p.Exp = c.Expires.Unix()
 	}
@@ -142,7 +143,7 @@ func (s *Signer) Verify(token string, want Purpose) (Claims, error) {
 	if Purpose(p.P) != want {
 		return Claims{}, ErrTokenPurpose
 	}
-	c := Claims{Purpose: want, ListID: p.L, MemberID: p.M, Email: p.E, Name: p.N, IssuedAt: time.Unix(p.Iat, 0).UTC()}
+	c := Claims{Purpose: want, ListID: p.L, MemberID: p.M, Email: p.E, Name: p.N, Origin: p.O, IssuedAt: time.Unix(p.Iat, 0).UTC()}
 	if p.Exp != 0 {
 		c.Expires = time.Unix(p.Exp, 0).UTC()
 		if s.now().After(c.Expires) {

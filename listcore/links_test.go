@@ -25,12 +25,12 @@ func TestTokenRoundTripsEachPurpose(t *testing.T) {
 	now := t0
 	s := newTestSigner(t, &now)
 	for _, p := range []Purpose{PurposeConfirm, PurposeUnsub, PurposeManage} {
-		tok := s.Sign(Claims{Purpose: p, ListID: 7, MemberID: 9, Email: "a@b.example", Name: "Ann"})
+		tok := s.Sign(Claims{Purpose: p, ListID: 7, MemberID: 9, Email: "a@b.example", Name: "Ann", Origin: "https://club.example.org"})
 		got, err := s.Verify(tok, p)
 		if err != nil {
 			t.Fatalf("%s: %v", p, err)
 		}
-		if got.Purpose != p || got.ListID != 7 || got.MemberID != 9 || got.Email != "a@b.example" || got.Name != "Ann" || !got.IssuedAt.Equal(t0) {
+		if got.Purpose != p || got.ListID != 7 || got.MemberID != 9 || got.Email != "a@b.example" || got.Name != "Ann" || got.Origin != "https://club.example.org" || !got.IssuedAt.Equal(t0) {
 			t.Errorf("%s: %+v", p, got)
 		}
 	}
