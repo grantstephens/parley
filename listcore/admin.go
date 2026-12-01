@@ -353,3 +353,32 @@ func (a *Admin) MemberJSON(ctx context.Context, memberID int64) ([]byte, error) 
 	}
 	return json.MarshalIndent(out, "", "  ")
 }
+
+// ParseAddress accepts only a bare address; see Joiner. CleanName tidies a
+// person's display name. They are exported for the web pages.
+func ParseAddress(s string) (string, bool) { return parseAddress(s) }
+func CleanName(s string) string            { return cleanName(s) }
+
+// Approve admits a member who was waiting and tells them. The returned bool
+// is false when the approval was recorded but the mail could not be sent.
+func (a *Admin) Approve(ctx context.Context, l List, memberID int64) (notified bool, err error) {
+	sub, err := a.Store.SubscriberByMemberID(ctx, l.ID, memberID)
+	if err != nil {
+		return false, err
+	}
+	if sub.Sub.Status != StatusPendingApproval {
+		return false, ErrNotFound
+	}
+	if err := a.Store.ApproveMember(ctx, l.ID, memberID); err != nil {
+		return false, err
+	}
+	id := fmt.Sprintf("approved-%s-%d", l.Slug, memberID)
+	res := a.Sender.SendBatch(ctx, []OutboundMessage{{
+		ID: id, To: mail.Address{Address: sub.Member.Email}, From: mail.Address{Name: flatten(l.Name), Address: l.Address},
+		Subject: "You're in: " + flatten(l.Name), MessageID: "<" + id + "@" + l.Domain() + ">",
+		Text: "An organiser has approved your request to join " + flatten(l.Name) + ".\n\n" +
+			"You'll get the group's messages from now on. Every message has an unsubscribe link at the bottom.\n",
+		Headers: []Header{{Name: "Auto-Submitted", Value: "auto-generated"}},
+	}})
+	return len(res) == 1 && res[0].Err == nil, nil
+}

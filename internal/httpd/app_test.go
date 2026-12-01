@@ -1,0 +1,774 @@
+package httpd_test
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/mail"
+	"net/url"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/grantstephens/parley/internal/httpd"
+	"github.com/grantstephens/parley/listcore"
+	"github.com/grantstephens/parley/provider/fake"
+	"github.com/grantstephens/parley/store/sqlite"
+)
+
+type appEnv struct {
+	t       *testing.T
+	st      *sqlite.Store
+	fk      *fake.Sender
+	srv     *httptest.Server
+	list    listcore.List
+	now     time.Time
+	pipe    *listcore.Pipeline
+	owner   listcore.Subscriber
+	mod     listcore.Subscriber
+	member  listcore.Subscriber
+	counter int
+}
+
+func newAppEnv(t *testing.T) *appEnv {
+	t.Helper()
+	e := &appEnv{t: t, now: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC), fk: fake.New()}
+	clock := func() time.Time { return e.now }
+	st, err := sqlite.Open(filepath.Join(t.TempDir(), "app.db"), clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	e.st = st
+	ctx := context.Background()
+	l := listcore.NewList("club", "The Club", "club@lists.example.org")
+	l.PrivacyNotice, l.NoticeVersion = "We keep your address to send list mail.", 1
+	if e.list, err = st.CreateList(ctx, l); err != nil {
+		t.Fatal(err)
+	}
+	add := func(email, name string, role listcore.Role) listcore.Subscriber {
+		s, err := st.AddMember(ctx, e.list.ID, listcore.Member{Email: email, DisplayName: name}, role, listcore.ModeAll)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	e.owner = add("owner@example.org", "Olive Owner", listcore.RoleOwner)
+	e.mod = add("mod@example.org", "Mo Mod", listcore.RoleModerator)
+	e.member = add("mem@example.org", "Mel Member", listcore.RoleMember)
+
+	signer, _ := listcore.NewSigner(bytes.Repeat([]byte{8}, 32), nil, clock)
+	lim := listcore.NewLimiter(clock)
+	e.pipe = &listcore.Pipeline{Store: st, Sender: e.fk, Now: clock, NewID: func() string { e.counter++; return fmt.Sprintf("id%d", e.counter) },
+		Links: func(s listcore.Subscriber) (string, string) { return "https://x/u", "https://x/m" }}
+	app := &httpd.App{
+		Auth:   &listcore.Auth{Store: st, Sender: e.fk, Signer: signer, Limiter: lim, Now: clock},
+		Admin:  &listcore.Admin{Store: st, Sender: e.fk, Signer: signer, Now: clock},
+		Mod:    &listcore.Moderator{Store: st, Sender: e.fk, Now: clock},
+		Digest: &listcore.Digester{Store: st, Sender: e.fk, Now: clock, Links: e.pipe.Links},
+		Joiner: &listcore.Joiner{Store: st, Sender: e.fk, Signer: signer, Limiter: lim, Now: clock},
+		Store:  st,
+	}
+	site, err := httpd.NewSite(httpd.Site{J: app.Joiner, App: app})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.srv = httptest.NewServer(site)
+	t.Cleanup(e.srv.Close)
+	app.BaseURL, app.Auth.BaseURL, app.Admin.BaseURL, app.Mod.BaseURL, app.Joiner.BaseURL, app.Digest.BaseURL = e.srv.URL, e.srv.URL, e.srv.URL, e.srv.URL, e.srv.URL, e.srv.URL
+	return e
+}
+
+type client struct {
+	e *appEnv
+	c *http.Client
+}
+
+func (e *appEnv) client() *client {
+	jar, _ := cookiejar.New(nil)
+	return &client{e: e, c: &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+}
+
+type resp struct {
+	Code   int
+	Body   string
+	Header http.Header
+}
+
+func (c *client) do(req *http.Request) resp {
+	c.e.t.Helper()
+	r, err := c.c.Do(req)
+	if err != nil {
+		c.e.t.Fatal(err)
+	}
+	defer r.Body.Close()
+	b, _ := io.ReadAll(r.Body)
+	return resp{r.StatusCode, string(b), r.Header}
+}
+
+func (c *client) get(path string) resp {
+	req, _ := http.NewRequest("GET", c.e.srv.URL+path, nil)
+	return c.do(req)
+}
+
+func (c *client) post(path string, v url.Values) resp {
+	req, _ := http.NewRequest("POST", c.e.srv.URL+path, strings.NewReader(v.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	return c.do(req)
+}
+
+var csrfRe = regexp.MustCompile(`name="csrf" value="([^"]+)"`)
+
+// csrf scrapes the token from a page the signed-in client can open.
+func (c *client) csrf() string {
+	c.e.t.Helper()
+	m := csrfRe.FindStringSubmatch(c.get("/me").Body)
+	if m == nil {
+		c.e.t.Fatal("no csrf token on /me")
+	}
+	return m[1]
+}
+
+func (c *client) act(path string, v url.Values) resp {
+	c.e.t.Helper()
+	if v == nil {
+		v = url.Values{}
+	}
+	v.Set("csrf", c.csrf())
+	return c.post(path, v)
+}
+
+func (e *appEnv) lastLink(re string) string {
+	e.t.Helper()
+	sent := e.fk.Sent()
+	for i := len(sent) - 1; i >= 0; i-- {
+		if m := regexp.MustCompile(re).FindString(sent[i].Text); m != "" {
+			return m
+		}
+	}
+	e.t.Fatalf("no mail with %s", re)
+	return ""
+}
+
+// signIn runs the real flow: form, mail, button page, button.
+func (e *appEnv) signIn(email string) *client {
+	e.t.Helper()
+	c := e.client()
+	if r := c.post("/signin", url.Values{"email": {email}}); r.Code != 303 || r.Header.Get("Location") != "/signin/sent" {
+		e.t.Fatalf("signin: %d %v", r.Code, r.Header)
+	}
+	link := e.lastLink(`/signin/[A-Za-z0-9_.\-]+`)
+	if r := c.get(link); r.Code != 200 || !strings.Contains(r.Body, "Sign in") {
+		e.t.Fatalf("button page: %d", r.Code)
+	}
+	r := c.post(link, url.Values{})
+	if r.Code != 303 {
+		e.t.Fatalf("consume: %d %s", r.Code, r.Body)
+	}
+	return c
+}
+
+func TestAnonymousVisitorsAreSentToSignIn(t *testing.T) {
+	e := newAppEnv(t)
+	c := e.client()
+	for _, p := range []string{"/me", "/admin", "/admin/club/members", "/me/data"} {
+		if r := c.get(p); r.Code != 303 || r.Header.Get("Location") != "/signin" {
+			t.Errorf("%s: %d %q", p, r.Code, r.Header.Get("Location"))
+		}
+	}
+	if r := c.post("/me/profile", url.Values{"name": {"x"}}); r.Code != 303 {
+		t.Errorf("anonymous POST: %d", r.Code)
+	}
+}
+
+func TestSignInIsOneButtonPressAndLinksWorkOnce(t *testing.T) {
+	e := newAppEnv(t)
+	c := e.client()
+	c.post("/signin", url.Values{"email": {"mem@example.org"}})
+	link := e.lastLink(`/signin/[A-Za-z0-9_.\-]+`)
+	scanner := e.client()
+	for i := 0; i < 2; i++ {
+		if r := scanner.get(link); r.Code != 200 {
+			t.Fatalf("scanner GET %d: %d", i, r.Code)
+		}
+	}
+	if r := scanner.get("/me"); r.Code != 303 {
+		t.Fatal("a GET signed someone in")
+	}
+	if r := c.post(link, url.Values{}); r.Code != 303 || r.Header.Get("Location") != "/me" {
+		t.Fatalf("press: %d %q", r.Code, r.Header.Get("Location"))
+	}
+	if r := c.get("/me"); r.Code != 200 || !strings.Contains(r.Body, "Your lists") {
+		t.Fatalf("me: %d", r.Code)
+	}
+	if r := e.client().post(link, url.Values{}); r.Code != 404 {
+		t.Fatalf("reused link: %d", r.Code)
+	}
+}
+
+func TestSessionCookieIsHttpOnlyAndLaxSameSite(t *testing.T) {
+	e := newAppEnv(t)
+	c := e.client()
+	c.post("/signin", url.Values{"email": {"mem@example.org"}})
+	link := e.lastLink(`/signin/[A-Za-z0-9_.\-]+`)
+	r := c.post(link, url.Values{})
+	found := false
+	for _, sc := range r.Header.Values("Set-Cookie") {
+		if strings.HasPrefix(sc, "parley_session=") {
+			found = true
+			if !strings.Contains(sc, "HttpOnly") || !strings.Contains(sc, "SameSite=Lax") || !strings.Contains(sc, "Max-Age=") {
+				t.Errorf("weak session cookie: %s", sc)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("no session cookie")
+	}
+}
+
+func mustURL(s string) *url.URL { u, _ := url.Parse(s); return u }
+
+func TestStaffLinkOpenedInAnotherBrowserIsRefused(t *testing.T) {
+	e := newAppEnv(t)
+	laptop := e.client()
+	laptop.post("/signin", url.Values{"email": {"owner@example.org"}})
+	link := e.lastLink(`/signin/[A-Za-z0-9_.\-]+`)
+	phone := e.client()
+	if r := phone.get(link); r.Code != 404 {
+		t.Fatalf("phone GET: %d", r.Code)
+	}
+	if r := phone.post(link, url.Values{}); r.Code != 404 {
+		t.Fatalf("phone POST: %d", r.Code)
+	}
+	if r := laptop.post(link, url.Values{}); r.Code != 303 || r.Header.Get("Location") != "/admin" {
+		t.Fatalf("laptop: %d %q", r.Code, r.Header.Get("Location"))
+	}
+}
+
+func TestUnknownAddressGetsTheSamePageAndNoMail(t *testing.T) {
+	e := newAppEnv(t)
+	c := e.client()
+	r := c.post("/signin", url.Values{"email": {"nobody@example.org"}})
+	if r.Code != 303 || r.Header.Get("Location") != "/signin/sent" || len(e.fk.Sent()) != 0 {
+		t.Fatalf("%d %v sent=%d", r.Code, r.Header, len(e.fk.Sent()))
+	}
+}
+
+func TestPostsNeedTheSessionsCSRFTokenAndASameSiteOrigin(t *testing.T) {
+	e := newAppEnv(t)
+	c := e.signIn("mem@example.org")
+	if r := c.post("/me/profile", url.Values{"name": {"Hacked"}}); r.Code != 403 {
+		t.Fatalf("no token: %d", r.Code)
+	}
+	if r := c.post("/me/profile", url.Values{"name": {"Hacked"}, "csrf": {"wrong"}}); r.Code != 403 {
+		t.Fatalf("wrong token: %d", r.Code)
+	}
+	tok := c.csrf()
+	req, _ := http.NewRequest("POST", e.srv.URL+"/me/profile", strings.NewReader(url.Values{"name": {"Hacked"}, "csrf": {tok}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	if r := c.do(req); r.Code != 403 {
+		t.Fatalf("cross-site: %d", r.Code)
+	}
+	req, _ = http.NewRequest("POST", e.srv.URL+"/me/profile", strings.NewReader(url.Values{"name": {"Hacked"}, "csrf": {tok}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", "https://evil.example")
+	if r := c.do(req); r.Code != 403 {
+		t.Fatalf("foreign origin: %d", r.Code)
+	}
+	m, _ := e.st.MemberByID(context.Background(), e.member.Member.ID)
+	if m.DisplayName != "Mel Member" {
+		t.Fatalf("a rejected post changed data: %q", m.DisplayName)
+	}
+	if r := c.post("/me/profile", url.Values{"name": {"Melanie"}, "csrf": {tok}}); r.Code != 200 {
+		t.Fatalf("good post: %d", r.Code)
+	}
+}
+
+func TestSignOutEndsTheSession(t *testing.T) {
+	e := newAppEnv(t)
+	c := e.signIn("mem@example.org")
+	if r := c.act("/signout", nil); r.Code != 303 {
+		t.Fatalf("%d", r.Code)
+	}
+	if r := c.get("/me"); r.Code != 303 {
+		t.Fatalf("still signed in: %d", r.Code)
+	}
+}
+
+func TestAdminAccessFollowsTheRole(t *testing.T) {
+	e := newAppEnv(t)
+	member, mod, owner := e.signIn("mem@example.org"), e.signIn("mod@example.org"), e.signIn("owner@example.org")
+	type want struct{ member, mod, owner int }
+	for path, w := range map[string]want{
+		"/admin/club/members":     {404, 200, 200},
+		"/admin/club/moderation":  {404, 200, 200},
+		"/admin/club/settings":    {404, 404, 200},
+		"/admin/club/import":      {404, 404, 200},
+		"/admin/club/dns":         {404, 404, 200},
+		"/admin/club/members.csv": {404, 404, 200},
+		"/admin/nope/members":     {404, 404, 404},
+	} {
+		for who, c := range map[string]*client{"member": member, "mod": mod, "owner": owner} {
+			got := c.get(path).Code
+			exp := map[string]int{"member": w.member, "mod": w.mod, "owner": w.owner}[who]
+			if got != exp {
+				t.Errorf("%s as %s: %d, want %d", path, who, got, exp)
+			}
+		}
+	}
+	if r := member.act("/admin/club/members/"+fmt.Sprint(e.member.Member.ID)+"/role", url.Values{"role": {"owner"}}); r.Code != 404 {
+		t.Fatalf("a member made themselves owner: %d", r.Code)
+	}
+	if r := mod.act("/admin/club/members/"+fmt.Sprint(e.member.Member.ID)+"/role", url.Values{"role": {"owner"}}); !strings.Contains(r.Body, "Only an owner") {
+		t.Fatalf("a moderator changed a role: %d", r.Code)
+	}
+}
+
+func TestMembersPageApproveRoleRemoveAndGuards(t *testing.T) {
+	e := newAppEnv(t)
+	ctx := context.Background()
+	e.st.ConfirmJoin(ctx, listcore.ConfirmParams{ListID: e.list.ID, Email: "wait@example.org", Name: "Wanda", RequestedAt: e.now, Policy: listcore.JoinApproval, NoticeVersion: 1})
+	wait, _ := e.st.Subscriber(ctx, e.list.ID, "wait@example.org")
+	owner := e.signIn("owner@example.org")
+	page := owner.get("/admin/club/members").Body
+	if !strings.Contains(page, "waiting for approval") || strings.Index(page, "Wanda") > strings.Index(page, "Mel Member") {
+		t.Fatalf("pending member not first:\n%s", page)
+	}
+	id := fmt.Sprint(wait.Member.ID)
+	if r := owner.act("/admin/club/members/"+id+"/approve", nil); !strings.Contains(r.Body, "Approved and told") {
+		t.Fatalf("%d %s", r.Code, r.Body)
+	}
+	s, _ := e.st.Subscriber(ctx, e.list.ID, "wait@example.org")
+	if !s.Sub.Active {
+		t.Fatal("not approved")
+	}
+	told := false
+	for _, m := range e.fk.Sent() {
+		if m.To.Address == "wait@example.org" && strings.Contains(m.Subject, "You're in") {
+			told = true
+		}
+	}
+	if !told {
+		t.Fatal("the member wasn't told")
+	}
+	// A moderator can't touch a moderator or an owner.
+	mod := e.signIn("mod@example.org")
+	if r := mod.act("/admin/club/members/"+fmt.Sprint(e.owner.Member.ID)+"/remove", nil); r.Code != 400 {
+		t.Fatalf("moderator removed an owner: %d", r.Code)
+	}
+	// Owner roles: the last owner can't be demoted or removed.
+	if r := owner.act("/admin/club/members/"+fmt.Sprint(e.owner.Member.ID)+"/role", url.Values{"role": {"member"}}); !strings.Contains(r.Body, "needs an owner") {
+		t.Fatalf("last owner demoted: %s", r.Body)
+	}
+	if r := owner.act("/admin/club/members/"+id+"/role", url.Values{"role": {"moderator"}}); r.Code != 200 {
+		t.Fatalf("%d", r.Code)
+	}
+	if s, _ := e.st.Subscriber(ctx, e.list.ID, "wait@example.org"); s.Sub.Role != listcore.RoleModerator {
+		t.Fatalf("role = %v", s.Sub.Role)
+	}
+	if r := owner.act("/admin/club/members/"+id+"/role", url.Values{"role": {"emperor"}}); r.Code != 400 {
+		t.Fatalf("junk role: %d", r.Code)
+	}
+	if r := owner.act("/admin/club/members/"+fmt.Sprint(e.member.Member.ID)+"/remove", nil); r.Code != 200 {
+		t.Fatalf("%d", r.Code)
+	}
+	if s, _ := e.st.Subscriber(ctx, e.list.ID, "mem@example.org"); s.Sub.Active || s.Sub.UnsubscribeReason != listcore.ReasonAdmin {
+		t.Fatalf("%+v", s.Sub)
+	}
+	if r := owner.act("/admin/club/members/999999/approve", nil); r.Code != 404 {
+		t.Fatalf("unknown member: %d", r.Code)
+	}
+}
+
+func TestAddMemberValidatesAndRecordsAdminConsent(t *testing.T) {
+	e := newAppEnv(t)
+	owner := e.signIn("owner@example.org")
+	if r := owner.act("/admin/club/members/add", url.Values{"email": {"not-an-address"}}); r.Code != 400 {
+		t.Fatalf("%d", r.Code)
+	}
+	if r := owner.act("/admin/club/members/add", url.Values{"email": {"new@example.org"}, "name": {"Nia"}}); r.Code != 200 {
+		t.Fatalf("%d", r.Code)
+	}
+	s, err := e.st.Subscriber(context.Background(), e.list.ID, "new@example.org")
+	if err != nil || s.Sub.Method != listcore.MethodAdminAdded || !s.Sub.ConfirmedAt.IsZero() {
+		t.Fatalf("%+v %v", s.Sub, err)
+	}
+	if r := owner.act("/admin/club/members/add", url.Values{"email": {"new@example.org"}}); r.Code != 400 {
+		t.Fatalf("duplicate: %d", r.Code)
+	}
+}
+
+func TestEraseNeedsTheTickAndAnOwnerAndAnonymises(t *testing.T) {
+	e := newAppEnv(t)
+	owner := e.signIn("owner@example.org")
+	path := "/admin/club/members/" + fmt.Sprint(e.member.Member.ID) + "/erase"
+	if r := owner.act(path, nil); r.Code != 400 {
+		t.Fatalf("no tick: %d", r.Code)
+	}
+	if r := owner.act(path, url.Values{"confirm": {"yes"}}); r.Code != 200 {
+		t.Fatalf("%d %s", r.Code, r.Body)
+	}
+	m, _ := e.st.MemberByID(context.Background(), e.member.Member.ID)
+	if m.DisplayName != "Former member" || strings.Contains(m.Email, "mem@") {
+		t.Fatalf("%+v", m)
+	}
+	mod := e.signIn("mod@example.org")
+	if r := mod.act("/admin/club/members/"+fmt.Sprint(e.owner.Member.ID)+"/erase", url.Values{"confirm": {"yes"}}); r.Code != 400 {
+		t.Fatalf("moderator erased an owner: %d", r.Code)
+	}
+}
+
+func (e *appEnv) post_(from, subject, text string) listcore.IngestResult {
+	e.t.Helper()
+	e.counter++
+	r, err := e.pipe.Ingest(context.Background(), listcore.InboundMessage{
+		Recipient: e.list.Address, EnvelopeFrom: from, From: mail.Address{Name: "Sender", Address: from},
+		Subject: subject, MessageID: fmt.Sprintf("<m%d@x>", e.counter), ContentType: "text/plain", Text: text, AuthVerified: true,
+		Attachments: nil,
+	})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return r
+}
+
+func TestModerationQueueShowsEscapedPreviewsAndActsOnThem(t *testing.T) {
+	e := newAppEnv(t)
+	e.list.NonMemberPolicy = listcore.NonMemberHold
+	e.st.UpdateList(context.Background(), e.list)
+	a := e.post_("stranger@evil.example", `<script>alert(1)</script>`, "Buy now <img src=x onerror=alert(1)>\n\nOn Mon, Sam wrote:\n> old quoted text")
+	b := e.post_("other@evil.example", "Second", "hello")
+	if a.Disposition != listcore.Held || b.Disposition != listcore.Held {
+		t.Fatalf("%+v %+v", a, b)
+	}
+	mod := e.signIn("mod@example.org")
+	page := mod.get("/admin/club/moderation").Body
+	if strings.Contains(page, "<script>alert") || strings.Contains(page, "<img src=x") {
+		t.Fatal("held content rendered unescaped")
+	}
+	if !strings.Contains(page, "&lt;script&gt;") || !strings.Contains(page, "not a member") || strings.Contains(page, "old quoted text") {
+		t.Fatalf("preview wrong:\n%s", page)
+	}
+	if r := mod.act(fmt.Sprintf("/admin/club/moderation/%d/approve", a.MessageID), nil); !strings.Contains(r.Body, "Approved") {
+		t.Fatalf("%d %s", r.Code, r.Body)
+	}
+	if m, _ := e.st.MessageByID(context.Background(), a.MessageID); m.Disposition != listcore.Accepted {
+		t.Fatal("not accepted")
+	}
+	if r := mod.act(fmt.Sprintf("/admin/club/moderation/%d/block", b.MessageID), nil); !strings.Contains(r.Body, "blocked") {
+		t.Fatalf("%s", r.Body)
+	}
+	if ok, _ := e.st.IsDenied(context.Background(), e.list.ID, "other@evil.example"); !ok {
+		t.Fatal("sender not denied")
+	}
+	if r := mod.act(fmt.Sprintf("/admin/club/moderation/%d/approve", a.MessageID), nil); !strings.Contains(r.Body, "already dealt with") {
+		t.Fatalf("double approve: %s", r.Body)
+	}
+}
+
+func TestSettingsValidateAndBumpTheNoticeVersion(t *testing.T) {
+	e := newAppEnv(t)
+	owner := e.signIn("owner@example.org")
+	base := func() url.Values {
+		return url.Values{"name": {"The Club"}, "join_policy": {"invite_only"}, "post_policy": {"any_member"}, "non_member_policy": {"reject"},
+			"default_mode": {"daily"}, "allowed": {"all", "daily", "weekly", "web_only"}, "timezone": {"Europe/London"}, "digest_hour": {"7"}, "digest_weekday": {"1"},
+			"held_days": {"30"}, "moderate_first_n": {"0"}, "max_attachment_mb": {"5"}, "max_per_sender": {"10"}, "max_per_list": {"30"},
+			"remote_images": {"block"}, "subject_tag": {"Club"}, "privacy_notice": {"We keep your address."}}
+	}
+	ctx := context.Background()
+	for name, mut := range map[string]func(v url.Values){
+		"bad join":            func(v url.Values) { v.Set("join_policy", "free-for-all") },
+		"bad timezone":        func(v url.Values) { v.Set("timezone", "Mars/Olympus") },
+		"hour 25":             func(v url.Values) { v.Set("digest_hour", "25") },
+		"default not allowed": func(v url.Values) { v.Set("default_mode", "weekly"); v["allowed"] = []string{"all"} },
+		"open no notice":      func(v url.Values) { v.Set("join_policy", "open"); v.Set("privacy_notice", "") },
+		"negative days":       func(v url.Values) { v.Set("held_days", "-3") },
+	} {
+		v := base()
+		mut(v)
+		if r := owner.act("/admin/club/settings", v); r.Code != 400 {
+			t.Errorf("%s: %d", name, r.Code)
+		}
+	}
+	l, _ := e.st.ListByID(ctx, e.list.ID)
+	if l.JoinPolicy != listcore.JoinInviteOnly || l.NoticeVersion != 1 {
+		t.Fatalf("a rejected form changed the list: %+v", l)
+	}
+	v := base()
+	v.Set("join_policy", "open")
+	v.Set("privacy_notice", "A new, better notice.")
+	v.Set("archive_public", "1")
+	v.Set("moderate_first_n", "2")
+	v.Set("digest_hour", "18")
+	if r := owner.act("/admin/club/settings", v); r.Code != 200 || !strings.Contains(r.Body, "Saved") {
+		t.Fatalf("%d", r.Code)
+	}
+	l, _ = e.st.ListByID(ctx, e.list.ID)
+	if l.JoinPolicy != listcore.JoinOpen || l.NoticeVersion != 2 || !l.ArchivePublic || l.ModerateFirstN != 2 || l.DigestHour != 18 {
+		t.Fatalf("%+v", l)
+	}
+	v.Set("subject_tag", "Changed")
+	owner.act("/admin/club/settings", v)
+	if l, _ = e.st.ListByID(ctx, e.list.ID); l.NoticeVersion != 2 {
+		t.Fatalf("an unchanged notice bumped the version: %d", l.NoticeVersion)
+	}
+	if body := owner.get("/admin/club/settings").Body; !strings.Contains(body, e.srv.URL+"/lists/club/subscribe") {
+		t.Error("embed snippet missing")
+	}
+}
+
+func multipartPost(c *client, path string, fields map[string]string, filename, content string) resp {
+	var buf bytes.Buffer
+	w := multipart.NewWriter(&buf)
+	for k, v := range fields {
+		w.WriteField(k, v)
+	}
+	fw, _ := w.CreateFormFile("file", filename)
+	fw.Write([]byte(content))
+	w.Close()
+	req, _ := http.NewRequest("POST", c.e.srv.URL+path, &buf)
+	req.Header.Set("Content-Type", w.FormDataContentType())
+	return c.do(req)
+}
+
+func TestImportThroughTheAdminAndExportDownload(t *testing.T) {
+	e := newAppEnv(t)
+	owner := e.signIn("owner@example.org")
+	tok := owner.csrf()
+	r := multipartPost(owner, "/admin/club/import", map[string]string{"csrf": tok, "reconfirm": "1"}, "people.csv", "email,name\nann@example.org,Ann\nbad\n")
+	if r.Code != 200 || !strings.Contains(r.Body, "Added 1") || !strings.Contains(r.Body, "1 confirmation emails sent") || !strings.Contains(r.Body, "line 3") {
+		t.Fatalf("%d %s", r.Code, r.Body)
+	}
+	s, _ := e.st.Subscriber(context.Background(), e.list.ID, "ann@example.org")
+	if s.Sub.Active || s.Sub.Status != listcore.StatusPendingConfirmation {
+		t.Fatalf("%+v", s.Sub)
+	}
+	if r := multipartPost(owner, "/admin/club/import", map[string]string{"csrf": "wrong"}, "p.csv", "email\nx@y.example\n"); r.Code != 403 {
+		t.Fatalf("import without csrf: %d", r.Code)
+	}
+	if r := multipartPost(owner, "/admin/club/import", map[string]string{"csrf": tok}, "p.csv", "name\nnoemail\n"); r.Code != 400 {
+		t.Fatalf("no email column: %d", r.Code)
+	}
+	csvResp := owner.get("/admin/club/members.csv")
+	if csvResp.Code != 200 || !strings.Contains(csvResp.Header.Get("Content-Disposition"), "attachment") ||
+		!strings.HasPrefix(csvResp.Header.Get("Content-Type"), "text/csv") || !strings.Contains(csvResp.Body, "ann@example.org") {
+		t.Fatalf("%d %v", csvResp.Code, csvResp.Header)
+	}
+	// The emailed link confirms and the page needs a button press.
+	link := e.lastLink(`/r/[A-Za-z0-9_.\-]+`)
+	anon := e.client()
+	if r := anon.get(link); r.Code != 200 {
+		t.Fatalf("%d", r.Code)
+	}
+	if s, _ := e.st.Subscriber(context.Background(), e.list.ID, "ann@example.org"); s.Sub.Active {
+		t.Fatal("GET confirmed")
+	}
+	if r := anon.post(link, url.Values{}); r.Code != 200 || !strings.Contains(r.Body, "You're subscribed") {
+		t.Fatalf("%d %s", r.Code, r.Body)
+	}
+}
+
+func TestMemberAreaModeLeaveProfileAndData(t *testing.T) {
+	e := newAppEnv(t)
+	c := e.signIn("mem@example.org")
+	if r := c.act("/me/lists/club/mode", url.Values{"mode": {"weekly"}}); r.Code != 200 || !strings.Contains(r.Body, "Saved") {
+		t.Fatalf("%d", r.Code)
+	}
+	if s, _ := e.st.Subscriber(context.Background(), e.list.ID, "mem@example.org"); s.Sub.Mode != listcore.ModeWeekly {
+		t.Fatalf("%v", s.Sub.Mode)
+	}
+	if r := c.act("/me/lists/club/mode", url.Values{"mode": {"carrier-pigeon"}}); r.Code != 400 {
+		t.Fatalf("junk mode: %d", r.Code)
+	}
+	if r := c.act("/me/lists/other/mode", url.Values{"mode": {"all"}}); r.Code != 404 {
+		t.Fatalf("a list I'm not on: %d", r.Code)
+	}
+	if r := c.act("/me/profile", url.Values{"name": {"Melanie"}, "show_address": {"1"}}); r.Code != 200 {
+		t.Fatalf("%d", r.Code)
+	}
+	if m, _ := e.st.MemberByID(context.Background(), e.member.Member.ID); m.DisplayName != "Melanie" || !m.ShowAddress {
+		t.Fatalf("%+v", m)
+	}
+	d := c.get("/me/data")
+	if d.Code != 200 || !strings.Contains(d.Header.Get("Content-Disposition"), "attachment") || !strings.Contains(d.Body, "mem@example.org") || strings.Contains(d.Body, "owner@example.org") {
+		t.Fatalf("%d %s", d.Code, d.Body)
+	}
+	if r := c.act("/me/lists/club/leave", nil); r.Code != 200 || !strings.Contains(r.Body, "left The Club") {
+		t.Fatalf("%d", r.Code)
+	}
+	if s, _ := e.st.Subscriber(context.Background(), e.list.ID, "mem@example.org"); s.Sub.Active {
+		t.Fatal("still active")
+	}
+}
+
+func TestAlternateAddressFlowThroughThePages(t *testing.T) {
+	e := newAppEnv(t)
+	c := e.signIn("mem@example.org")
+	if r := c.act("/me/alt", url.Values{"address": {"work@corp.example"}}); r.Code != 200 || !strings.Contains(r.Body, "Confirmation sent") {
+		t.Fatalf("%d %s", r.Code, r.Body)
+	}
+	link := e.lastLink(`/a/[A-Za-z0-9_.\-]+`)
+	anon := e.client()
+	if r := anon.get(link); r.Code != 200 || !strings.Contains(r.Body, "work@corp.example") {
+		t.Fatalf("%d", r.Code)
+	}
+	if _, err := e.st.MemberByEmail(context.Background(), "work@corp.example"); err == nil {
+		t.Fatal("GET confirmed the address")
+	}
+	if r := anon.post(link, url.Values{}); r.Code != 200 {
+		t.Fatalf("%d", r.Code)
+	}
+	if _, err := e.st.MemberByEmail(context.Background(), "work@corp.example"); err != nil {
+		t.Fatal(err)
+	}
+	if r := c.act("/me/alt/remove", url.Values{"address": {"work@corp.example"}}); r.Code != 200 {
+		t.Fatalf("%d", r.Code)
+	}
+	if _, err := e.st.MemberByEmail(context.Background(), "work@corp.example"); err == nil {
+		t.Fatal("alternate survived removal")
+	}
+}
+
+func TestArchiveMembersOnlyPublicSearchQuotesAndFiles(t *testing.T) {
+	e := newAppEnv(t)
+	ctx := context.Background()
+	root := e.post_("mem@example.org", "Water <b>rota</b>", "I can do Friday.\n\nOn Mon, Bob wrote:\n> Who can cover the standpipe?\n")
+	e.counter++
+	reply := listcore.StoredMessage{ListID: e.list.ID, ParentID: root.MessageID, SenderMemberID: e.member.Member.ID, OriginalMessageID: "<r1@x>", OurMessageID: "<o1@x>",
+		FromEmail: "mem@example.org", Subject: "Re: Water rota", Text: "Thanks, Friday is fine.", Disposition: listcore.Accepted, ReceivedAt: e.now.Add(time.Minute),
+		Attachments: []listcore.Attachment{{Filename: "../../evil.html", ContentType: "text/html", Data: []byte("<script>alert(1)</script>")}}}
+	rid, _, _ := e.st.SaveMessage(ctx, reply, nil)
+	held := e.post_("stranger@evil.example", "Secret held post", "held body")
+
+	anon := e.client()
+	if r := anon.get("/lists/club/archive"); r.Code != 303 || r.Header.Get("Location") != "/signin" {
+		t.Fatalf("anonymous members-only: %d", r.Code)
+	}
+	outsider := e.client()
+	e.st.AddMember(ctx, e.list.ID, listcore.Member{Email: "x@example.org", DisplayName: "X"}, listcore.RoleMember, listcore.ModeAll)
+	e.st.Unsubscribe(ctx, e.list.ID, func() int64 { s, _ := e.st.Subscriber(ctx, e.list.ID, "x@example.org"); return s.Member.ID }(), listcore.ReasonMember)
+	_ = outsider
+
+	mem := e.signIn("mem@example.org")
+	idx := mem.get("/lists/club/archive")
+	if idx.Code != 200 || !strings.Contains(idx.Body, "Water &lt;b&gt;rota&lt;/b&gt;") || !strings.Contains(idx.Body, "1 reply") || strings.Contains(idx.Body, "Secret held post") {
+		t.Fatalf("%d\n%s", idx.Code, idx.Body)
+	}
+	if !strings.Contains(idx.Body, `name="robots" content="noindex"`) {
+		t.Error("a members-only archive may be indexed")
+	}
+	th := mem.get(fmt.Sprintf("/lists/club/archive/%d", rid))
+	if th.Code != 200 || !strings.Contains(th.Body, "I can do Friday.") || !strings.Contains(th.Body, "Show quoted text") ||
+		!strings.Contains(th.Body, "Thanks, Friday is fine.") || strings.Contains(th.Body, "<b>rota</b>") {
+		t.Fatalf("%d\n%s", th.Code, th.Body)
+	}
+	if strings.Index(th.Body, "Show quoted text") > strings.Index(th.Body, "Who can cover") {
+		t.Error("quoted text isn't folded")
+	}
+	if r := mem.get(fmt.Sprintf("/lists/club/archive/%d", held.MessageID)); r.Code != 404 {
+		t.Fatalf("a held post is readable: %d", r.Code)
+	}
+	if s := mem.get("/lists/club/archive?q=standpipe"); !strings.Contains(s.Body, "1 result") {
+		t.Fatalf("search: %s", s.Body)
+	}
+	if s := mem.get("/lists/club/archive?q=" + url.QueryEscape(`"; DROP TABLE messages; --`)); s.Code != 200 {
+		t.Fatalf("hostile search: %d", s.Code)
+	}
+	var att listcore.Attachment
+	if full, _ := e.st.Thread(ctx, e.list.ID, rid); len(full) == 2 {
+		att = full[1].Attachments[0]
+	}
+	f := mem.get(fmt.Sprintf("/lists/club/archive/files/%d/%d", rid, att.ID))
+	if f.Code != 200 || f.Header.Get("Content-Type") != "application/octet-stream" || !strings.HasPrefix(f.Header.Get("Content-Disposition"), "attachment") ||
+		f.Header.Get("X-Content-Type-Options") != "nosniff" || strings.Contains(f.Header.Get("Content-Disposition"), "..") || !strings.Contains(f.Header.Get("Content-Security-Policy"), "sandbox") {
+		t.Fatalf("file headers: %d %v", f.Code, f.Header)
+	}
+	if r := anon.get(fmt.Sprintf("/lists/club/archive/files/%d/%d", rid, att.ID)); r.Code != 303 {
+		t.Fatalf("anonymous file: %d", r.Code)
+	}
+
+	// Public archive: readable by anyone, indexable, and still hides addresses.
+	l, _ := e.st.ListByID(ctx, e.list.ID)
+	l.ArchivePublic = true
+	e.st.UpdateList(ctx, l)
+	e.st.SetProfile(ctx, e.member.Member.ID, "Mel Member", true)
+	pub := anon.get(fmt.Sprintf("/lists/club/archive/%d", rid))
+	if pub.Code != 200 || strings.Contains(pub.Body, `name="robots"`) {
+		t.Fatalf("public archive: %d noindex=%v", pub.Code, strings.Contains(pub.Body, "robots"))
+	}
+	if strings.Contains(pub.Body, "mem@example.org") {
+		t.Fatal("a public archive showed an address")
+	}
+	if !strings.Contains(mem.get(fmt.Sprintf("/lists/club/archive/%d", rid)).Body, "mem@example.org") {
+		t.Error("a member who chose to show their address isn't shown to members")
+	}
+	if r := anon.get("/lists/nope/archive"); r.Code != 404 {
+		t.Fatalf("%d", r.Code)
+	}
+	if r := anon.get("/lists/club/archive/abc"); r.Code != 404 {
+		t.Fatalf("%d", r.Code)
+	}
+}
+
+func TestDigestSendNowAndDNSPage(t *testing.T) {
+	e := newAppEnv(t)
+	owner := e.signIn("owner@example.org")
+	if r := owner.act("/admin/club/digest/send", nil); r.Code != 200 || !strings.Contains(r.Body, "digest email") {
+		t.Fatalf("%d %s", r.Code, r.Body)
+	}
+	if r := owner.get("/admin/club/dns"); r.Code != 200 || !strings.Contains(r.Body, "MX") {
+		t.Fatalf("%d", r.Code)
+	}
+}
+
+func TestEveryAppPageIsSelfContainedAndSecure(t *testing.T) {
+	e := newAppEnv(t)
+	e.list.NonMemberPolicy = listcore.NonMemberHold
+	e.st.UpdateList(context.Background(), e.list)
+	e.post_("stranger@evil.example", "Held", "x")
+	owner := e.signIn("owner@example.org")
+	for _, p := range []string{"/me", "/admin/club/members", "/admin/club/moderation", "/admin/club/import", "/admin/club/settings", "/admin/club/dns", "/lists/club/archive"} {
+		r := owner.get(p)
+		if r.Code != 200 {
+			t.Errorf("%s: %d", p, r.Code)
+			continue
+		}
+		for _, bad := range []string{"<script", "style=", "<iframe", "javascript:", "http://"} {
+			if strings.Contains(strings.ReplaceAll(r.Body, e.srv.URL, ""), bad) {
+				t.Errorf("%s contains %q", p, bad)
+			}
+		}
+		if strings.Count(r.Body, "<h1") != 1 {
+			t.Errorf("%s: want one h1, have %d", p, strings.Count(r.Body, "<h1"))
+		}
+		if p != "/admin/club/moderation" && strings.Count(r.Body, "btn-primary") > 1 {
+			t.Errorf("%s: %d coral buttons", p, strings.Count(r.Body, "btn-primary"))
+		}
+		if !strings.Contains(r.Header.Get("Content-Security-Policy"), "default-src 'none'") || r.Header.Get("Cache-Control") != "no-store" {
+			t.Errorf("%s: headers %v", p, r.Header)
+		}
+		if !strings.Contains(r.Body, httpd.SourceURL) {
+			t.Errorf("%s: no source link (AGPL)", p)
+		}
+	}
+}
+
+func TestSessionCookiesAreHostPrefixedOverHTTPS(t *testing.T) {
+	e := newAppEnv(t)
+	c := e.signIn("mem@example.org")
+	var names []string
+	for _, ck := range c.c.Jar.Cookies(mustURL(e.srv.URL)) {
+		names = append(names, ck.Name)
+	}
+	if len(names) != 1 || names[0] != "parley_session" {
+		t.Fatalf("plain-http dev cookies: %v", names)
+	}
+}

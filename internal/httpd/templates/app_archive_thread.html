@@ -1,0 +1,12 @@
+{{define "title"}}{{.D.Subject}}{{end}}
+{{define "content"}}
+<p><a href="/lists/{{.List.Slug}}/archive">&larr; All messages</a></p>
+<h1>{{.D.Subject}}</h1>
+{{range .D.Messages}}
+<article class="msg" id="m{{.ID}}">
+<div class="msg-head"><strong>{{.Who}}</strong> &middot; {{.When}}</div>
+<div class="body">{{range .Segments}}{{if .Quoted}}<details class="quoted"><summary>Show quoted text</summary><div class="quote">{{.Text}}</div></details>{{else}}{{.Text}}{{end}}{{end}}</div>
+{{range .Files}}<p class="fine"><a href="/lists/{{$.List.Slug}}/archive/files/{{.MessageID}}/{{.ID}}">{{.Name}}</a> ({{.Size}})</p>{{end}}
+</article>
+{{end}}
+{{end}}

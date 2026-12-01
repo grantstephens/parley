@@ -1,0 +1,46 @@
+{{define "title"}}Settings{{end}}
+{{define "content"}}
+<h1>Settings</h1>
+<form method="post" action="/admin/{{.List.Slug}}/settings">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<h2>Who can join and post</h2>
+<div class="form-grid">
+<div class="field"><label for="name">List name</label><input id="name" name="name" type="text" maxlength="100" value="{{.D.F.Name}}"></div>
+<div class="field"><label for="join">Joining</label><select id="join" name="join_policy">{{range .D.Joins}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></div>
+<div class="field"><label for="post">Who can post</label><select id="post" name="post_policy">{{range .D.Posts}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></div>
+<div class="field"><label for="nonmember">Posts from people who aren't members</label><select id="nonmember" name="non_member_policy">{{range .D.NonMembers}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></div>
+<div class="field"><label for="first">Hold each new member's first posts</label><input id="first" name="moderate_first_n" type="number" min="0" max="100" value="{{.D.F.ModerateFirstN}}"><span class="hint">0 turns this off.</span></div>
+<div class="field"><label for="days">Delete held posts after (days)</label><input id="days" name="held_days" type="number" min="1" max="365" value="{{.D.F.HeldDays}}"></div>
+</div>
+<h2>Privacy notice</h2>
+<div class="field"><label for="notice">Shown to people before they confirm. The list can't take public sign-ups without one.</label><textarea id="notice" name="privacy_notice" maxlength="4000">{{.D.F.PrivacyNotice}}</textarea><span class="hint">Version {{.D.F.NoticeVersion}}. Changing the text starts a new version.</span></div>
+<h2>Delivery</h2>
+<div class="form-grid">
+<div class="field"><label for="default">Mode for new members</label><select id="default" name="default_mode">{{range .D.DefaultModes}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></div>
+<fieldset class="field"><legend>Modes members may choose</legend>{{range .D.AllowedModes}}<div class="check"><input id="am-{{.Value}}" name="allowed" type="checkbox" value="{{.Value}}"{{if .Selected}} checked{{end}}><label for="am-{{.Value}}">{{.Label}}</label></div>{{end}}</fieldset>
+<div class="field"><label for="tz">Timezone for digests</label><input id="tz" name="timezone" type="text" value="{{.D.F.Timezone}}"><span class="hint">A name such as Europe/London.</span></div>
+<div class="field"><label for="hour">Digest hour (0 to 23)</label><input id="hour" name="digest_hour" type="number" min="0" max="23" value="{{.D.F.DigestHour}}"></div>
+<div class="field"><label for="dow">Weekly digest day</label><select id="dow" name="digest_weekday">{{range .D.Weekdays}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></div>
+<div class="field"><label for="tag">Subject tag</label><input id="tag" name="subject_tag" type="text" maxlength="40" value="{{.D.F.SubjectTag}}"></div>
+</div>
+<div class="check"><input id="trim" name="quote_trim_live" type="checkbox" value="1"{{if .D.F.QuoteTrimLive}} checked{{end}}><label for="trim">Hide quoted replies in live email too<span class="hint">Off by default: on top-posted replies the guess can hide real text. Sends plain text only. Digests and the archive always hide quotes.</span></label></div>
+<h2>Archive and images</h2>
+<div class="form-grid">
+<div class="check"><input id="pub" name="archive_public" type="checkbox" value="1"{{if .D.F.ArchivePublic}} checked{{end}}><label for="pub">Public archive<span class="hint">Anyone can read it and search engines may index it. Off means members only.</span></label></div>
+<div class="field"><label for="img">Remote images in posts</label><select id="img" name="remote_images">{{range .D.Images}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select><span class="hint">Allowing them tells the sender's server when members open mail, and their IP address.</span></div>
+</div>
+<h2>Limits</h2>
+<div class="form-grid">
+<div class="field"><label for="att">Largest attachment (MB)</label><input id="att" name="max_attachment_mb" type="number" min="0" max="25" value="{{.D.AttachmentMB}}"></div>
+<div class="field"><label for="ps">Posts per member per hour</label><input id="ps" name="max_per_sender" type="number" min="1" max="1000" value="{{.D.F.MaxPostsPerSenderPerHour}}"></div>
+<div class="field"><label for="pl">Posts per list per hour</label><input id="pl" name="max_per_list" type="number" min="1" max="10000" value="{{.D.F.MaxPostsPerListPerHour}}"></div>
+</div>
+<p><button class="btn btn-primary" type="submit">Save settings</button></p>
+</form>
+
+<h2>Sign-up form for your website</h2>
+<pre class="snippet">{{.D.Snippet}}</pre>
+
+<h2>Digests</h2>
+<form method="post" action="/admin/{{.List.Slug}}/digest/send"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn-small" type="submit">Send pending digests now</button></form>
+{{end}}

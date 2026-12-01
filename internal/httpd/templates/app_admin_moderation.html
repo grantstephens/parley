@@ -1,0 +1,17 @@
+{{define "title"}}Held posts{{end}}
+{{define "content"}}
+<h1>Held posts <span class="count">{{len .D.Held}}</span></h1>
+<p class="fine">Posts from people we couldn't check, or that broke a rule. Nobody is told their post is held. They are deleted after {{.List.HeldDays}} days.</p>
+{{range .D.Held}}
+<section class="card-flat">
+<p><strong>{{.Subject}}</strong> <span class="pill pill-sun">{{.Reason}}</span></p>
+<p class="msg-head">From {{.From}} &middot; {{.When}}{{if .Attachments}} &middot; {{.Attachments}}{{end}}</p>
+<div class="quote">{{.Preview}}</div>
+<div class="row-actions">
+<form method="post" action="/admin/{{$.List.Slug}}/moderation/{{.ID}}/approve"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn btn-primary btn-small" type="submit">Approve and send</button></form>
+<form method="post" action="/admin/{{$.List.Slug}}/moderation/{{.ID}}/reject"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn-small" type="submit">Reject</button></form>
+<form method="post" action="/admin/{{$.List.Slug}}/moderation/{{.ID}}/block"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn-small" type="submit">Reject and block sender</button></form>
+</div>
+</section>
+{{else}}<p>Nothing is waiting.</p>{{end}}
+{{end}}

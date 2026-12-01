@@ -1,0 +1,1309 @@
+package httpd
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/grantstephens/parley/listcore"
+)
+
+// App is everything the signed-in pages need: the member area, the admin and
+// the archive. Site mounts it when it is set.
+type App struct {
+	Auth   *listcore.Auth
+	Admin  *listcore.Admin
+	Mod    *listcore.Moderator
+	Digest *listcore.Digester
+	Joiner *listcore.Joiner
+	Store  listcore.Store
+	// Resolver and DNS drive the email setup check; nil Resolver uses the system's.
+	Resolver listcore.Resolver
+	DNS      listcore.DNSExpect
+	BaseURL  string
+	Log      *slog.Logger
+}
+
+const (
+	maxImportBytes = 2 << 20
+	archiveLimit   = 300
+)
+
+func (s *site) secureCookies() bool {
+	return strings.HasPrefix(strings.ToLower(s.App.BaseURL), "https://")
+}
+
+func (s *site) cookieName(base string) string {
+	if s.secureCookies() {
+		return "__Host-" + base
+	}
+	return base
+}
+
+func (s *site) setCookie(w http.ResponseWriter, name, value string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{Name: s.cookieName(name), Value: value, Path: "/", MaxAge: maxAge,
+		HttpOnly: true, Secure: s.secureCookies(), SameSite: http.SameSiteLaxMode})
+}
+
+func (s *site) cookie(r *http.Request, name string) string {
+	c, err := r.Cookie(s.cookieName(name))
+	if err != nil {
+		return ""
+	}
+	return c.Value
+}
+
+func (s *site) registerApp(mux *http.ServeMux) {
+	mux.HandleFunc("GET /signin", s.signinPage)
+	mux.HandleFunc("POST /signin", s.signinPost)
+	mux.HandleFunc("GET /signin/sent", s.signinSent)
+	mux.HandleFunc("GET /signin/{token}", s.signinToken)
+	mux.HandleFunc("POST /signin/{token}", s.signinConsume)
+	mux.HandleFunc("POST /signout", s.signedIn(s.signout))
+	mux.HandleFunc("GET /r/{token}", s.reconfirmPage)
+	mux.HandleFunc("POST /r/{token}", s.reconfirm)
+	mux.HandleFunc("GET /a/{token}", s.altPage)
+	mux.HandleFunc("POST /a/{token}", s.altConfirm)
+
+	mux.HandleFunc("GET /me", s.signedIn(s.mePage))
+	mux.HandleFunc("POST /me/lists/{slug}/mode", s.signedIn(s.meMode))
+	mux.HandleFunc("POST /me/lists/{slug}/leave", s.signedIn(s.meLeave))
+	mux.HandleFunc("POST /me/profile", s.signedIn(s.meProfile))
+	mux.HandleFunc("POST /me/alt", s.signedIn(s.meAlt))
+	mux.HandleFunc("POST /me/alt/remove", s.signedIn(s.meAltRemove))
+	mux.HandleFunc("GET /me/data", s.signedIn(s.meData))
+
+	mux.HandleFunc("GET /lists/{slug}/archive", s.archiveIndex)
+	mux.HandleFunc("GET /lists/{slug}/archive/files/{mid}/{aid}", s.archiveFile)
+	mux.HandleFunc("GET /lists/{slug}/archive/{id}", s.archiveThread)
+
+	mux.HandleFunc("GET /admin", s.signedIn(s.adminHome))
+	mux.HandleFunc("GET /admin/{slug}", s.signedIn(s.staff(listcore.LevelModerator, s.adminRoot)))
+	mux.HandleFunc("GET /admin/{slug}/members", s.signedIn(s.staff(listcore.LevelModerator, s.membersPage)))
+	mux.HandleFunc("GET /admin/{slug}/members.csv", s.signedIn(s.staff(listcore.LevelOwner, s.membersCSV)))
+	mux.HandleFunc("POST /admin/{slug}/members/add", s.signedIn(s.staff(listcore.LevelModerator, s.memberAdd)))
+	mux.HandleFunc("POST /admin/{slug}/members/{id}/{action}", s.signedIn(s.staff(listcore.LevelModerator, s.memberAction)))
+	mux.HandleFunc("GET /admin/{slug}/members/{id}/data", s.signedIn(s.staff(listcore.LevelModerator, s.memberData)))
+	mux.HandleFunc("GET /admin/{slug}/moderation", s.signedIn(s.staff(listcore.LevelModerator, s.moderationPage)))
+	mux.HandleFunc("POST /admin/{slug}/moderation/{id}/{action}", s.signedIn(s.staff(listcore.LevelModerator, s.moderationAction)))
+	mux.HandleFunc("GET /admin/{slug}/import", s.signedIn(s.staff(listcore.LevelOwner, s.importPage)))
+	mux.HandleFunc("POST /admin/{slug}/import", s.signedIn(s.staff(listcore.LevelOwner, s.importPost)))
+	mux.HandleFunc("GET /admin/{slug}/settings", s.signedIn(s.staff(listcore.LevelOwner, s.settingsPage)))
+	mux.HandleFunc("POST /admin/{slug}/settings", s.signedIn(s.staff(listcore.LevelOwner, s.settingsPost)))
+	mux.HandleFunc("POST /admin/{slug}/digest/send", s.signedIn(s.staff(listcore.LevelModerator, s.digestSend)))
+	mux.HandleFunc("GET /admin/{slug}/dns", s.signedIn(s.staff(listcore.LevelOwner, s.dnsPage)))
+}
+
+// ---- plumbing ----
+
+type signedHandler func(w http.ResponseWriter, r *http.Request, p listcore.Principal)
+
+// signedIn resolves the session or sends the visitor to the sign-in page. For
+// a POST it also demands the session's CSRF token and a same-origin request.
+func (s *site) signedIn(next signedHandler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		p, err := s.App.Auth.Principal(r.Context(), s.cookie(r, "parley_session"))
+		if errors.Is(err, listcore.ErrNotSignedIn) {
+			secure(w.Header())
+			http.Redirect(w, r, "/signin", http.StatusSeeOther)
+			return
+		}
+		if err != nil {
+			s.logf("session", "err", err)
+			s.serverError(w)
+			return
+		}
+		if r.Method == http.MethodPost {
+			if !sameOrigin(r) {
+				s.expired(w)
+				return
+			}
+			if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
+				r.Body = http.MaxBytesReader(w, r.Body, maxImportBytes+(64<<10))
+				if err := r.ParseMultipartForm(1 << 20); err != nil {
+					s.tooBig(w, err)
+					return
+				}
+			} else if !s.form(w, r) {
+				return
+			}
+			if !p.CSRFOK(r.PostFormValue("csrf")) {
+				s.expired(w)
+				return
+			}
+		}
+		next(w, r, p)
+	}
+}
+
+// sameOrigin rejects cross-site form posts using the headers browsers set.
+func sameOrigin(r *http.Request) bool {
+	switch r.Header.Get("Sec-Fetch-Site") {
+	case "", "same-origin", "none":
+	default:
+		return false
+	}
+	if o := r.Header.Get("Origin"); o != "" && o != "null" {
+		return strings.HasSuffix(o, "://"+r.Host)
+	}
+	return true
+}
+
+func (s *site) expired(w http.ResponseWriter) {
+	secure(w.Header())
+	http.Error(w, "This page has expired. Go back, reload it and try again.", http.StatusForbidden)
+}
+
+func (s *site) serverError(w http.ResponseWriter) {
+	secure(w.Header())
+	http.Error(w, "Something went wrong. Please try again in a minute.", http.StatusInternalServerError)
+}
+
+func (s *site) tooBig(w http.ResponseWriter, err error) {
+	secure(w.Header())
+	var tb *http.MaxBytesError
+	if errors.As(err, &tb) {
+		http.Error(w, "That file is too large.", http.StatusRequestEntityTooLarge)
+		return
+	}
+	http.Error(w, "That request could not be read.", http.StatusBadRequest)
+}
+
+func (s *site) notFound(w http.ResponseWriter) { s.r.page(w, http.StatusNotFound, "invalid", Page{}) }
+
+type staffHandler func(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber)
+
+// staff checks the person's level on the list in the path. A missing list and
+// a missing right look the same.
+func (s *site) staff(need listcore.Level, next staffHandler) signedHandler {
+	return func(w http.ResponseWriter, r *http.Request, p listcore.Principal) {
+		l, me, err := s.App.Auth.Access(r.Context(), p, r.PathValue("slug"), need)
+		if errors.Is(err, listcore.ErrForbidden) {
+			s.notFound(w)
+			return
+		}
+		if err != nil {
+			s.logf("access", "err", err)
+			s.serverError(w)
+			return
+		}
+		next(w, r, p, l, me)
+	}
+}
+
+func (s *site) page(p listcore.Principal, l listcore.List, nav []NavItem, d any) AppPage {
+	m := p.Member
+	return AppPage{Member: &m, CSRF: p.Session.CSRF, List: l, Nav: nav, D: d}
+}
+
+func (s *site) adminNav(l listcore.List, me listcore.Subscriber, current string) []NavItem {
+	items := []NavItem{
+		{"Members", "/admin/" + l.Slug + "/members", current == "members"},
+		{"Held posts", "/admin/" + l.Slug + "/moderation", current == "moderation"},
+	}
+	if me.Sub.Role == listcore.RoleOwner {
+		items = append(items,
+			NavItem{"Import", "/admin/" + l.Slug + "/import", current == "import"},
+			NavItem{"Settings", "/admin/" + l.Slug + "/settings", current == "settings"},
+			NavItem{"Email setup", "/admin/" + l.Slug + "/dns", current == "dns"})
+	}
+	items = append(items, NavItem{"Archive", "/lists/" + l.Slug + "/archive", false}, NavItem{"Your lists", "/me", false})
+	return items
+}
+
+func (s *site) back(w http.ResponseWriter, r *http.Request, to string) {
+	secure(w.Header())
+	http.Redirect(w, r, to, http.StatusSeeOther)
+}
+
+// ---- sign-in ----
+
+func (s *site) signinPage(w http.ResponseWriter, r *http.Request) {
+	s.r.page(w, http.StatusOK, "signin", Page{})
+}
+func (s *site) signinSent(w http.ResponseWriter, r *http.Request) {
+	s.r.page(w, http.StatusOK, "signinsent", Page{})
+}
+
+func (s *site) signinPost(w http.ResponseWriter, r *http.Request) {
+	if !s.form(w, r) {
+		return
+	}
+	bind := listcore.NewBindCookie()
+	s.setCookie(w, "parley_bind", bind, 15*60)
+	s.App.Auth.RequestLogin(r.Context(), listcore.LoginRequest{
+		Email: r.PostFormValue("email"), ClientIP: clientIP(r, s.TrustHeader), BindCookie: bind})
+	s.back(w, r, "/signin/sent")
+}
+
+func (s *site) signinToken(w http.ResponseWriter, r *http.Request) {
+	if err := s.App.Auth.LoginView(r.Context(), r.PathValue("token"), s.cookie(r, "parley_bind")); err != nil {
+		s.fail(w, err, "login view")
+		return
+	}
+	s.r.page(w, http.StatusOK, "signinbutton", Page{})
+}
+
+func (s *site) signinConsume(w http.ResponseWriter, r *http.Request) {
+	id, sess, err := s.App.Auth.Login(r.Context(), r.PathValue("token"), s.cookie(r, "parley_bind"))
+	if err != nil {
+		s.fail(w, err, "login")
+		return
+	}
+	s.setCookie(w, "parley_bind", "", -1)
+	s.setCookie(w, "parley_session", id, int(listcore.SessionLifetime.Seconds()))
+	dest := "/me"
+	if staff, err := s.App.Auth.StaffLists(r.Context(), listcore.Principal{Member: listcore.Member{ID: sess.MemberID}}); err == nil && len(staff) > 0 {
+		dest = "/admin"
+	}
+	s.back(w, r, dest)
+}
+
+func (s *site) signout(w http.ResponseWriter, r *http.Request, p listcore.Principal) {
+	s.App.Auth.Logout(r.Context(), s.cookie(r, "parley_session"))
+	s.setCookie(w, "parley_session", "", -1)
+	s.back(w, r, "/signin")
+}
+
+// ---- imported members and alternate addresses (public, token pages) ----
+
+func (s *site) reconfirmPage(w http.ResponseWriter, r *http.Request) {
+	v, err := s.App.Joiner.ReconfirmView(r.Context(), r.PathValue("token"))
+	if err != nil {
+		s.fail(w, err, "reconfirm view")
+		return
+	}
+	s.r.page(w, http.StatusOK, "confirm", Page{List: v.List, Email: v.Email, Paras: paragraphs(v.List.PrivacyNotice)})
+}
+
+func (s *site) reconfirm(w http.ResponseWriter, r *http.Request) {
+	res, l, err := s.App.Joiner.Reconfirm(r.Context(), r.PathValue("token"))
+	if err != nil {
+		s.fail(w, err, "reconfirm")
+		return
+	}
+	state := "joined"
+	if res == listcore.ConfirmAlready {
+		state = "already"
+	}
+	s.r.page(w, http.StatusOK, "confirmed", Page{List: l, State: state})
+}
+
+func (s *site) altPage(w http.ResponseWriter, r *http.Request) {
+	email, err := s.App.Auth.AlternateView(r.Context(), r.PathValue("token"))
+	if err != nil {
+		s.fail(w, err, "alt view")
+		return
+	}
+	s.r.page(w, http.StatusOK, "alt", Page{Email: email})
+}
+
+func (s *site) altConfirm(w http.ResponseWriter, r *http.Request) {
+	email, err := s.App.Auth.ConfirmAlternate(r.Context(), r.PathValue("token"))
+	if err != nil {
+		s.fail(w, err, "alt confirm")
+		return
+	}
+	s.r.page(w, http.StatusOK, "alted", Page{Email: email})
+}
+
+// ---- member area ----
+
+type modeOption struct{ Value, Label string }
+
+var modeLabels = map[listcore.DeliveryMode]string{
+	listcore.ModeAll: "Every message as it arrives", listcore.ModeDaily: "One daily digest",
+	listcore.ModeWeekly: "One weekly digest", listcore.ModeWebOnly: "No email: I'll read the archive",
+}
+
+func modeLabel(m listcore.DeliveryMode) string {
+	if l, ok := modeLabels[m]; ok {
+		return l
+	}
+	return string(m)
+}
+
+type meList struct {
+	Slug, Name, Mode, ArchiveURL string
+	Active, Pending, Suppressed  bool
+	Modes                        []modeOption
+}
+
+type meView struct {
+	Lists []meList
+	Alts  []string
+}
+
+func (s *site) mePage(w http.ResponseWriter, r *http.Request, p listcore.Principal) {
+	s.renderMe(w, r, p, http.StatusOK, "", "")
+}
+
+func (s *site) renderMe(w http.ResponseWriter, r *http.Request, p listcore.Principal, status int, notice, problem string) {
+	ctx := r.Context()
+	ms, err := s.App.Store.Memberships(ctx, p.Member.ID)
+	if err != nil {
+		s.logf("me", "err", err)
+		s.serverError(w)
+		return
+	}
+	// The session holds the member as it was at sign-in; show it as it is now.
+	if m, err := s.App.Store.MemberByID(ctx, p.Member.ID); err == nil {
+		p.Member = m
+	}
+	var v meView
+	for _, m := range ms {
+		st := m.Sub.Sub.Status
+		if st == listcore.StatusUnsubscribed {
+			continue
+		}
+		ml := meList{Slug: m.List.Slug, Name: m.List.Name, Mode: string(m.Sub.Sub.Mode), Active: m.Sub.Sub.Active,
+			Pending: st == listcore.StatusPendingApproval || st == listcore.StatusPendingConfirmation, Suppressed: m.Sub.Sub.Suppressed}
+		for _, mode := range []listcore.DeliveryMode{listcore.ModeAll, listcore.ModeDaily, listcore.ModeWeekly, listcore.ModeWebOnly} {
+			if m.List.Allows(mode) || mode == m.Sub.Sub.Mode {
+				ml.Modes = append(ml.Modes, modeOption{string(mode), modeLabel(mode)})
+			}
+		}
+		if ml.Active {
+			ml.ArchiveURL = "/lists/" + m.List.Slug + "/archive"
+		}
+		v.Lists = append(v.Lists, ml)
+	}
+	v.Alts, _ = s.App.Store.Alts(ctx, p.Member.ID)
+	pg := s.page(p, listcore.List{}, s.meNav(r.Context(), p, "me"), v)
+	pg.Notice, pg.Err = notice, problem
+	s.r.app(w, status, "me", pg)
+}
+
+func (s *site) meNav(ctx context.Context, p listcore.Principal, current string) []NavItem {
+	items := []NavItem{{"Your lists", "/me", current == "me"}}
+	if staff, err := s.App.Auth.StaffLists(ctx, p); err == nil && len(staff) > 0 {
+		items = append(items, NavItem{"Run lists", "/admin", false})
+	}
+	return items
+}
+
+func (s *site) memberList(w http.ResponseWriter, r *http.Request, p listcore.Principal) (listcore.List, bool) {
+	l, _, err := s.App.Auth.Access(r.Context(), p, r.PathValue("slug"), listcore.LevelMember)
+	if err != nil {
+		s.notFound(w)
+		return l, false
+	}
+	return l, true
+}
+
+func (s *site) meMode(w http.ResponseWriter, r *http.Request, p listcore.Principal) {
+	l, ok := s.memberList(w, r, p)
+	if !ok {
+		return
+	}
+	mode := listcore.DeliveryMode(r.PostFormValue("mode"))
+	sub, err := s.App.Store.SubscriberByMemberID(r.Context(), l.ID, p.Member.ID)
+	if err != nil {
+		s.notFound(w)
+		return
+	}
+	if !l.Allows(mode) && mode != sub.Sub.Mode {
+		s.renderMe(w, r, p, http.StatusBadRequest, "", "That choice isn't available on "+l.Name+".")
+		return
+	}
+	if err := s.App.Store.SetMode(r.Context(), l.ID, p.Member.ID, mode); err != nil {
+		s.logf("set mode", "err", err)
+		s.serverError(w)
+		return
+	}
+	s.renderMe(w, r, p, http.StatusOK, "Saved", "")
+}
+
+func (s *site) meLeave(w http.ResponseWriter, r *http.Request, p listcore.Principal) {
+	l, ok := s.memberList(w, r, p)
+	if !ok {
+		return
+	}
+	if err := s.App.Store.Unsubscribe(r.Context(), l.ID, p.Member.ID, listcore.ReasonMember); err != nil {
+		s.logf("leave", "err", err)
+		s.serverError(w)
+		return
+	}
+	s.renderMe(w, r, p, http.StatusOK, "You've left "+l.Name, "")
+}
+
+func (s *site) meProfile(w http.ResponseWriter, r *http.Request, p listcore.Principal) {
+	name := listcore.CleanName(r.PostFormValue("name"))
+	if name == "" {
+		name, _, _ = strings.Cut(p.Member.Email, "@")
+	}
+	if err := s.App.Store.SetProfile(r.Context(), p.Member.ID, name, r.PostFormValue("show_address") != ""); err != nil {
+		s.logf("profile", "err", err)
+		s.serverError(w)
+		return
+	}
+	s.renderMe(w, r, p, http.StatusOK, "Saved", "")
+}
+
+func (s *site) meAlt(w http.ResponseWriter, r *http.Request, p listcore.Principal) {
+	if err := s.App.Auth.RequestAlternate(r.Context(), p, r.PostFormValue("address")); err != nil {
+		s.renderMe(w, r, p, http.StatusBadRequest, "", capitalise(err.Error())+".")
+		return
+	}
+	s.renderMe(w, r, p, http.StatusOK, "Confirmation sent: open the link in that inbox", "")
+}
+
+func capitalise(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+func (s *site) meAltRemove(w http.ResponseWriter, r *http.Request, p listcore.Principal) {
+	addr, _ := listcore.ParseAddress(r.PostFormValue("address"))
+	if addr != "" {
+		s.App.Store.RemoveAlt(r.Context(), p.Member.ID, addr)
+	}
+	s.renderMe(w, r, p, http.StatusOK, "Removed", "")
+}
+
+func (s *site) meData(w http.ResponseWriter, r *http.Request, p listcore.Principal) {
+	b, err := s.App.Admin.MemberJSON(r.Context(), p.Member.ID)
+	if err != nil {
+		s.serverError(w)
+		return
+	}
+	s.download(w, "application/json", "my-data.json", b)
+}
+
+// download sends a file that must save, never render: fixed type, attachment
+// disposition, no sniffing, and a CSP that would stop a page running anyway.
+func (s *site) download(w http.ResponseWriter, ctype, name string, b []byte) {
+	secure(w.Header())
+	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
+	w.Header().Set("Content-Type", ctype)
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", listcore.SafeFilename(name)))
+	w.Header().Set("Content-Length", strconv.Itoa(len(b)))
+	w.Write(b)
+}
+
+// ---- archive ----
+
+type threadRow struct {
+	ID           int64
+	Subject, Who string
+	When         string
+	Replies      int
+	latest       int64
+}
+
+type archiveView struct {
+	Query   string
+	Threads []threadRow
+}
+
+type fileView struct {
+	ID, MessageID int64
+	Name, Size    string
+}
+
+type msgView struct {
+	ID       int64
+	Who      string
+	When     string
+	Segments []listcore.Segment
+	Files    []fileView
+}
+
+type threadView struct {
+	Subject  string
+	Messages []msgView
+}
+
+// archiveAccess lets anyone in to a public archive and only members to a
+// members-only one; everyone else sees "not found".
+func (s *site) archiveAccess(w http.ResponseWriter, r *http.Request) (l listcore.List, p *listcore.Principal, ok bool) {
+	l, err := s.App.Store.ListBySlug(r.Context(), r.PathValue("slug"))
+	if err != nil {
+		s.notFound(w)
+		return l, nil, false
+	}
+	pr, err := s.App.Auth.Principal(r.Context(), s.cookie(r, "parley_session"))
+	if err == nil {
+		if _, _, aerr := s.App.Auth.Access(r.Context(), pr, l.Slug, listcore.LevelMember); aerr == nil {
+			return l, &pr, true
+		}
+	}
+	if l.ArchivePublic {
+		return l, nil, true
+	}
+	if errors.Is(err, listcore.ErrNotSignedIn) {
+		s.back(w, r, "/signin")
+		return l, nil, false
+	}
+	s.notFound(w)
+	return l, nil, false
+}
+
+func (s *site) archiveNav(l listcore.List, p *listcore.Principal) []NavItem {
+	items := []NavItem{{"Archive", "/lists/" + l.Slug + "/archive", true}}
+	if p != nil {
+		items = append(items, NavItem{"Your lists", "/me", false})
+	}
+	return items
+}
+
+func (s *site) archivePage(l listcore.List, p *listcore.Principal, d any) AppPage {
+	pg := AppPage{List: l, Nav: s.archiveNav(l, p), Index: l.ArchivePublic, D: d}
+	if p != nil {
+		m := p.Member
+		pg.Member, pg.CSRF = &m, p.Session.CSRF
+	}
+	return pg
+}
+
+func (s *site) archiveIndex(w http.ResponseWriter, r *http.Request) {
+	l, p, ok := s.archiveAccess(w, r)
+	if !ok {
+		return
+	}
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if rs := []rune(q); len(rs) > 200 {
+		q = string(rs[:200])
+	}
+	var msgs []listcore.StoredMessage
+	var err error
+	if q != "" {
+		msgs, err = s.App.Store.SearchArchive(r.Context(), l.ID, q, 100)
+	} else {
+		msgs, err = s.App.Store.ArchiveIndex(r.Context(), l.ID, archiveLimit)
+	}
+	if err != nil {
+		s.logf("archive", "err", err)
+		s.serverError(w)
+		return
+	}
+	v := archiveView{Query: q}
+	loc := l.Location()
+	if q != "" {
+		for _, m := range msgs {
+			v.Threads = append(v.Threads, threadRow{ID: m.ID, Subject: subjectOf(m), Who: s.who(r.Context(), m, p != nil), When: m.ReceivedAt.In(loc).Format("2 Jan 2006")})
+		}
+	} else {
+		byID := map[int64]listcore.StoredMessage{}
+		for _, m := range msgs {
+			byID[m.ID] = m
+		}
+		root := func(m listcore.StoredMessage) listcore.StoredMessage {
+			for i := 0; i < 100 && m.ParentID != 0; i++ {
+				parent, ok := byID[m.ParentID]
+				if !ok {
+					break
+				}
+				m = parent
+			}
+			return m
+		}
+		rows := map[int64]*threadRow{}
+		for _, m := range msgs {
+			rt := root(m)
+			row, ok := rows[rt.ID]
+			if !ok {
+				row = &threadRow{ID: rt.ID, Subject: subjectOf(rt), Who: s.who(r.Context(), rt, p != nil), When: rt.ReceivedAt.In(loc).Format("2 Jan 2006")}
+				rows[rt.ID] = row
+			}
+			if rt.ID != m.ID {
+				row.Replies++
+			}
+			if m.ID > row.latest {
+				row.latest = m.ID
+			}
+		}
+		for _, row := range rows {
+			v.Threads = append(v.Threads, *row)
+		}
+		sort.Slice(v.Threads, func(i, j int) bool { return v.Threads[i].latest > v.Threads[j].latest })
+	}
+	s.r.app(w, http.StatusOK, "archive_index", s.archivePage(l, p, v))
+}
+
+func subjectOf(m listcore.StoredMessage) string {
+	if s := strings.TrimSpace(m.Subject); s != "" {
+		return s
+	}
+	return "(no subject)"
+}
+
+// who is the sender's public label: their display name, or a neutral one. An
+// address appears only for members who chose to show it, and only to members.
+func (s *site) who(ctx context.Context, m listcore.StoredMessage, signedIn bool) string {
+	if m.SenderMemberID == 0 {
+		return "A member"
+	}
+	mem, err := s.App.Store.MemberByID(ctx, m.SenderMemberID)
+	if err != nil {
+		return "Former member"
+	}
+	label := listcore.DisplayLabel(mem)
+	if mem.ShowAddress && signedIn {
+		label += " <" + mem.Email + ">"
+	}
+	return label
+}
+
+func (s *site) archiveThread(w http.ResponseWriter, r *http.Request) {
+	l, p, ok := s.archiveAccess(w, r)
+	if !ok {
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		s.notFound(w)
+		return
+	}
+	msgs, err := s.App.Store.Thread(r.Context(), l.ID, id)
+	if errors.Is(err, listcore.ErrNotFound) || err == nil && len(msgs) == 0 {
+		s.notFound(w)
+		return
+	}
+	if err != nil {
+		s.logf("thread", "err", err)
+		s.serverError(w)
+		return
+	}
+	loc := l.Location()
+	v := threadView{Subject: subjectOf(msgs[0])}
+	for _, m := range msgs {
+		body := m.Text
+		if strings.TrimSpace(body) == "" && m.HTML != "" {
+			body = listcore.PlainFromHTML(m.HTML)
+		}
+		mv := msgView{ID: m.ID, Who: s.who(r.Context(), m, p != nil), When: m.ReceivedAt.In(loc).Format("Mon 2 Jan 2006, 15:04"), Segments: listcore.SplitQuotes(body)}
+		for _, a := range m.Attachments {
+			mv.Files = append(mv.Files, fileView{ID: a.ID, MessageID: m.ID, Name: listcore.SafeFilename(a.Filename), Size: humanBytes(a.Size)})
+		}
+		v.Messages = append(v.Messages, mv)
+	}
+	s.r.app(w, http.StatusOK, "archive_thread", s.archivePage(l, p, v))
+}
+
+func humanBytes(n int64) string {
+	switch {
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%d KB", n>>10)
+	}
+	return fmt.Sprintf("%d bytes", n)
+}
+
+func (s *site) archiveFile(w http.ResponseWriter, r *http.Request) {
+	l, _, ok := s.archiveAccess(w, r)
+	if !ok {
+		return
+	}
+	mid, e1 := strconv.ParseInt(r.PathValue("mid"), 10, 64)
+	aid, e2 := strconv.ParseInt(r.PathValue("aid"), 10, 64)
+	if e1 != nil || e2 != nil {
+		s.notFound(w)
+		return
+	}
+	a, err := s.App.Store.AttachmentData(r.Context(), l.ID, mid, aid)
+	if err != nil {
+		s.notFound(w)
+		return
+	}
+	// The sender chose the declared type, so it is never served: a fixed type
+	// and a forced download mean a file cannot render as a page on our origin.
+	s.download(w, "application/octet-stream", a.Filename, a.Data)
+}
+
+// ---- admin: home, members ----
+
+type adminListRow struct {
+	Slug, Name, Address   string
+	Active, Held, Pending int
+}
+
+type adminHomeView struct{ Lists []adminListRow }
+
+func (s *site) adminHome(w http.ResponseWriter, r *http.Request, p listcore.Principal) {
+	staff, err := s.App.Auth.StaffLists(r.Context(), p)
+	if err != nil {
+		s.serverError(w)
+		return
+	}
+	if len(staff) == 0 {
+		s.notFound(w)
+		return
+	}
+	if len(staff) == 1 {
+		s.back(w, r, "/admin/"+staff[0].List.Slug+"/members")
+		return
+	}
+	var v adminHomeView
+	for _, m := range staff {
+		row := adminListRow{Slug: m.List.Slug, Name: m.List.Name, Address: m.List.Address}
+		subs, _ := s.App.Store.Members(r.Context(), m.List.ID)
+		for _, x := range subs {
+			if x.Sub.Active {
+				row.Active++
+			}
+			if x.Sub.Status == listcore.StatusPendingApproval {
+				row.Pending++
+			}
+		}
+		held, _ := s.App.Store.HeldMessages(r.Context(), m.List.ID)
+		row.Held = len(held)
+		v.Lists = append(v.Lists, row)
+	}
+	s.r.app(w, http.StatusOK, "admin_home", s.page(p, listcore.List{}, s.meNav(r.Context(), p, ""), v))
+}
+
+func (s *site) adminRoot(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
+	s.back(w, r, "/admin/"+l.Slug+"/members")
+}
+
+type memberRow struct {
+	ID                                      int64
+	Name, Email, Role, Mode                 string
+	NeedsApproval, NeedsConfirm, Suppressed bool
+	IsStaff, Left, Unverified               bool
+}
+
+type membersView struct {
+	Rows    []memberRow
+	Active  int
+	IsOwner bool
+	Roles   []string
+}
+
+func (s *site) membersPage(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
+	s.renderMembers(w, r, p, l, me, http.StatusOK, "", "")
+}
+
+func (s *site) renderMembers(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber, status int, notice, problem string) {
+	subs, err := s.App.Store.Members(r.Context(), l.ID)
+	if err != nil {
+		s.logf("members", "err", err)
+		s.serverError(w)
+		return
+	}
+	v := membersView{IsOwner: me.Sub.Role == listcore.RoleOwner, Roles: []string{"member", "moderator", "owner"}}
+	var attention, rest []memberRow
+	for _, x := range subs {
+		row := memberRow{ID: x.Member.ID, Name: x.Member.DisplayName, Email: x.Member.Email, Role: string(x.Sub.Role), Mode: modeLabel(x.Sub.Mode),
+			NeedsApproval: x.Sub.Status == listcore.StatusPendingApproval, NeedsConfirm: x.Sub.Status == listcore.StatusPendingConfirmation,
+			Suppressed: x.Sub.Suppressed && x.Sub.Active, IsStaff: x.Sub.Role != listcore.RoleMember, Left: x.Sub.Status == listcore.StatusUnsubscribed,
+			Unverified: x.Sub.ConsentUnverified && x.Sub.Active}
+		if x.Sub.Active {
+			v.Active++
+		}
+		if row.NeedsApproval || row.NeedsConfirm || row.Suppressed {
+			attention = append(attention, row)
+		} else {
+			rest = append(rest, row)
+		}
+	}
+	v.Rows = append(attention, rest...)
+	pg := s.page(p, l, s.adminNav(l, me, "members"), v)
+	pg.Notice, pg.Err = notice, problem
+	s.r.app(w, status, "admin_members", pg)
+}
+
+func (s *site) memberID(r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	return id, err == nil
+}
+
+// mayManage says whether the actor may act on the target: owners on anyone,
+// moderators only on plain members.
+func mayManage(actor, target listcore.Subscriber) bool {
+	if actor.Sub.Role == listcore.RoleOwner {
+		return true
+	}
+	return target.Sub.Role == listcore.RoleMember && target.Member.ID != actor.Member.ID
+}
+
+func (s *site) memberAction(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
+	id, ok := s.memberID(r)
+	if !ok {
+		s.notFound(w)
+		return
+	}
+	ctx := r.Context()
+	target, err := s.App.Store.SubscriberByMemberID(ctx, l.ID, id)
+	if err != nil {
+		s.notFound(w)
+		return
+	}
+	fail := func(msg string) { s.renderMembers(w, r, p, l, me, http.StatusBadRequest, "", msg) }
+	done := func(msg string) { s.renderMembers(w, r, p, l, me, http.StatusOK, msg, "") }
+	switch r.PathValue("action") {
+	case "approve":
+		if !mayManage(me, target) {
+			fail("You can't change that person.")
+			return
+		}
+		notified, err := s.App.Admin.Approve(ctx, l, id)
+		switch {
+		case errors.Is(err, listcore.ErrNotFound):
+			fail("They aren't waiting for approval.")
+		case err != nil:
+			s.logf("approve", "err", err)
+			s.serverError(w)
+		case !notified:
+			done("Approved. The email telling them failed, so let them know yourself.")
+		default:
+			done("Approved and told")
+		}
+	case "remove":
+		if !mayManage(me, target) || target.Member.ID == me.Member.ID {
+			fail("You can't remove that person.")
+			return
+		}
+		if target.Sub.Role == listcore.RoleOwner && s.ownerCount(ctx, l) <= 1 {
+			fail("A list needs an owner. Make someone else the owner first.")
+			return
+		}
+		if err := s.App.Store.Unsubscribe(ctx, l.ID, id, listcore.ReasonAdmin); err != nil {
+			s.serverError(w)
+			return
+		}
+		done("Removed")
+	case "role":
+		if me.Sub.Role != listcore.RoleOwner {
+			fail("Only an owner can change roles.")
+			return
+		}
+		role := listcore.Role(r.PostFormValue("role"))
+		if role != listcore.RoleMember && role != listcore.RoleModerator && role != listcore.RoleOwner {
+			fail("That isn't a role.")
+			return
+		}
+		if target.Sub.Role == listcore.RoleOwner && role != listcore.RoleOwner && s.ownerCount(ctx, l) <= 1 {
+			fail("A list needs an owner. Make someone else the owner first.")
+			return
+		}
+		if err := s.App.Store.SetRole(ctx, l.ID, id, role); err != nil {
+			s.serverError(w)
+			return
+		}
+		done("Saved")
+	case "unsuppress":
+		if err := s.App.Store.Unsuppress(ctx, target.Member.Email); err != nil {
+			s.serverError(w)
+			return
+		}
+		done("Delivery to them will be tried again. If it bounces again they'll be paused again.")
+	case "erase":
+		if me.Sub.Role != listcore.RoleOwner {
+			fail("Only an owner can erase someone.")
+			return
+		}
+		if r.PostFormValue("confirm") != "yes" {
+			fail("Tick \"sure\" next to Erase to confirm. Erasing can't be undone.")
+			return
+		}
+		if err := s.App.Admin.EraseMember(ctx, id); err != nil {
+			fail(capitalise(err.Error()) + ".")
+			return
+		}
+		done("Erased. Their name and address are gone; what they wrote stays under \"Former member\".")
+	default:
+		s.notFound(w)
+	}
+}
+
+func (s *site) ownerCount(ctx context.Context, l listcore.List) int {
+	subs, err := s.App.Store.Members(ctx, l.ID)
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, x := range subs {
+		if x.Sub.Role == listcore.RoleOwner && x.Sub.Active {
+			n++
+		}
+	}
+	return n
+}
+
+func (s *site) memberAdd(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
+	email, ok := listcore.ParseAddress(r.PostFormValue("email"))
+	if !ok {
+		s.renderMembers(w, r, p, l, me, http.StatusBadRequest, "", "That doesn't look like an email address.")
+		return
+	}
+	name := listcore.CleanName(r.PostFormValue("name"))
+	if name == "" {
+		name, _, _ = strings.Cut(email, "@")
+	}
+	if _, err := s.App.Store.AddMember(r.Context(), l.ID, listcore.Member{Email: email, DisplayName: name}, listcore.RoleMember, l.DefaultMode); err != nil {
+		s.renderMembers(w, r, p, l, me, http.StatusBadRequest, "", "They already have a record on this list. If they left, they can rejoin from your sign-up form.")
+		return
+	}
+	s.renderMembers(w, r, p, l, me, http.StatusOK, "Added "+email, "")
+}
+
+func (s *site) memberData(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
+	id, ok := s.memberID(r)
+	if !ok {
+		s.notFound(w)
+		return
+	}
+	if _, err := s.App.Store.SubscriberByMemberID(r.Context(), l.ID, id); err != nil {
+		s.notFound(w)
+		return
+	}
+	b, err := s.App.Admin.MemberJSON(r.Context(), id)
+	if err != nil {
+		s.serverError(w)
+		return
+	}
+	s.download(w, "application/json", "member-data.json", b)
+}
+
+func (s *site) membersCSV(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
+	var b strings.Builder
+	if err := s.App.Admin.ExportCSV(r.Context(), l, &b); err != nil {
+		s.serverError(w)
+		return
+	}
+	s.download(w, "text/csv; charset=utf-8", l.Slug+"-members.csv", []byte(b.String()))
+}
+
+// ---- admin: moderation ----
+
+type heldRow struct {
+	ID                                   int64
+	Subject, Reason, From, When, Preview string
+	Attachments                          string
+}
+
+type moderationView struct{ Held []heldRow }
+
+var holdReasons = map[string]string{
+	"non_member": "not a member", "auth_failed": "sender not verified", "not_permitted": "not allowed to post",
+	"rate_limited": "too many posts", "first_posts": "new member's first posts", "attachment_too_large": "attachment too big",
+	"blocked_attachment_type": "blocked file type", "inline_too_large": "images too big", "ambiguous_from": "unclear sender",
+}
+
+func (s *site) moderationPage(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
+	s.renderModeration(w, r, p, l, me, http.StatusOK, "", "")
+}
+
+func (s *site) renderModeration(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber, status int, notice, problem string) {
+	held, err := s.App.Store.HeldMessages(r.Context(), l.ID)
+	if err != nil {
+		s.logf("held", "err", err)
+		s.serverError(w)
+		return
+	}
+	var v moderationView
+	loc := l.Location()
+	for _, m := range held {
+		reason := holdReasons[m.HoldReason]
+		if reason == "" {
+			reason = m.HoldReason
+		}
+		from := m.FromEmail
+		if n := strings.TrimSpace(m.FromName); n != "" {
+			from = n + " <" + m.FromEmail + ">"
+		}
+		text := m.Text
+		if strings.TrimSpace(text) == "" && m.HTML != "" {
+			text = listcore.PlainFromHTML(m.HTML)
+		}
+		preview := strings.TrimSpace(listcore.TrimQuotes(text))
+		if rs := []rune(preview); len(rs) > 400 {
+			preview = string(rs[:400]) + "…"
+		}
+		row := heldRow{ID: m.ID, Subject: subjectOf(m), Reason: reason, From: from, When: m.ReceivedAt.In(loc).Format("Mon 2 Jan, 15:04"), Preview: preview}
+		if n := len(m.Attachments); n > 0 {
+			row.Attachments = fmt.Sprintf("%d attachment%s", n, map[bool]string{true: "", false: "s"}[n == 1])
+		}
+		v.Held = append(v.Held, row)
+	}
+	pg := s.page(p, l, s.adminNav(l, me, "moderation"), v)
+	pg.Notice, pg.Err = notice, problem
+	s.r.app(w, status, "admin_moderation", pg)
+}
+
+func (s *site) moderationAction(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
+	id, ok := s.memberID(r)
+	if !ok {
+		s.notFound(w)
+		return
+	}
+	ctx := r.Context()
+	var err error
+	var done string
+	switch r.PathValue("action") {
+	case "approve":
+		err, done = s.App.Mod.Approve(ctx, l.ID, id), "Approved: it's on its way to the list"
+	case "reject":
+		err, done = s.App.Mod.Reject(ctx, l.ID, id), "Rejected and deleted"
+	case "block":
+		err, done = s.App.Mod.Block(ctx, l.ID, id), "Rejected, and that sender is blocked from now on"
+	default:
+		s.notFound(w)
+		return
+	}
+	switch {
+	case errors.Is(err, listcore.ErrNotFound):
+		s.renderModeration(w, r, p, l, me, http.StatusOK, "", "Someone else already dealt with that post.")
+	case err != nil:
+		s.logf("moderate", "err", err)
+		s.serverError(w)
+	default:
+		s.renderModeration(w, r, p, l, me, http.StatusOK, done, "")
+	}
+}
+
+// ---- admin: import ----
+
+type importView struct {
+	Max    int
+	Report *listcore.ImportReport
+	Mailed int
+}
+
+func (s *site) importPage(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
+	s.r.app(w, http.StatusOK, "admin_import", s.page(p, l, s.adminNav(l, me, "import"), importView{Max: listcore.MaxImportRows}))
+}
+
+func (s *site) importPost(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
+	view := func(status int, v importView, problem string) {
+		pg := s.page(p, l, s.adminNav(l, me, "import"), v)
+		pg.Err = problem
+		s.r.app(w, status, "admin_import", pg)
+	}
+	f, _, err := r.FormFile("file")
+	if err != nil {
+		view(http.StatusBadRequest, importView{Max: listcore.MaxImportRows}, "Choose a CSV file first.")
+		return
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxImportBytes+1))
+	if err != nil || len(data) > maxImportBytes {
+		view(http.StatusRequestEntityTooLarge, importView{Max: listcore.MaxImportRows}, "That file is too large. Split it into smaller ones.")
+		return
+	}
+	reconfirm := r.PostFormValue("reconfirm") != ""
+	rep, err := s.App.Admin.ImportCSV(r.Context(), l, strings.NewReader(string(data)), listcore.ImportOptions{Reconfirm: reconfirm})
+	if err != nil {
+		view(http.StatusBadRequest, importView{Max: listcore.MaxImportRows}, capitalise(err.Error())+".")
+		return
+	}
+	v := importView{Max: listcore.MaxImportRows, Report: &rep}
+	if reconfirm && len(rep.Pending) > 0 {
+		if v.Mailed, err = s.App.Admin.SendReconfirmations(r.Context(), l); err != nil {
+			s.logf("reconfirm", "err", err)
+		}
+	}
+	view(http.StatusOK, v, "")
+}
+
+// ---- admin: settings, digests, DNS ----
+
+type choice struct {
+	Value, Label string
+	Selected     bool
+}
+
+type settingsView struct {
+	F                                                                      listcore.List
+	AttachmentMB                                                           int64
+	Joins, Posts, NonMembers, DefaultModes, AllowedModes, Weekdays, Images []choice
+	Snippet                                                                string
+}
+
+func pick(cur string, opts ...string) []choice {
+	var out []choice
+	for i := 0; i+1 < len(opts); i += 2 {
+		out = append(out, choice{Value: opts[i], Label: opts[i+1], Selected: opts[i] == cur})
+	}
+	return out
+}
+
+func (s *site) settingsView(l listcore.List) settingsView {
+	v := settingsView{F: l, AttachmentMB: l.MaxAttachmentBytes >> 20}
+	v.Joins = pick(string(l.JoinPolicy), "invite_only", "Invite only: the sign-up form is off", "approval", "Anyone can ask; an organiser approves", "open", "Anyone can join after confirming their email")
+	v.Posts = pick(string(l.PostPolicy), "any_member", "Any member", "approved_posters", "Only members you've allowed", "moderators_only", "Only moderators and owners (announcements)")
+	v.NonMembers = pick(string(l.NonMemberPolicy), "reject", "Rejected", "hold", "Held for a moderator", "accept", "Accepted if the sender is verified")
+	v.DefaultModes = pick(string(l.DefaultMode), "all", modeLabel("all"), "daily", modeLabel("daily"), "weekly", modeLabel("weekly"), "web_only", modeLabel("web_only"))
+	for _, m := range []listcore.DeliveryMode{listcore.ModeAll, listcore.ModeDaily, listcore.ModeWeekly, listcore.ModeWebOnly} {
+		v.AllowedModes = append(v.AllowedModes, choice{Value: string(m), Label: modeLabel(m), Selected: l.Allows(m)})
+	}
+	v.Weekdays = pick(strconv.Itoa(l.DigestWeekday), "1", "Monday", "2", "Tuesday", "3", "Wednesday", "4", "Thursday", "5", "Friday", "6", "Saturday", "0", "Sunday")
+	v.Images = pick(string(l.RemoteImages), "block", "Blocked (recommended)", "allow", "Allowed")
+	base := strings.TrimRight(s.App.BaseURL, "/")
+	v.Snippet = fmt.Sprintf(`<form method="post" action="%s/lists/%s/subscribe">
+  <label>Email <input type="email" name="email" required></label>
+  <label>Name <input type="text" name="name"></label>
+  <label><input type="checkbox" name="consent" value="1" required> I agree to the privacy notice</label>
+  <input type="text" name="website" tabindex="-1" autocomplete="off" hidden>
+  <button type="submit">Join</button>
+</form>`, base, l.Slug)
+	return v
+}
+
+func (s *site) settingsPage(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
+	pg := s.page(p, l, s.adminNav(l, me, "settings"), s.settingsView(l))
+	s.r.app(w, http.StatusOK, "admin_settings", pg)
+}
+
+func atoi(r *http.Request, name string, def, min, max int) (int, bool) {
+	v := strings.TrimSpace(r.PostFormValue(name))
+	if v == "" {
+		return def, true
+	}
+	n, err := strconv.Atoi(v)
+	return n, err == nil && n >= min && n <= max
+}
+
+func (s *site) settingsPost(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
+	n := l
+	bad := func(msg string) {
+		pg := s.page(p, n, s.adminNav(l, me, "settings"), s.settingsView(n))
+		pg.Err = msg
+		s.r.app(w, http.StatusBadRequest, "admin_settings", pg)
+	}
+	if name := listcore.CleanName(r.PostFormValue("name")); name != "" {
+		n.Name = name
+	} else {
+		bad("The list needs a name.")
+		return
+	}
+	n.JoinPolicy = listcore.JoinPolicy(r.PostFormValue("join_policy"))
+	n.PostPolicy = listcore.PostPolicy(r.PostFormValue("post_policy"))
+	n.NonMemberPolicy = listcore.NonMemberPolicy(r.PostFormValue("non_member_policy"))
+	n.DefaultMode = listcore.DeliveryMode(r.PostFormValue("default_mode"))
+	n.RemoteImages = listcore.RemoteImages(r.PostFormValue("remote_images"))
+	switch n.JoinPolicy {
+	case listcore.JoinOpen, listcore.JoinApproval, listcore.JoinInviteOnly:
+	default:
+		bad("Choose how people join.")
+		return
+	}
+	switch n.PostPolicy {
+	case listcore.PostAnyMember, listcore.PostApprovedPosters, listcore.PostModeratorsOnly:
+	default:
+		bad("Choose who can post.")
+		return
+	}
+	switch n.NonMemberPolicy {
+	case listcore.NonMemberReject, listcore.NonMemberHold, listcore.NonMemberAccept:
+	default:
+		bad("Choose what happens to posts from non-members.")
+		return
+	}
+	switch n.RemoteImages {
+	case listcore.RemoteImagesBlock, listcore.RemoteImagesAllow:
+	default:
+		bad("Choose how to treat remote images.")
+		return
+	}
+	n.AllowedModes = nil
+	for _, m := range r.PostForm["allowed"] {
+		switch dm := listcore.DeliveryMode(m); dm {
+		case listcore.ModeAll, listcore.ModeDaily, listcore.ModeWeekly, listcore.ModeWebOnly:
+			n.AllowedModes = append(n.AllowedModes, dm)
+		}
+	}
+	if !n.Allows(n.DefaultMode) {
+		bad("The mode for new members must be one members are allowed to choose.")
+		return
+	}
+	notice := strings.TrimSpace(strings.ReplaceAll(r.PostFormValue("privacy_notice"), "\r\n", "\n"))
+	if len(notice) > 4000 {
+		bad("The privacy notice is too long (4000 characters at most).")
+		return
+	}
+	if notice != strings.TrimSpace(l.PrivacyNotice) {
+		n.PrivacyNotice = notice
+		n.NoticeVersion = l.NoticeVersion + 1
+	}
+	if (n.JoinPolicy == listcore.JoinOpen || n.JoinPolicy == listcore.JoinApproval) && strings.TrimSpace(n.PrivacyNotice) == "" {
+		bad("Write a privacy notice before opening the list to sign-ups: people must see it before they confirm.")
+		return
+	}
+	if _, err := time.LoadLocation(strings.TrimSpace(r.PostFormValue("timezone"))); err != nil || strings.TrimSpace(r.PostFormValue("timezone")) == "" {
+		bad("That isn't a timezone name. Try something like Europe/London.")
+		return
+	}
+	n.Timezone = strings.TrimSpace(r.PostFormValue("timezone"))
+	var ok bool
+	if n.DigestHour, ok = atoi(r, "digest_hour", l.DigestHour, 0, 23); !ok {
+		bad("The digest hour is 0 to 23.")
+		return
+	}
+	if n.DigestWeekday, ok = atoi(r, "digest_weekday", l.DigestWeekday, 0, 6); !ok {
+		bad("Choose a day for the weekly digest.")
+		return
+	}
+	if n.HeldDays, ok = atoi(r, "held_days", l.HeldDays, 1, 365); !ok {
+		bad("Held posts are kept for 1 to 365 days.")
+		return
+	}
+	if n.ModerateFirstN, ok = atoi(r, "moderate_first_n", l.ModerateFirstN, 0, 100); !ok {
+		bad("Holding first posts: 0 to 100.")
+		return
+	}
+	mb, ok := atoi(r, "max_attachment_mb", int(l.MaxAttachmentBytes>>20), 0, 25)
+	if !ok {
+		bad("The largest attachment is 0 to 25 MB.")
+		return
+	}
+	n.MaxAttachmentBytes = int64(mb) << 20
+	if n.MaxPostsPerSenderPerHour, ok = atoi(r, "max_per_sender", l.MaxPostsPerSenderPerHour, 1, 1000); !ok {
+		bad("Posts per member per hour: 1 to 1000.")
+		return
+	}
+	if n.MaxPostsPerListPerHour, ok = atoi(r, "max_per_list", l.MaxPostsPerListPerHour, 1, 10000); !ok {
+		bad("Posts per list per hour: 1 to 10000.")
+		return
+	}
+	n.SubjectTag = strings.TrimSpace(listcore.CleanName(r.PostFormValue("subject_tag")))
+	n.ArchivePublic = r.PostFormValue("archive_public") != ""
+	n.QuoteTrimLive = r.PostFormValue("quote_trim_live") != ""
+	if err := s.App.Store.UpdateList(r.Context(), n); err != nil {
+		s.logf("settings", "err", err)
+		s.serverError(w)
+		return
+	}
+	pg := s.page(p, n, s.adminNav(n, me, "settings"), s.settingsView(n))
+	pg.Notice = "Saved"
+	s.r.app(w, http.StatusOK, "admin_settings", pg)
+}
+
+func (s *site) digestSend(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
+	n, err := s.App.Digest.SendNow(r.Context(), l.ID)
+	if err != nil {
+		s.logf("digest now", "err", err)
+		s.serverError(w)
+		return
+	}
+	s.renderMembers(w, r, p, l, me, http.StatusOK, fmt.Sprintf("%d digest email%s sent", n, map[bool]string{true: "", false: "s"}[n == 1]), "")
+}
+
+type dnsView struct {
+	Domain string
+	Items  []listcore.DNSItem
+}
+
+func (s *site) dnsPage(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
+	var res listcore.Resolver = net.DefaultResolver
+	if s.App.Resolver != nil {
+		res = s.App.Resolver
+	}
+	v := dnsView{Domain: l.Domain(), Items: listcore.CheckDNS(ctx, res, l.Domain(), s.App.DNS)}
+	s.r.app(w, http.StatusOK, "admin_dns", s.page(p, l, s.adminNav(l, me, "dns"), v))
+}

@@ -1,0 +1,15 @@
+{{define "title"}}Archive: {{.List.Name}}{{end}}
+{{define "content"}}
+<h1>Archive</h1>
+<form class="search" method="get" action="/lists/{{.List.Slug}}/archive" role="search">
+<label class="sr" for="q">Search the archive</label>
+<input id="q" name="q" type="search" value="{{.D.Query}}" maxlength="200" placeholder="Search the archive">
+<button class="btn-small" type="submit">Search</button>
+</form>
+{{if .D.Query}}<p class="count">{{len .D.Threads}} result{{if ne (len .D.Threads) 1}}s{{end}} for "{{.D.Query}}"</p>{{end}}
+<ul class="threads">
+{{range .D.Threads}}<li><a href="/lists/{{$.List.Slug}}/archive/{{.ID}}">{{.Subject}}</a>
+<span class="count">{{.Who}} &middot; {{.When}}{{if .Replies}} &middot; {{.Replies}} repl{{if eq .Replies 1}}y{{else}}ies{{end}}{{end}}</span></li>
+{{else}}<li>{{if .D.Query}}Nothing matched.{{else}}No messages yet.{{end}}</li>{{end}}
+</ul>
+{{end}}

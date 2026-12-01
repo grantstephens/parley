@@ -124,6 +124,8 @@ type Store interface {
 	// member as inactive.
 	SuppressMember(ctx context.Context, email, reason string) error
 
+	// AddMember adds a member an organiser vouches for (consent recorded as admin-added).
+	AddMember(ctx context.Context, listID int64, m Member, role Role, mode DeliveryMode) (Subscriber, error)
 	Lists(ctx context.Context) ([]List, error)
 	SetMode(ctx context.Context, listID, memberID int64, mode DeliveryMode) error
 	SetRole(ctx context.Context, listID, memberID int64, role Role) error

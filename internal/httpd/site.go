@@ -18,6 +18,8 @@ type Site struct {
 	// TrustHeader names the proxy-set header holding the visitor's IP.
 	TrustHeader string
 	Log         *slog.Logger
+	// App, when set, adds sign-in, the member area, the archive and the admin.
+	App *App
 }
 
 type site struct {
@@ -41,6 +43,9 @@ func NewSite(s Site) (http.Handler, error) {
 	mux.HandleFunc("GET /m/{token}", h.managePage)
 	mux.HandleFunc("POST /m/{token}", h.manage)
 	mux.HandleFunc("GET /static/site.css", h.css)
+	if h.App != nil {
+		h.registerApp(mux)
+	}
 	return mux, nil
 }
 

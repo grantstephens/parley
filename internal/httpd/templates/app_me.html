@@ -1,0 +1,43 @@
+{{define "title"}}Your lists{{end}}
+{{define "content"}}
+<h1>Your lists</h1>
+<p class="fine">Signed in as {{.Member.Email}}</p>
+{{range .D.Lists}}
+<section class="card-flat">
+<h2>{{.Name}}{{if .Pending}} <span class="pill pill-sun">waiting for approval</span>{{end}}{{if .Suppressed}} <span class="pill pill-bad">not receiving</span>{{end}}</h2>
+{{if .Active}}
+<form method="post" action="/me/lists/{{.Slug}}/mode" class="inline-form">
+<input type="hidden" name="csrf" value="{{$.CSRF}}">
+<div class="field"><label for="mode-{{.Slug}}">How you get email</label>
+<select id="mode-{{.Slug}}" name="mode">{{$cur := .Mode}}{{range .Modes}}<option value="{{.Value}}"{{if eq .Value $cur}} selected{{end}}>{{.Label}}</option>{{end}}</select></div>
+<button class="btn-small" type="submit">Save</button>
+</form>
+<p>{{if .ArchiveURL}}<a href="{{.ArchiveURL}}">Read the archive</a>{{end}}</p>
+<form method="post" action="/me/lists/{{.Slug}}/leave"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn-small" type="submit">Leave this list</button></form>
+{{end}}
+</section>
+{{else}}<p>You aren't on any list.</p>{{end}}
+
+<h2>Your details</h2>
+<form method="post" action="/me/profile" class="card-flat">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<div class="form-grid">
+<div class="field"><label for="name">Name other members see</label><input id="name" name="name" type="text" maxlength="100" value="{{.Member.DisplayName}}"></div>
+<div class="check"><input id="show" name="show_address" type="checkbox" value="1"{{if .Member.ShowAddress}} checked{{end}}><label for="show">Show my email address to other members<span class="hint">Organisers can always see it.</span></label></div>
+</div>
+<button class="btn-small" type="submit">Save details</button>
+</form>
+
+<h2>Other addresses you post from</h2>
+<p class="fine">Mail from an address we don't know is held for a moderator. Add the ones you use so your posts go straight through. We email each one to check it's yours.</p>
+<ul>{{range .D.Alts}}<li>{{.}}
+<form method="post" action="/me/alt/remove" class="row-actions"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="address" value="{{.}}"><button class="btn-small" type="submit">Remove</button></form></li>{{else}}<li>None yet.</li>{{end}}</ul>
+<form method="post" action="/me/alt" class="inline-form">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<div class="field"><label for="alt">Add an address</label><input id="alt" name="address" type="email" maxlength="254"></div>
+<button class="btn-small" type="submit">Send confirmation</button>
+</form>
+
+<h2>Your data</h2>
+<p><a href="/me/data">Download everything we hold about you</a> (a JSON file).</p>
+{{end}}

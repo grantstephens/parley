@@ -26,7 +26,7 @@ func sampleData() Page {
 	}
 }
 
-var allPages = []string{"confirm", "confirmed", "unsub", "unsubscribed", "manage", "checkemail", "closed", "invalid", "formerror"}
+var allPages = []string{"confirm", "confirmed", "unsub", "unsubscribed", "manage", "checkemail", "closed", "invalid", "formerror", "signin", "signinsent", "signinbutton", "alt", "alted"}
 
 func renderTo(t *testing.T, r *renderer, name string, d Page) *httptest.ResponseRecorder {
 	t.Helper()

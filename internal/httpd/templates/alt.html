@@ -1,0 +1,11 @@
+{{define "title"}}Confirm this address{{end}}
+{{define "content"}}
+<h1>Confirm this address</h1>
+<p>A member asked to post from this address as well:</p>
+<p class="addr">{{.Email}}</p>
+<p>Their posts from it will then be recognised as theirs instead of being held for a moderator.</p>
+<form method="post">
+<button class="btn btn-primary" type="submit">Confirm address</button>
+</form>
+<p class="fine">Not yours? Ignore the email and nothing happens.</p>
+{{end}}

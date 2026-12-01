@@ -1,0 +1,28 @@
+{{define "layout"}}<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{{if not .Index}}<meta name="robots" content="noindex">{{end}}
+<title>{{template "title" .}}</title>
+<link rel="stylesheet" href="/static/site.css">
+</head>
+<body>
+<header class="topbar">
+<a class="brand" href="{{if .Member}}/me{{else}}/signin{{end}}">{{if .List.Name}}{{.List.Name}}{{else}}Parley{{end}}</a>
+<nav aria-label="Main"><ul class="nav">
+{{range .Nav}}<li><a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a></li>
+{{end}}</ul></nav>
+<ul class="nav nav-end">
+{{if .Member}}<li><form method="post" action="/signout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Sign out</button></form></li>
+{{else}}<li><a href="/signin">Sign in</a></li>{{end}}
+</ul>
+</header>
+<main class="page">
+{{if .Notice}}<p><span class="pill pill-ok">{{.Notice}}</span></p>{{end}}
+{{if .Err}}<p class="problem">Problem: {{.Err}}</p>{{end}}
+{{template "content" .}}
+</main>
+<footer>Powered by <a href="{{.Source}}" rel="noopener noreferrer">Parley</a> (open source, AGPL-3.0)</footer>
+</body>
+</html>{{end}}

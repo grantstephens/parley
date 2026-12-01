@@ -1,0 +1,43 @@
+{{define "title"}}Members{{end}}
+{{define "content"}}
+<h1>Members <span class="count">{{.D.Active}} active of {{len .D.Rows}}</span></h1>
+<table class="rows">
+<thead><tr><th>Member</th><th>Gets email</th><th>Actions</th></tr></thead>
+<tbody>
+{{range .D.Rows}}
+<tr>
+<td><span class="who">{{.Name}}</span><span class="sub">{{.Email}}</span>
+{{if .NeedsApproval}}<span class="pill pill-sun">waiting for approval</span>{{end}}
+{{if .NeedsConfirm}}<span class="pill pill-sun">not yet confirmed</span>{{end}}
+{{if .Suppressed}}<span class="pill pill-bad">not receiving</span>{{end}}
+{{if .IsStaff}}<span class="pill">{{.Role}}</span>{{end}}
+{{if .Left}}<span class="pill">left</span>{{end}}</td>
+<td>{{.Mode}}{{if .Unverified}}<span class="sub">consent from an import</span>{{end}}</td>
+<td><div class="row-actions">
+{{if .NeedsApproval}}<form method="post" action="/admin/{{$.List.Slug}}/members/{{.ID}}/approve"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn-small" type="submit">Approve</button></form>{{end}}
+{{if .Suppressed}}<form method="post" action="/admin/{{$.List.Slug}}/members/{{.ID}}/unsuppress"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn-small" type="submit">Try again</button></form>{{end}}
+{{if $.D.IsOwner}}
+<form method="post" action="/admin/{{$.List.Slug}}/members/{{.ID}}/role"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+<label class="sr" for="role-{{.ID}}">Role</label>
+<select id="role-{{.ID}}" name="role">{{$r := .Role}}{{range $.D.Roles}}<option value="{{.}}"{{if eq . $r}} selected{{end}}>{{.}}</option>{{end}}</select>
+<button class="btn-small" type="submit">Set</button></form>
+{{end}}
+<a class="btn-small" href="/admin/{{$.List.Slug}}/members/{{.ID}}/data">Data</a>
+{{if not .Left}}<form method="post" action="/admin/{{$.List.Slug}}/members/{{.ID}}/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn-small" type="submit">Remove</button></form>{{end}}
+{{if $.D.IsOwner}}<form method="post" action="/admin/{{$.List.Slug}}/members/{{.ID}}/erase"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+<input id="erase-{{.ID}}" name="confirm" type="checkbox" value="yes"><label for="erase-{{.ID}}">sure</label>
+<button class="btn-small" type="submit">Erase</button></form>{{end}}
+</div></td>
+</tr>
+{{end}}
+</tbody></table>
+
+<h2>Add a member</h2>
+<form method="post" action="/admin/{{.List.Slug}}/members/add" class="card-flat inline-form">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<div class="field"><label for="add-email">Email address</label><input id="add-email" name="email" type="email" required></div>
+<div class="field"><label for="add-name">Name</label><input id="add-name" name="name" type="text" maxlength="100"></div>
+<button class="btn btn-primary" type="submit">Add member</button>
+</form>
+<p class="fine">Adding someone yourself records that you, not they, gave consent. For a list of people who haven't agreed yet, <a href="/admin/{{.List.Slug}}/import">import them and ask them to confirm</a>. <a href="/admin/{{.List.Slug}}/members.csv">Download the list as CSV</a>.</p>
+{{end}}
