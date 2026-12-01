@@ -10,7 +10,7 @@
 <div class="row-actions">
 <form method="post" action="/admin/{{$.List.Slug}}/moderation/{{.ID}}/approve"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn btn-primary btn-small" type="submit">Approve and send</button></form>
 <form method="post" action="/admin/{{$.List.Slug}}/moderation/{{.ID}}/reject"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn-small" type="submit">Reject</button></form>
-<form method="post" action="/admin/{{$.List.Slug}}/moderation/{{.ID}}/block"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn-small" type="submit">Reject and block sender</button></form>
+{{if .CanBlock}}<form method="post" action="/admin/{{$.List.Slug}}/moderation/{{.ID}}/block"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn-small" type="submit">Reject and block sender</button></form>{{end}}
 </div>
 </section>
 {{else}}<p>Nothing is waiting.</p>{{end}}

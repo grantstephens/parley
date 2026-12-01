@@ -325,6 +325,9 @@ func (j *Joiner) Unsubscribe(ctx context.Context, token string, reason UnsubReas
 	if err != nil {
 		return List{}, err
 	}
+	if err := MayLeave(ctx, j.Store, sub); err != nil {
+		return l, err
+	}
 	if err := j.Store.Unsubscribe(ctx, l.ID, sub.Member.ID, reason); err != nil {
 		return l, err
 	}

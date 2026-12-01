@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/mail"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -102,7 +103,7 @@ func BuildDigest(in DigestInput) OutboundMessage {
 	b.WriteString("Change how you get these emails: " + in.ManageURL + "\n")
 	b.WriteString("Unsubscribe: " + in.UnsubURL + "\n")
 
-	last := in.Msgs[len(in.Msgs)-1].ID
+	last := in.Msgs[len(in.Msgs)-1].Seq
 	id := fmt.Sprintf("digest-%d-%d-%d", l.ID, in.To.Member.ID, last)
 	return OutboundMessage{
 		ID:        id,
@@ -140,6 +141,10 @@ type Digester struct {
 	Now     func() time.Time
 	BaseURL string
 	Log     *slog.Logger
+
+	// mu keeps the scheduled run and the admin's "send now" from reading the
+	// same cursor at once and sending overlapping digests.
+	mu sync.Mutex
 }
 
 func (d *Digester) now() time.Time {
@@ -196,6 +201,8 @@ func (d *Digester) SendNow(ctx context.Context, listID int64) (int, error) {
 }
 
 func (d *Digester) runList(ctx context.Context, l List, mode DeliveryMode, upTo time.Time) (int, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	if d.Links == nil {
 		return 0, errors.New("listcore: Digester.Links is not set; refusing to send without unsubscribe links")
 	}
@@ -229,7 +236,7 @@ func (d *Digester) runList(ctx context.Context, l List, mode DeliveryMode, upTo 
 		if len(mine) == 0 {
 			// Nothing to send, but skip past what they posted so it is not re-read forever.
 			if len(msgs) > 0 {
-				if err := d.Store.AdvanceDigest(ctx, l.ID, s.Member.ID, msgs[len(msgs)-1].ID); err != nil {
+				if err := d.Store.AdvanceDigest(ctx, l.ID, s.Member.ID, msgs[len(msgs)-1].Seq); err != nil {
 					return 0, err
 				}
 			}
@@ -250,7 +257,7 @@ func (d *Digester) runList(ctx context.Context, l List, mode DeliveryMode, upTo 
 		batch = append(batch, out)
 		// The cursor advances to the end of everything read, including the
 		// member's own posts, which were skipped.
-		cursors[out.ID] = msgs[len(msgs)-1].ID
+		cursors[out.ID] = msgs[len(msgs)-1].Seq
 		members[out.ID] = s.Member.ID
 	}
 	sent := 0

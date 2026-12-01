@@ -63,7 +63,19 @@ func TestRejectDeletesWithoutTellingAnyone(t *testing.T) {
 
 func TestBlockDeniesTheSenderDeletesTheirHeldPostsAndDropsRepeats(t *testing.T) {
 	f := newFx(t)
-	a, b := f.holdOne("<h1@x>"), f.holdOne("<h2@x>")
+	l := f.list
+	l.NonMemberPolicy = listcore.NonMemberHold
+	f.st.UpdateList(f.ctx, l)
+	hold := func(id string) listcore.IngestResult {
+		in := f.msg("jane@elsewhere.example", id)
+		in.AuthResults = strings.ReplaceAll(f.aligned, "members.example.org", "elsewhere.example")
+		r := f.ingest(in)
+		if r.Disposition != listcore.Held {
+			t.Fatalf("%+v", r)
+		}
+		return r
+	}
+	a, b := hold("<h1@x>"), hold("<h2@x>")
 	mod, _ := f.moderator()
 	if err := mod.Block(f.ctx, f.list.ID, a.MessageID); err != nil {
 		t.Fatal(err)
@@ -71,7 +83,7 @@ func TestBlockDeniesTheSenderDeletesTheirHeldPostsAndDropsRepeats(t *testing.T) 
 	if _, err := f.st.MessageByID(f.ctx, b.MessageID); !errors.Is(err, listcore.ErrNotFound) {
 		t.Fatal("the sender's other held post survived a block")
 	}
-	r := f.ingest(f.msg("JANE@members.example.org", "<again@x>"))
+	r := f.ingest(f.msg("JANE@elsewhere.example", "<again@x>"))
 	if r.Disposition != listcore.Dropped || r.Reason != "denied" {
 		t.Fatalf("%+v", r)
 	}
@@ -161,5 +173,53 @@ func TestHeldPostsExpireAfterTheListsHeldDays(t *testing.T) {
 	}
 	if _, err := f.st.MessageByID(f.ctx, r.MessageID); !errors.Is(err, listcore.ErrNotFound) {
 		t.Fatal("still there")
+	}
+}
+
+func TestBlockIsRefusedForAnUnverifiedSenderWhoMayBeAForgeryOfAMember(t *testing.T) {
+	f := newFx(t)
+	r := f.holdOne("<forged@x>") // held as auth_failed, From is Jane's real address
+	mod, _ := f.moderator()
+	if err := mod.Block(f.ctx, f.list.ID, r.MessageID); !errors.Is(err, listcore.ErrCannotBlock) {
+		t.Fatalf("err = %v", err)
+	}
+	if ok, _ := f.st.IsDenied(f.ctx, f.list.ID, "jane@members.example.org"); ok {
+		t.Fatal("a real member was put on the deny list")
+	}
+	if _, err := f.st.MessageByID(f.ctx, r.MessageID); err != nil {
+		t.Fatal("a refused block deleted the post")
+	}
+}
+
+func TestOneBadModeratorAddressDoesNotRepeatTheNoticeToTheOthersEveryMinute(t *testing.T) {
+	f := newFx(t)
+	f.st.AddMember(f.ctx, f.list.ID, listcore.Member{Email: "mod2@members.example.org", DisplayName: "Mod Two"}, listcore.RoleModerator, listcore.ModeAll)
+	f.holdOne("<h1@x>")
+	mod, fk := f.moderator()
+	fk.FailNext(1) // the first moderator's address is rejected
+	mod.Notify(f.ctx)
+	if len(fk.Sent()) != 1 {
+		t.Fatalf("first round sent %d", len(fk.Sent()))
+	}
+	for i := 0; i < 3; i++ {
+		*f.now = f.now.Add(time.Minute)
+		mod.Notify(f.ctx)
+	}
+	if len(fk.Sent()) != 1 {
+		t.Fatalf("the other moderator was mailed %d times in four minutes", len(fk.Sent()))
+	}
+}
+
+func TestNoticeCountsEverythingStillHeldNotJustWhatIsNew(t *testing.T) {
+	f := newFx(t)
+	f.holdOne("<h1@x>")
+	mod, fk := f.moderator()
+	mod.Notify(f.ctx)
+	*f.now = f.now.Add(2 * time.Hour)
+	f.holdOne("<h2@x>")
+	mod.Notify(f.ctx)
+	sent := fk.Sent()
+	if len(sent) != 2 || !strings.Contains(sent[1].Text, "2 posts waiting") {
+		t.Fatalf("%+v", sent[len(sent)-1].Text)
 	}
 }

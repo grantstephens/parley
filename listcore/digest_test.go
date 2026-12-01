@@ -2,6 +2,7 @@ package listcore_test
 
 import (
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -181,5 +182,51 @@ func TestDigestsRefuseToSendWithoutUnsubscribeLinks(t *testing.T) {
 	d.Links = nil
 	if _, err := d.Run(f.ctx); err == nil {
 		t.Fatal("sent without links")
+	}
+}
+
+func TestAPostApprovedAfterADigestStillReachesDigestMembers(t *testing.T) {
+	f := newFx(t)
+	*f.now = time.Date(2026, 11, 26, 6, 0, 0, 0, time.UTC)
+	held := f.holdOne("<held@x>") // older id, held
+	f.ingest(f.msg("jane@members.example.org", "<later@x>"))
+	*f.now = time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
+	d, fk := f.digester()
+	d.Run(f.ctx) // Carol's cursor moves past both ids
+	mod, _ := f.moderator()
+	if err := mod.Approve(f.ctx, f.list.ID, held.MessageID); err != nil {
+		t.Fatal(err)
+	}
+	*f.now = time.Date(2026, 11, 27, 7, 0, 0, 0, time.UTC)
+	if n, _ := d.Run(f.ctx); n != 1 {
+		t.Fatalf("sent %d, want the approved post in the next digest", n)
+	}
+	last := fk.Sent()[len(fk.Sent())-1]
+	if !strings.Contains(last.Text, "Hello") || strings.Count(last.Text, "\n[") != 1 {
+		t.Fatalf("%s", last.Text)
+	}
+}
+
+func TestSendNowAndTheScheduledRunNeverSendOverlappingDigests(t *testing.T) {
+	f := newFx(t)
+	*f.now = time.Date(2026, 11, 26, 6, 0, 0, 0, time.UTC)
+	f.ingest(f.msg("jane@members.example.org", "<m1@x>"))
+	*f.now = time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
+	d, fk := f.digester()
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			if i%2 == 0 {
+				d.Run(f.ctx)
+			} else {
+				d.SendNow(f.ctx, f.list.ID)
+			}
+		}(i)
+	}
+	wg.Wait()
+	if n := len(fk.Sent()); n != 1 {
+		t.Fatalf("%d digests for one post", n)
 	}
 }

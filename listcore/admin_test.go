@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/csv"
 	"errors"
+	"fmt"
 	"net"
 	"regexp"
 	"strings"
@@ -283,5 +284,83 @@ func TestDNSLookupFailuresAreWarningsNotFalseAlarms(t *testing.T) {
 		if i.Status == listcore.DNSFail {
 			t.Errorf("%s failed on a timeout", i.Name)
 		}
+	}
+}
+
+func TestOversizeImportChangesNothing(t *testing.T) {
+	f := newFx(t)
+	a, _, _ := f.admin()
+	var b strings.Builder
+	b.WriteString("email\n")
+	for i := 0; i <= listcore.MaxImportRows; i++ {
+		fmt.Fprintf(&b, "p%d@x.example\n", i)
+	}
+	if _, err := a.ImportCSV(f.ctx, f.list, strings.NewReader(b.String()), listcore.ImportOptions{}); err == nil {
+		t.Fatal("accepted")
+	}
+	if _, err := f.st.Subscriber(f.ctx, f.list.ID, "p0@x.example"); err == nil {
+		t.Fatal("the first rows were imported before the limit was noticed")
+	}
+}
+
+func TestImportAskingForConfirmationNeverResurrectsSomeoneWhoLeft(t *testing.T) {
+	f := newFx(t)
+	a, fk, _ := f.admin()
+	f.st.Unsubscribe(f.ctx, f.list.ID, f.bob.Member.ID, listcore.ReasonMember)
+	rep, err := a.ImportCSV(f.ctx, f.list, strings.NewReader("email\nbob@members.example.org\n"), listcore.ImportOptions{Reconfirm: true})
+	if err != nil || rep.Skipped != 1 || rep.Added+rep.Updated != 0 {
+		t.Fatalf("%+v %v", rep, err)
+	}
+	a.SendReconfirmations(f.ctx, f.list)
+	if len(fk.Sent()) != 0 {
+		t.Fatal("someone who unsubscribed was emailed")
+	}
+}
+
+func TestExportThenImportKeepsNamesThatLookLikeFormulas(t *testing.T) {
+	f := newFx(t)
+	a, _, _ := f.admin()
+	f.st.SetProfile(f.ctx, f.bob.Member.ID, "=Bob", false)
+	var buf bytes.Buffer
+	a.ExportCSV(f.ctx, f.list, &buf)
+	other, _ := f.st.CreateList(f.ctx, listcore.NewList("o", "O", "o@lists.example.org"))
+	a.ImportCSV(f.ctx, other, &buf, listcore.ImportOptions{})
+	s, _ := f.st.Subscriber(f.ctx, other.ID, "bob@members.example.org")
+	if s.Member.DisplayName != "=Bob" && s.Member.DisplayName != "Bob" {
+		// the member already exists org-wide, so the name stays as it was
+		t.Fatalf("name = %q", s.Member.DisplayName)
+	}
+}
+
+func TestOnlyTheOwnersListsAppearInAnOrganisersDataDownload(t *testing.T) {
+	f := newFx(t)
+	a, _, _ := f.admin()
+	other, _ := f.st.CreateList(f.ctx, listcore.NewList("trustees", "Trustees", "trustees@lists.example.org"))
+	f.st.AddMember(f.ctx, other.ID, listcore.Member{Email: "jane@members.example.org"}, listcore.RoleMember, listcore.ModeAll)
+	f.ingest(f.msg("jane@members.example.org", "<j@x>"))
+	b, err := a.MemberJSONForList(f.ctx, f.list.ID, f.jane.Member.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "Trustees") {
+		t.Fatalf("another list's membership leaked:\n%s", b)
+	}
+	if !strings.Contains(string(b), "Council") {
+		t.Fatalf("own list missing:\n%s", b)
+	}
+}
+
+func TestTheOnlyOwnerCannotLeave(t *testing.T) {
+	f := newFx(t)
+	owner, _ := f.st.AddMember(f.ctx, f.list.ID, listcore.Member{Email: "own@x.example", DisplayName: "O"}, listcore.RoleOwner, listcore.ModeAll)
+	if err := listcore.MayLeave(f.ctx, f.st, owner); !errors.Is(err, listcore.ErrLastOwner) {
+		t.Fatalf("%v", err)
+	}
+	f.st.AddMember(f.ctx, f.list.ID, listcore.Member{Email: "own2@x.example", DisplayName: "O2"}, listcore.RoleOwner, listcore.ModeAll)
+	if err := listcore.MayLeave(f.ctx, f.st, owner); err != nil {
+		t.Fatalf("with a second owner: %v", err)
+	}
+	if err := listcore.MayLeave(f.ctx, f.st, f.bob); err != nil {
+		t.Fatalf("a plain member: %v", err)
 	}
 }

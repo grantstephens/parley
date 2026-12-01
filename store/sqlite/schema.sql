@@ -72,9 +72,11 @@ CREATE TABLE IF NOT EXISTS messages (
   disposition TEXT NOT NULL,
   hold_reason TEXT NOT NULL DEFAULT '',
   aligned INTEGER NOT NULL DEFAULT 0,
-  received_at INTEGER NOT NULL
+  received_at INTEGER NOT NULL,
+  seq INTEGER NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX IF NOT EXISTS messages_original ON messages (list_id, original_message_id);
+CREATE INDEX IF NOT EXISTS messages_seq ON messages (list_id, seq);
 CREATE INDEX IF NOT EXISTS messages_ours ON messages (list_id, our_message_id);
 CREATE INDEX IF NOT EXISTS messages_accepted ON messages (list_id, disposition, received_at);
 

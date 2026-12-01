@@ -772,3 +772,83 @@ func TestSessionCookiesAreHostPrefixedOverHTTPS(t *testing.T) {
 		t.Fatalf("plain-http dev cookies: %v", names)
 	}
 }
+
+func TestOrganisersCanOnlyDownloadTheirOwnListsDataAboutAMember(t *testing.T) {
+	e := newAppEnv(t)
+	ctx := context.Background()
+	other, _ := e.st.CreateList(ctx, listcore.NewList("trustees", "Trustees", "trustees@lists.example.org"))
+	e.st.AddMember(ctx, other.ID, listcore.Member{Email: "mem@example.org"}, listcore.RoleMember, listcore.ModeAll)
+	path := fmt.Sprintf("/admin/club/members/%d/data", e.member.Member.ID)
+	if r := e.signIn("mod@example.org").get(path); r.Code != 404 {
+		t.Fatalf("a moderator downloaded personal data: %d", r.Code)
+	}
+	r := e.signIn("owner@example.org").get(path)
+	if r.Code != 200 || strings.Contains(r.Body, "Trustees") || !strings.Contains(r.Body, "The Club") {
+		t.Fatalf("%d\n%s", r.Code, r.Body)
+	}
+}
+
+func TestOnlyAnOwnerCanRestartDeliveryAndNeverAfterASpamComplaint(t *testing.T) {
+	e := newAppEnv(t)
+	ctx := context.Background()
+	e.st.SuppressMember(ctx, "mem@example.org", "hard bounce")
+	path := fmt.Sprintf("/admin/club/members/%d/unsuppress", e.member.Member.ID)
+	if r := e.signIn("mod@example.org").act(path, nil); r.Code != 400 {
+		t.Fatalf("moderator: %d", r.Code)
+	}
+	if ok, _ := e.st.IsSuppressed(ctx, "mem@example.org"); !ok {
+		t.Fatal("a moderator cleared a suppression")
+	}
+	owner := e.signIn("owner@example.org")
+	if r := owner.act(path, nil); r.Code != 200 {
+		t.Fatalf("owner: %d", r.Code)
+	}
+	e.st.SuppressMember(ctx, "mem@example.org", "complaint")
+	if r := owner.act(path, nil); r.Code != 400 || !strings.Contains(r.Body, "marked a message as spam") {
+		t.Fatalf("complaint: %d", r.Code)
+	}
+	if ok, _ := e.st.IsSuppressed(ctx, "mem@example.org"); !ok {
+		t.Fatal("a spam complaint was overridden")
+	}
+}
+
+func TestTheOnlyOwnerCannotLeaveByAnyRoute(t *testing.T) {
+	e := newAppEnv(t)
+	owner := e.signIn("owner@example.org")
+	if r := owner.act("/me/lists/club/leave", nil); r.Code != 400 || !strings.Contains(r.Body, "only owner") {
+		t.Fatalf("%d", r.Code)
+	}
+	tok := regexp.MustCompile(`/u/[A-Za-z0-9_.\-]+`).FindString(unsubLink(e))
+	anon := e.client()
+	if r := anon.post(tok, url.Values{}); r.Code != 409 {
+		t.Fatalf("unsubscribe link: %d", r.Code)
+	}
+	if r := anon.post(tok, url.Values{"List-Unsubscribe": {"One-Click"}}); r.Code != 409 {
+		t.Fatalf("one-click: %d", r.Code)
+	}
+	if s, _ := e.st.Subscriber(context.Background(), e.list.ID, "owner@example.org"); !s.Sub.Active {
+		t.Fatal("the only owner left")
+	}
+}
+
+func unsubLink(e *appEnv) string {
+	u, _ := e.pipe.Links(e.owner)
+	_ = u
+	signer, _ := listcore.NewSigner(bytes.Repeat([]byte{8}, 32), nil, nil)
+	return "/u/" + signer.Sign(listcore.Claims{Purpose: listcore.PurposeUnsub, ListID: e.list.ID, MemberID: e.owner.Member.ID})
+}
+
+func TestBlockButtonIsNotOfferedForUnverifiedSenders(t *testing.T) {
+	e := newAppEnv(t)
+	e.list.NonMemberPolicy = listcore.NonMemberHold
+	e.st.UpdateList(context.Background(), e.list)
+	// An unverified post from a member's real address.
+	e.counter++
+	e.pipe.Ingest(context.Background(), listcore.InboundMessage{Recipient: e.list.Address, EnvelopeFrom: "mem@example.org",
+		From: mail.Address{Address: "mem@example.org"}, Subject: "forged", MessageID: "<f@x>", ContentType: "text/plain", Text: "x", AuthResults: ""})
+	mod := e.signIn("mod@example.org")
+	page := mod.get("/admin/club/moderation").Body
+	if !strings.Contains(page, "forged") || strings.Contains(page, "block sender") {
+		t.Fatalf("block offered for an unverified post:\n%s", page)
+	}
+}

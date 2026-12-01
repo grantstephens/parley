@@ -8,6 +8,7 @@
 {{if .D.Report.Problems}}<ul>{{range .D.Report.Problems}}<li>{{.}}</li>{{end}}</ul>{{end}}
 </div>
 {{end}}
+<form method="post" action="/admin/{{.List.Slug}}/import/resend" class="inline-form"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn-small" type="submit">Send the confirmation emails again to anyone still waiting</button></form>
 <form method="post" action="/admin/{{.List.Slug}}/import" enctype="multipart/form-data" class="card-flat">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <div class="field"><label for="file">CSV file</label><input id="file" name="file" type="file" accept=".csv,text/csv" required></div>

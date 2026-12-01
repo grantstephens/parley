@@ -135,7 +135,7 @@ func (s *Store) CreateList(ctx context.Context, l listcore.List) (listcore.List,
 func (s *Store) AddMember(ctx context.Context, listID int64, m listcore.Member, role listcore.Role, mode listcore.DeliveryMode) (listcore.Subscriber, error) {
 	var sub listcore.Subscriber
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, `SELECT id FROM members WHERE lower(email)=lower(?)`, m.Email).Scan(&m.ID)
+		err := tx.QueryRowContext(ctx, `SELECT id FROM members WHERE lower(email)=lower(?) OR id IN (SELECT member_id FROM alt_addresses WHERE email=?)`, m.Email, m.Email).Scan(&m.ID)
 		if errors.Is(err, sql.ErrNoRows) {
 			res, err := tx.ExecContext(ctx, `INSERT INTO members (email, display_name, show_address) VALUES (?,?,?)`,
 				m.Email, m.DisplayName, b2i(m.ShowAddress))
@@ -147,7 +147,7 @@ func (s *Store) AddMember(ctx context.Context, listID int64, m listcore.Member, 
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO subscriptions (list_id, member_id, role, mode, active, status, method, digest_cursor)
-			VALUES (?,?,?,?,1,'active','admin_added',(SELECT COALESCE(MAX(id),0) FROM messages WHERE list_id=?))`,
+			VALUES (?,?,?,?,1,'active','admin_added',(SELECT COALESCE(MAX(seq),0) FROM messages WHERE list_id=?))`,
 			listID, m.ID, role, mode, listID); err != nil {
 			return err
 		}
@@ -317,11 +317,11 @@ func (s *Store) SaveMessage(ctx context.Context, m listcore.StoredMessage, recip
 	err = s.tx(ctx, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO messages
 			(list_id, parent_id, sender_member_id, original_message_id, our_message_id, from_email, from_name,
-			 subject, body_text, body_html, headers, disposition, hold_reason, aligned, received_at)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			 subject, body_text, body_html, headers, disposition, hold_reason, aligned, received_at, seq)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, CASE WHEN ?='accepted' THEN (SELECT COALESCE(MAX(seq),0)+1 FROM messages) ELSE 0 END)`,
 			m.ListID, nullID(m.ParentID), nullID(m.SenderMemberID), m.OriginalMessageID, m.OurMessageID,
 			m.FromEmail, m.FromName, m.Subject, m.Text, m.HTML, string(hdrs), m.Disposition, m.HoldReason, b2i(m.Aligned),
-			m.ReceivedAt.Unix())
+			m.ReceivedAt.Unix(), string(m.Disposition))
 		if err != nil {
 			return err
 		}
@@ -360,7 +360,7 @@ func (s *Store) SaveMessage(ctx context.Context, m listcore.StoredMessage, recip
 }
 
 const messageSelect = `SELECT id, list_id, COALESCE(parent_id,0), COALESCE(sender_member_id,0), original_message_id,
-	our_message_id, from_email, from_name, subject, body_text, body_html, headers, disposition, hold_reason, aligned, received_at
+	our_message_id, from_email, from_name, subject, body_text, body_html, headers, disposition, hold_reason, aligned, received_at, seq
 	FROM messages`
 
 func scanMessage(r scanner) (listcore.StoredMessage, error) {
@@ -369,7 +369,7 @@ func scanMessage(r scanner) (listcore.StoredMessage, error) {
 	var ts int64
 	var hdrs string
 	err := r.Scan(&m.ID, &m.ListID, &m.ParentID, &m.SenderMemberID, &m.OriginalMessageID, &m.OurMessageID,
-		&m.FromEmail, &m.FromName, &m.Subject, &m.Text, &m.HTML, &hdrs, &m.Disposition, &m.HoldReason, &aligned, &ts)
+		&m.FromEmail, &m.FromName, &m.Subject, &m.Text, &m.HTML, &hdrs, &m.Disposition, &m.HoldReason, &aligned, &ts, &m.Seq)
 	if err == nil && hdrs != "" {
 		err = json.Unmarshal([]byte(hdrs), &m.Headers)
 	}
@@ -636,7 +636,7 @@ func (s *Store) ConfirmJoin(ctx context.Context, c listcore.ConfirmParams) (list
 		}
 
 		var name string
-		err = tx.QueryRowContext(ctx, `SELECT id, display_name FROM members WHERE lower(email)=lower(?)`, c.Email).Scan(&memberID, &name)
+		err = tx.QueryRowContext(ctx, `SELECT id, display_name FROM members WHERE lower(email)=lower(?) OR id IN (SELECT member_id FROM alt_addresses WHERE email=?)`, c.Email, c.Email).Scan(&memberID, &name)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			name = strings.TrimSpace(c.Name)
@@ -697,7 +697,7 @@ func (s *Store) ConfirmJoin(ctx context.Context, c listcore.ConfirmParams) (list
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO subscriptions
 			(list_id, member_id, role, mode, active, status, requested_at, confirmed_at, method, source_origin, notice_version, digest_cursor)
-			VALUES (?,?,?,?,?,?,?,?,'web_form',?,?,(SELECT COALESCE(MAX(id),0) FROM messages WHERE list_id=?))`,
+			VALUES (?,?,?,?,?,?,?,?,'web_form',?,?,(SELECT COALESCE(MAX(seq),0) FROM messages WHERE list_id=?))`,
 			c.ListID, memberID, listcore.RoleMember, mode, active, newStatus, c.RequestedAt.Unix(), now, c.Origin, c.NoticeVersion, c.ListID)
 		return err
 	})

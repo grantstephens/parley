@@ -29,9 +29,20 @@ func (s *Store) SetMode(ctx context.Context, listID, memberID int64, mode listco
 		// weekly keeps the cursor, so nothing is lost or repeated.
 		if isDigest(string(mode)) && !isDigest(cur) {
 			_, err := tx.ExecContext(ctx, `UPDATE subscriptions SET mode=?,
-				digest_cursor=(SELECT COALESCE(MAX(id),0) FROM messages WHERE list_id=? AND disposition='accepted')
+				digest_cursor=(SELECT COALESCE(MAX(seq),0) FROM messages WHERE list_id=?)
 				WHERE list_id=? AND member_id=?`, string(mode), listID, listID, memberID)
 			return err
+		}
+		if isDigest(cur) && mode == listcore.ModeAll {
+			// Posts that were waiting for the next digest go out now, or they
+			// would be in neither: not sent live, and past the digest cursor.
+			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO outbox (id, message_id, member_id, state)
+				SELECT m.id || '-' || ?, m.id, ?, 'pending' FROM messages m
+				WHERE m.list_id=? AND m.disposition='accepted' AND COALESCE(m.sender_member_id,0) != ?
+				AND m.seq > (SELECT digest_cursor FROM subscriptions WHERE list_id=? AND member_id=?)`,
+				memberID, memberID, listID, memberID, listID, memberID); err != nil {
+				return err
+			}
 		}
 		_, err := tx.ExecContext(ctx, `UPDATE subscriptions SET mode=? WHERE list_id=? AND member_id=?`, string(mode), listID, memberID)
 		return err
@@ -126,11 +137,6 @@ func (s *Store) ImportMember(ctx context.Context, p listcore.ImportParams) (list
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		if exists && status != string(listcore.StatusUnsubscribed) {
-			// Never override a live membership or a person's own unsubscribe from a file.
-			outcome = listcore.ImportSkipped
-			return nil
-		}
 		st, active := listcore.StatusActive, 1
 		var conf any = p.ConfirmedAt.Unix()
 		if p.Reconfirm {
@@ -144,17 +150,9 @@ func (s *Store) ImportMember(ctx context.Context, p listcore.ImportParams) (list
 			role = listcore.RoleMember
 		}
 		if exists {
-			// Someone who left is only brought back through the confirmation round trip.
-			if !p.Reconfirm {
-				outcome = listcore.ImportSkipped
-				return nil
-			}
-			_, err = tx.ExecContext(ctx, `UPDATE subscriptions SET status=?, active=0, requested_at=?, confirmed_at=NULL,
-				unsubscribed_at=NULL, approved_at=NULL, method='import', source_origin=?, notice_version=?, unsubscribe_reason='',
-				consent_unverified=1, role=?, mode=? WHERE list_id=? AND member_id=?`,
-				st, p.RequestedAt.Unix(), p.Origin, p.NoticeVersion, role, mode, p.ListID, memberID)
-			outcome = listcore.ImportUpdated
-			return err
+			// A person who left is only ever brought back by their own sign-up, never by a file.
+			outcome = listcore.ImportSkipped
+			return nil
 		}
 		_, err = tx.ExecContext(ctx, `INSERT INTO subscriptions
 			(list_id, member_id, role, mode, active, status, requested_at, confirmed_at, method, source_origin, notice_version,
@@ -176,7 +174,7 @@ func (s *Store) ImportMember(ctx context.Context, p listcore.ImportParams) (list
 
 func (s *Store) ConfirmImported(ctx context.Context, listID, memberID int64, noticeVersion int) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE subscriptions SET status='active', active=1, confirmed_at=?, notice_version=?,
-		consent_unverified=0, digest_cursor=(SELECT COALESCE(MAX(id),0) FROM messages WHERE list_id=? AND disposition='accepted')
+		consent_unverified=0, digest_cursor=(SELECT COALESCE(MAX(seq),0) FROM messages WHERE list_id=?)
 		WHERE list_id=? AND member_id=? AND status='pending_confirmation'`,
 		s.now().Unix(), noticeVersion, listID, listID, memberID)
 	if err != nil {
@@ -236,7 +234,7 @@ func (s *Store) PurgeExpired(ctx context.Context) error {
 // ---- moderation ----
 
 const messageLight = `SELECT id, list_id, COALESCE(parent_id,0), COALESCE(sender_member_id,0), original_message_id,
-	our_message_id, from_email, from_name, subject, '', '', '[]', disposition, hold_reason, aligned, received_at FROM messages`
+	our_message_id, from_email, from_name, subject, '', '', '[]', disposition, hold_reason, aligned, received_at, seq FROM messages`
 
 func (s *Store) lightMessages(ctx context.Context, q string, args ...any) ([]listcore.StoredMessage, error) {
 	rows, err := s.db.QueryContext(ctx, q, args...)
@@ -306,7 +304,7 @@ func (s *Store) HeldMessages(ctx context.Context, listID int64) ([]listcore.Stor
 
 func (s *Store) ReleaseHeld(ctx context.Context, messageID int64, recipients []int64) error {
 	return s.tx(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE messages SET disposition='accepted', hold_reason='' WHERE id=? AND disposition='held'`, messageID)
+		res, err := tx.ExecContext(ctx, `UPDATE messages SET disposition='accepted', hold_reason='', seq=(SELECT COALESCE(MAX(seq),0)+1 FROM messages) WHERE id=? AND disposition='held'`, messageID)
 		if err != nil {
 			return err
 		}
@@ -393,8 +391,8 @@ func (s *Store) SetModNotice(ctx context.Context, listID int64, at time.Time) er
 // ---- digests ----
 
 func (s *Store) MessagesAfter(ctx context.Context, listID, afterID int64, upTo time.Time) ([]listcore.StoredMessage, error) {
-	rows, err := s.db.QueryContext(ctx, messageSelect+` WHERE list_id=? AND disposition='accepted' AND id > ? AND received_at <= ?
-		ORDER BY id`, listID, afterID, upTo.Unix())
+	rows, err := s.db.QueryContext(ctx, messageSelect+` WHERE list_id=? AND disposition='accepted' AND seq > ? AND received_at <= ?
+		ORDER BY seq`, listID, afterID, upTo.Unix())
 	if err != nil {
 		return nil, err
 	}
@@ -454,7 +452,7 @@ func (s *Store) SearchArchive(ctx context.Context, listID int64, query string, l
 		return nil, nil
 	}
 	return s.lightMessages(ctx, `SELECT m.id, m.list_id, COALESCE(m.parent_id,0), COALESCE(m.sender_member_id,0), m.original_message_id,
-		m.our_message_id, m.from_email, m.from_name, m.subject, '', '', '[]', m.disposition, m.hold_reason, m.aligned, m.received_at
+		m.our_message_id, m.from_email, m.from_name, m.subject, '', '', '[]', m.disposition, m.hold_reason, m.aligned, m.received_at, m.seq
 		FROM messages_fts f JOIN messages m ON m.id=f.rowid
 		WHERE messages_fts MATCH ? AND m.list_id=? AND m.disposition='accepted' ORDER BY rank LIMIT ?`, q, listID, limit)
 }
@@ -473,7 +471,7 @@ func (s *Store) Thread(ctx context.Context, listID, messageID int64) ([]listcore
 		root = parent.Int64
 	}
 	rows, err := s.db.QueryContext(ctx, messageSelect+` WHERE list_id=? AND disposition='accepted' AND id IN (
-		WITH RECURSIVE t(id) AS (SELECT ? UNION ALL SELECT m.id FROM messages m JOIN t ON m.parent_id=t.id WHERE m.disposition='accepted')
+		WITH RECURSIVE t(id) AS (SELECT ? UNION SELECT m.id FROM messages m JOIN t ON m.parent_id=t.id WHERE m.disposition='accepted')
 		SELECT id FROM t) ORDER BY received_at, id`, listID, root)
 	if err != nil {
 		return nil, err

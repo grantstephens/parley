@@ -27,6 +27,10 @@ type StoredMessage struct {
 	Aligned                              bool
 	Attachments, Inline                  []Attachment
 	ReceivedAt                           time.Time
+	// Seq orders accepted posts by when they were accepted (0 while held), so a
+	// post released from moderation after a digest went out is still ahead of
+	// every digest cursor. Digest cursors count Seq, not ID.
+	Seq int64
 }
 
 type OutboxItem struct {

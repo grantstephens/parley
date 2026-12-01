@@ -175,6 +175,15 @@ func (s *site) unsub(w http.ResponseWriter, r *http.Request) {
 		reason = listcore.ReasonOneClick
 	}
 	l, err := s.J.Unsubscribe(r.Context(), r.PathValue("token"), reason)
+	if errors.Is(err, listcore.ErrLastOwner) {
+		if oneClick {
+			secure(w.Header())
+			http.Error(w, "The only owner can't leave.", http.StatusConflict)
+			return
+		}
+		s.r.page(w, http.StatusConflict, "formerror", Page{Err: "You're the only owner of this list. Make someone else an owner first, then you can unsubscribe."})
+		return
+	}
 	if err != nil {
 		s.fail(w, err, "unsubscribe")
 		return

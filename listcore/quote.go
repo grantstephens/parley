@@ -77,13 +77,18 @@ func SplitQuotes(text string) []Segment {
 		}
 	}
 
+	// Slice the text once per run: appending line by line is quadratic on a
+	// long message.
 	var out []Segment
-	for i, l := range lines {
-		if len(out) > 0 && out[len(out)-1].Quoted == quoted[i] {
-			out[len(out)-1].Text += l
-		} else {
-			out = append(out, Segment{Text: l, Quoted: quoted[i]})
+	start := 0
+	for i := range lines {
+		if i > start && quoted[i] != quoted[start] {
+			out = append(out, Segment{Text: strings.Join(lines[start:i], ""), Quoted: quoted[start]})
+			start = i
 		}
+	}
+	if len(lines) > 0 {
+		out = append(out, Segment{Text: strings.Join(lines[start:], ""), Quoted: quoted[start]})
 	}
 	return out
 }

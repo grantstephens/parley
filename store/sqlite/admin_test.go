@@ -375,3 +375,60 @@ func TestSuppressionsListAndUndo(t *testing.T) {
 		t.Fatal("still suppressed")
 	}
 }
+
+func TestAnAlternateAddressIsNeverTurnedIntoASecondMember(t *testing.T) {
+	e := newEnv(t)
+	a := e.member(t, "anne@home.example")
+	e.s.AddAlt(e.ctx, a.Member.ID, "anne@work.example")
+	other, _ := e.s.CreateList(e.ctx, listcore.NewList("b", "B", "b@lists.example.org"))
+	sub, err := e.s.AddMember(e.ctx, other.ID, listcore.Member{Email: "anne@work.example", DisplayName: "Anne"}, listcore.RoleMember, listcore.ModeAll)
+	if err != nil || sub.Member.ID != a.Member.ID {
+		t.Fatalf("AddMember made a second member: %+v %v", sub.Member, err)
+	}
+	third, _ := e.s.CreateList(e.ctx, listcore.NewList("c", "C", "c@lists.example.org"))
+	out, s2, err := e.s.ConfirmJoin(e.ctx, listcore.ConfirmParams{ListID: third.ID, Email: "anne@work.example", RequestedAt: *e.now, Policy: listcore.JoinOpen})
+	if err != nil || out != listcore.JoinActivated || s2.Member.ID != a.Member.ID {
+		t.Fatalf("ConfirmJoin: %v %+v %v", out, s2.Member, err)
+	}
+	if m, _ := e.s.MemberByEmail(e.ctx, "anne@work.example"); m.ID != a.Member.ID {
+		t.Fatal("sign-in at the alternate no longer reaches the original account")
+	}
+}
+
+func TestImportNeverBringsBackSomeoneWhoLeftEvenWhenAskingForConfirmation(t *testing.T) {
+	e := newEnv(t)
+	sub := e.member(t, "gone@x.example")
+	e.s.Unsubscribe(e.ctx, e.list.ID, sub.Member.ID, listcore.ReasonMember)
+	out, _, _ := e.s.ImportMember(e.ctx, listcore.ImportParams{ListID: e.list.ID, Email: "gone@x.example", Reconfirm: true, RequestedAt: *e.now})
+	if out != listcore.ImportSkipped {
+		t.Fatalf("%v", out)
+	}
+	got, _ := e.s.SubscriberByMemberID(e.ctx, e.list.ID, sub.Member.ID)
+	if got.Sub.Status != listcore.StatusUnsubscribed {
+		t.Fatalf("%v", got.Sub.Status)
+	}
+}
+
+func TestSwitchingFromADigestToLiveMailQueuesThePostsThatWereWaiting(t *testing.T) {
+	e := newEnv(t)
+	sub := e.member(t, "a@x.example")
+	e.s.SetMode(e.ctx, e.list.ID, sub.Member.ID, listcore.ModeWeekly)
+	m1 := e.save(t, e.msg("<1>"))
+	m2 := e.msg("<2>")
+	m2.SenderMemberID = sub.Member.ID // their own post is not sent back
+	e.save(t, m2)
+	e.save(t, e.msg("<3>"))
+	if err := e.s.SetMode(e.ctx, e.list.ID, sub.Member.ID, listcore.ModeAll); err != nil {
+		t.Fatal(err)
+	}
+	items, _ := e.s.ClaimOutbox(e.ctx, 10)
+	if len(items) != 2 || items[0].MessageID != m1 {
+		t.Fatalf("outbox %+v", items)
+	}
+	// Switching again does not duplicate: the outbox ids are the live ones.
+	e.s.SetMode(e.ctx, e.list.ID, sub.Member.ID, listcore.ModeWeekly)
+	e.s.SetMode(e.ctx, e.list.ID, sub.Member.ID, listcore.ModeAll)
+	if got, _ := e.s.ClaimOutbox(e.ctx, 10); len(got) != 0 {
+		t.Fatalf("a second switch queued %d more", len(got))
+	}
+}

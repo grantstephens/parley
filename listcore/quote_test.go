@@ -3,6 +3,7 @@ package listcore
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func join(segs []Segment) string {
@@ -83,5 +84,15 @@ func TestSignatureIsNeverQuoted(t *testing.T) {
 	in := "Reply text\n\n-- \nSam Jones\nSecretary\n"
 	if got := TrimQuotes(in); got != in {
 		t.Errorf("signature trimmed: %q", got)
+	}
+}
+
+func TestHugeQuotedBodiesSplitInLinearTime(t *testing.T) {
+	body := strings.Repeat("> quoted line of text here\n", 80000) // about 2 MB
+	start := time.Now()
+	SplitQuotes(body)
+	TrimQuotes(body)
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("2 MB of quotes took %v", d)
 	}
 }

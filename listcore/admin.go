@@ -143,18 +143,29 @@ func (a *Admin) ImportCSV(ctx context.Context, l List, r io.Reader, opt ImportOp
 		}
 		return ""
 	}
-	now := a.now()
+	// Read the whole file before importing anything: a file that is too long
+	// must change nothing, not half the list.
+	var recs [][]string
 	for line := 2; ; line++ {
 		rec, err := cr.Read()
 		if errors.Is(err, io.EOF) {
 			break
 		}
+		if len(recs) >= MaxImportRows {
+			return rep, fmt.Errorf("more than %d rows: split the file; nothing was imported", MaxImportRows)
+		}
 		if err != nil {
-			rep.problem(line, "unreadable row")
+			recs = append(recs, nil)
 			continue
 		}
-		if line-1 > MaxImportRows {
-			return rep, fmt.Errorf("more than %d rows: split the file", MaxImportRows)
+		recs = append(recs, rec)
+	}
+	now := a.now()
+	for i, rec := range recs {
+		line := i + 2
+		if rec == nil {
+			rep.problem(line, "unreadable row")
+			continue
 		}
 		email, ok := parseAddress(strings.TrimPrefix(get(rec, "email"), "'"))
 		if !ok {
@@ -169,7 +180,7 @@ func (a *Admin) ImportCSV(ctx context.Context, l List, r io.Reader, opt ImportOp
 		if !l.Allows(mode) {
 			mode = l.DefaultMode
 		}
-		p := ImportParams{ListID: l.ID, Email: email, Name: cleanName(get(rec, "name")), Role: role, Mode: mode,
+		p := ImportParams{ListID: l.ID, Email: email, Name: cleanName(strings.TrimPrefix(get(rec, "name"), "'")), Role: role, Mode: mode,
 			Reconfirm: opt.Reconfirm, RequestedAt: parseTime(get(rec, "requested_at")), ConfirmedAt: parseTime(get(rec, "confirmed_at")),
 			Origin: cleanName(get(rec, "source_origin")), NoticeVersion: l.NoticeVersion}
 		if p.RequestedAt.IsZero() {
@@ -307,11 +318,36 @@ func (a *Admin) EraseMember(ctx context.Context, memberID int64) error {
 	return a.Store.EraseMember(ctx, memberID)
 }
 
-// MemberJSON is a person's data-access export.
+// MemberJSON is a person's whole data-access export, for the person themselves.
 func (a *Admin) MemberJSON(ctx context.Context, memberID int64) ([]byte, error) {
+	return a.memberJSON(ctx, memberID, 0)
+}
+
+// MemberJSONForList is what an organiser of one list may download about a
+// member: their record and posts on that list only, nothing about other lists.
+func (a *Admin) MemberJSONForList(ctx context.Context, listID, memberID int64) ([]byte, error) {
+	return a.memberJSON(ctx, memberID, listID)
+}
+
+func (a *Admin) memberJSON(ctx context.Context, memberID, onlyList int64) ([]byte, error) {
 	d, err := a.Store.MemberData(ctx, memberID)
 	if err != nil {
 		return nil, err
+	}
+	if onlyList != 0 {
+		var ms []Membership
+		for _, m := range d.Memberships {
+			if m.List.ID == onlyList {
+				ms = append(ms, m)
+			}
+		}
+		var ps []StoredMessage
+		for _, p := range d.Posts {
+			if p.ListID == onlyList {
+				ps = append(ps, p)
+			}
+		}
+		d.Memberships, d.Posts, d.Alternates = ms, ps, nil
 	}
 	type sub struct {
 		List              string `json:"list"`
@@ -381,4 +417,37 @@ func (a *Admin) Approve(ctx context.Context, l List, memberID int64) (notified b
 		Headers: []Header{{Name: "Auto-Submitted", Value: "auto-generated"}},
 	}})
 	return len(res) == 1 && res[0].Err == nil, nil
+}
+
+// ErrLastOwner means the person is the only owner of a list.
+var ErrLastOwner = errors.New("listcore: this person is the only owner of the list")
+
+// OwnerCount is how many active owners the list has.
+func OwnerCount(ctx context.Context, st Store, listID int64) (int, error) {
+	subs, err := st.Members(ctx, listID)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, x := range subs {
+		if x.Sub.Role == RoleOwner && x.Sub.Active {
+			n++
+		}
+	}
+	return n, nil
+}
+
+// MayLeave returns ErrLastOwner when leaving would leave the list ownerless.
+func MayLeave(ctx context.Context, st Store, sub Subscriber) error {
+	if sub.Sub.Role != RoleOwner || !sub.Sub.Active {
+		return nil
+	}
+	n, err := OwnerCount(ctx, st, sub.Sub.ListID)
+	if err != nil {
+		return err
+	}
+	if n <= 1 {
+		return ErrLastOwner
+	}
+	return nil
 }

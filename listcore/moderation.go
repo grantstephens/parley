@@ -66,6 +66,9 @@ func (m *Moderator) Reject(ctx context.Context, listID, messageID int64) error {
 	return m.Store.DeleteHeld(ctx, messageID)
 }
 
+// ErrCannotBlock: the held post's sender was never verified.
+var ErrCannotBlock = errors.New("listcore: this sender was not verified, so blocking the address could block someone else")
+
 // Block denies the sender from now on and deletes everything of theirs that
 // is still held.
 func (m *Moderator) Block(ctx context.Context, listID, messageID int64) error {
@@ -75,6 +78,11 @@ func (m *Moderator) Block(ctx context.Context, listID, messageID int64) error {
 	}
 	if msg.ListID != listID || msg.Disposition != Held || msg.FromEmail == "" {
 		return ErrNotFound
+	}
+	// A post whose sender was not verified may be a forgery in a real member's
+	// name; blocking its From address would silence that member.
+	if msg.HoldReason == "auth_failed" || msg.HoldReason == "ambiguous_from" {
+		return ErrCannotBlock
 	}
 	if err := m.Store.DenySender(ctx, listID, msg.FromEmail); err != nil {
 		return err
@@ -133,6 +141,11 @@ func (m *Moderator) Notify(ctx context.Context) (int, error) {
 		if n == 0 {
 			continue
 		}
+		held, err := m.Store.HeldMessages(ctx, l.ID)
+		if err != nil {
+			return notices, err
+		}
+		total := len(held)
 		subs, err := m.Store.ActiveSubscribers(ctx, l.ID)
 		if err != nil {
 			return notices, err
@@ -140,23 +153,25 @@ func (m *Moderator) Notify(ctx context.Context) (int, error) {
 		var msgs []OutboundMessage
 		for _, s := range subs {
 			if isStaff(s.Sub.Role) {
-				msgs = append(msgs, m.noticeMail(l, s.Member, n, now))
+				msgs = append(msgs, m.noticeMail(l, s.Member, total, now))
 			}
 		}
 		if len(msgs) == 0 {
 			continue
 		}
-		var sendErr error
+		// The send IDs are stable until a notice is recorded, so a retry after
+		// a partial failure cannot mail anyone twice. One success is enough to
+		// close the hour: a permanently bad address must not make everyone
+		// else's notices repeat every minute.
+		ok := 0
 		for _, r := range m.Sender.SendBatch(ctx, msgs) {
-			if r.Err != nil {
-				sendErr = r.Err
+			if r.Err == nil {
+				ok++
+			} else if m.Log != nil {
+				m.Log.Warn("moderator notice failed", "list", l.Slug, "err", r.Err.Error())
 			}
 		}
-		if sendErr != nil {
-			// Do not record the notice: the next run tries again.
-			if m.Log != nil {
-				m.Log.Warn("moderator notice failed", "list", l.Slug, "err", sendErr.Error())
-			}
+		if ok == 0 {
 			continue
 		}
 		if err := m.Store.SetModNotice(ctx, l.ID, now); err != nil {
@@ -168,7 +183,7 @@ func (m *Moderator) Notify(ctx context.Context) (int, error) {
 }
 
 func (m *Moderator) noticeMail(l List, to Member, n int, now time.Time) OutboundMessage {
-	id := fmt.Sprintf("modnotice-%d-%d-%d", l.ID, to.ID, now.Unix())
+	id := fmt.Sprintf("modnotice-%d-%d-%d", l.ID, to.ID, l.LastModNotice.Unix())
 	link := strings.TrimRight(m.BaseURL, "/") + "/admin/" + l.Slug + "/moderation"
 	var b strings.Builder
 	fmt.Fprintf(&b, "%d post%s waiting for a moderator on %s.\n\nReview %s: %s\n\n", n, plural(n), flatten(l.Name), pronoun(n), link)

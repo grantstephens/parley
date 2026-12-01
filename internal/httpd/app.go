@@ -91,7 +91,8 @@ func (s *site) registerApp(mux *http.ServeMux) {
 	mux.HandleFunc("GET /admin/{slug}/members.csv", s.signedIn(s.staff(listcore.LevelOwner, s.membersCSV)))
 	mux.HandleFunc("POST /admin/{slug}/members/add", s.signedIn(s.staff(listcore.LevelModerator, s.memberAdd)))
 	mux.HandleFunc("POST /admin/{slug}/members/{id}/{action}", s.signedIn(s.staff(listcore.LevelModerator, s.memberAction)))
-	mux.HandleFunc("GET /admin/{slug}/members/{id}/data", s.signedIn(s.staff(listcore.LevelModerator, s.memberData)))
+	mux.HandleFunc("GET /admin/{slug}/members/{id}/data", s.signedIn(s.staff(listcore.LevelOwner, s.memberData)))
+	mux.HandleFunc("POST /admin/{slug}/import/resend", s.signedIn(s.staff(listcore.LevelOwner, s.importResend)))
 	mux.HandleFunc("GET /admin/{slug}/moderation", s.signedIn(s.staff(listcore.LevelModerator, s.moderationPage)))
 	mux.HandleFunc("POST /admin/{slug}/moderation/{id}/{action}", s.signedIn(s.staff(listcore.LevelModerator, s.moderationAction)))
 	mux.HandleFunc("GET /admin/{slug}/import", s.signedIn(s.staff(listcore.LevelOwner, s.importPage)))
@@ -426,6 +427,12 @@ func (s *site) meLeave(w http.ResponseWriter, r *http.Request, p listcore.Princi
 	l, ok := s.memberList(w, r, p)
 	if !ok {
 		return
+	}
+	if me, err := s.App.Store.SubscriberByMemberID(r.Context(), l.ID, p.Member.ID); err == nil {
+		if err := listcore.MayLeave(r.Context(), s.App.Store, me); errors.Is(err, listcore.ErrLastOwner) {
+			s.renderMe(w, r, p, http.StatusBadRequest, "", "You're the only owner of "+l.Name+". Make someone else an owner first, then you can leave.")
+			return
+		}
 	}
 	if err := s.App.Store.Unsubscribe(r.Context(), l.ID, p.Member.ID, listcore.ReasonMember); err != nil {
 		s.logf("leave", "err", err)
@@ -870,7 +877,7 @@ func (s *site) memberAction(w http.ResponseWriter, r *http.Request, p listcore.P
 			fail("A list needs an owner. Make someone else the owner first.")
 			return
 		}
-		if err := s.App.Store.Unsubscribe(ctx, l.ID, id, listcore.ReasonAdmin); err != nil {
+		if err := s.App.Store.Unsubscribe(ctx, l.ID, id, listcore.ReasonAdmin); err != nil && !errors.Is(err, listcore.ErrNotFound) {
 			s.serverError(w)
 			return
 		}
@@ -895,6 +902,18 @@ func (s *site) memberAction(w http.ResponseWriter, r *http.Request, p listcore.P
 		}
 		done("Saved")
 	case "unsuppress":
+		if me.Sub.Role != listcore.RoleOwner {
+			fail("Only an owner can restart delivery to a paused address.")
+			return
+		}
+		if sups, err := s.App.Store.Suppressions(ctx); err == nil {
+			for _, x := range sups {
+				if strings.EqualFold(x.Email, target.Member.Email) && x.Reason == "complaint" {
+					fail("That person marked a message as spam, so delivery stays off. Ask them to rejoin from the sign-up form if they want back in.")
+					return
+				}
+			}
+		}
 		if err := s.App.Store.Unsuppress(ctx, target.Member.Email); err != nil {
 			s.serverError(w)
 			return
@@ -960,7 +979,7 @@ func (s *site) memberData(w http.ResponseWriter, r *http.Request, p listcore.Pri
 		s.notFound(w)
 		return
 	}
-	b, err := s.App.Admin.MemberJSON(r.Context(), id)
+	b, err := s.App.Admin.MemberJSONForList(r.Context(), l.ID, id)
 	if err != nil {
 		s.serverError(w)
 		return
@@ -983,6 +1002,7 @@ type heldRow struct {
 	ID                                   int64
 	Subject, Reason, From, When, Preview string
 	Attachments                          string
+	CanBlock                             bool
 }
 
 type moderationView struct{ Held []heldRow }
@@ -1023,7 +1043,7 @@ func (s *site) renderModeration(w http.ResponseWriter, r *http.Request, p listco
 		if rs := []rune(preview); len(rs) > 400 {
 			preview = string(rs[:400]) + "…"
 		}
-		row := heldRow{ID: m.ID, Subject: subjectOf(m), Reason: reason, From: from, When: m.ReceivedAt.In(loc).Format("Mon 2 Jan, 15:04"), Preview: preview}
+		row := heldRow{CanBlock: m.HoldReason != "auth_failed" && m.HoldReason != "ambiguous_from", ID: m.ID, Subject: subjectOf(m), Reason: reason, From: from, When: m.ReceivedAt.In(loc).Format("Mon 2 Jan, 15:04"), Preview: preview}
 		if n := len(m.Attachments); n > 0 {
 			row.Attachments = fmt.Sprintf("%d attachment%s", n, map[bool]string{true: "", false: "s"}[n == 1])
 		}
@@ -1055,6 +1075,8 @@ func (s *site) moderationAction(w http.ResponseWriter, r *http.Request, p listco
 		return
 	}
 	switch {
+	case errors.Is(err, listcore.ErrCannotBlock):
+		s.renderModeration(w, r, p, l, me, http.StatusBadRequest, "", "That sender wasn't verified, so the address may be a forgery of a real member. Reject the post instead.")
 	case errors.Is(err, listcore.ErrNotFound):
 		s.renderModeration(w, r, p, l, me, http.StatusOK, "", "Someone else already dealt with that post.")
 	case err != nil:
@@ -1101,12 +1123,31 @@ func (s *site) importPost(w http.ResponseWriter, r *http.Request, p listcore.Pri
 		return
 	}
 	v := importView{Max: listcore.MaxImportRows, Report: &rep}
-	if reconfirm && len(rep.Pending) > 0 {
-		if v.Mailed, err = s.App.Admin.SendReconfirmations(r.Context(), l); err != nil {
-			s.logf("reconfirm", "err", err)
-		}
+	if reconfirm {
+		v.Mailed = s.sendReconfirmations(r.Context(), l)
 	}
 	view(http.StatusOK, v, "")
+}
+
+// sendReconfirmations mails everyone still waiting to confirm. A closed browser
+// tab or a proxy timeout must not stop it halfway, so it outlives the request.
+func (s *site) sendReconfirmations(ctx context.Context, l listcore.List) int {
+	bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Minute)
+	defer cancel()
+	n, err := s.App.Admin.SendReconfirmations(bg, l)
+	if err != nil {
+		s.logf("reconfirm", "err", err)
+	}
+	return n
+}
+
+// importResend mails the people still pending again (the provider dedupes
+// those it already sent), for when the first run was cut short.
+func (s *site) importResend(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
+	v := importView{Max: listcore.MaxImportRows, Mailed: s.sendReconfirmations(r.Context(), l)}
+	pg := s.page(p, l, s.adminNav(l, me, "import"), v)
+	pg.Notice = "Done"
+	s.r.app(w, http.StatusOK, "admin_import", pg)
 }
 
 // ---- admin: settings, digests, DNS ----
