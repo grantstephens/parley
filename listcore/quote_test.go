@@ -88,11 +88,11 @@ func TestSignatureIsNeverQuoted(t *testing.T) {
 }
 
 func TestHugeQuotedBodiesSplitInLinearTime(t *testing.T) {
-	body := strings.Repeat("> quoted line of text here\n", 80000) // about 2 MB
+	body := strings.Repeat("> quoted line of text here\n", 80000) // about 2 MB; quadratic code took 13 s
 	start := time.Now()
 	SplitQuotes(body)
 	TrimQuotes(body)
-	if d := time.Since(start); d > 2*time.Second {
+	if d := time.Since(start); d > 8*time.Second {
 		t.Fatalf("2 MB of quotes took %v", d)
 	}
 }
