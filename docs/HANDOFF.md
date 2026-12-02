@@ -52,7 +52,7 @@ Experiment tools in `spike/`: `recv` (capture-only webhook receiver with a `mode
 
 ## Not verified, or known gaps
 
-- **Database schema is version 3 and there is no migration** from older files (they are refused with a message). Start fresh before the first real list.
+- **Schema is version 1; no migrations exist** because nothing has run anywhere. Other versions are refused with a message. Add migrations from the first real deployment onward.
 - **Not built:** email commands, the first-run web wizard, passkeys, a welcome mail, per-list DNS expectations beyond the Resend defaults (`DNSExpect` is in code, not in the environment), inline images in the archive, a public per-member profile, alternate-address removal by a moderator, and bounce/complaint notices to moderators.
 - **Digests are sent one per member** (a single provider call each), so a list of 100 digest members costs 100 sends a period, not one. The free tier's 100 a day is the limit; a shared-BCC or batch send is a later optimisation.
 - Whether the free tier's 100-a-day cap pauses receiving (we went past 100 and nothing stopped). Ask Resend or read the usage page. A paid plan is needed for any real list.

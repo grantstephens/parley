@@ -69,7 +69,7 @@ parley member remove club dave@example.org
 
 Background jobs run inside the server: the outbox every 5 seconds, digests and moderator notices every minute (a digest missed while the server was down goes out when it starts again), and clean-up of expired held posts and sessions every hour.
 
-**Upgrading an older database.** This build uses database schema version 3 and refuses a database made by an older build instead of half-using it. There is no migration yet: before the first real list, start from a fresh file.
+**Upgrading.** The schema is version 1 and nothing has shipped yet, so there are no migrations. A database made by a different schema version is refused rather than half-used; the first migration will arrive with the first real release.
 
 ### The sign-up form
 
