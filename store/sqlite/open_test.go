@@ -17,7 +17,7 @@ func TestOpenRefusesOldDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := raw.Exec(`CREATE TABLE lists (id INTEGER PRIMARY KEY, slug TEXT); PRAGMA user_version = 1;`); err != nil {
+	if _, err := raw.Exec(`CREATE TABLE lists (id INTEGER PRIMARY KEY, slug TEXT); PRAGMA user_version = 99;`); err != nil {
 		t.Fatal(err)
 	}
 	raw.Close()

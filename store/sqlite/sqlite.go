@@ -25,7 +25,7 @@ const leaseDuration = 5 * time.Minute
 // schemaVersion is stored in PRAGMA user_version. The schema uses CREATE TABLE
 // IF NOT EXISTS, which would silently skip new columns on an older file, so a
 // database of any other version is refused rather than half-used.
-const schemaVersion = 3
+const schemaVersion = 1
 
 type Store struct {
 	db  *sql.DB
