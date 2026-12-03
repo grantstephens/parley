@@ -128,6 +128,28 @@ type Store interface {
 	// member as inactive.
 	SuppressMember(ctx context.Context, email, reason string) error
 
+	// Accent is the instance-wide theme colour ("" for the default), set from
+	// the admin settings page; SetAccent saves it, "" clears it.
+	Accent(ctx context.Context) (string, error)
+	SetAccent(ctx context.Context, accent string) error
+
+	// Home is the editable text of the public homepage (empty fields mean the
+	// built-in wording); SetHome saves it.
+	Home(ctx context.Context) (Home, error)
+	SetHome(ctx context.Context, h Home) error
+
+	// Logo and Favicon are the admin-uploaded brand images (zero Type when
+	// unset); the setters save them, empty Data clears back to the built-ins.
+	Logo(ctx context.Context) (BrandAsset, error)
+	SetLogo(ctx context.Context, a BrandAsset) error
+	Favicon(ctx context.Context) (BrandAsset, error)
+	SetFavicon(ctx context.Context, a BrandAsset) error
+
+	// Tracking is the optional web analytics (unset ScriptURL means none);
+	// SetTracking saves it.
+	Tracking(ctx context.Context) (Tracking, error)
+	SetTracking(ctx context.Context, t Tracking) error
+
 	// AddMember adds a member an organiser vouches for (consent recorded as admin-added).
 	AddMember(ctx context.Context, listID int64, m Member, role Role, mode DeliveryMode) (Subscriber, error)
 	Lists(ctx context.Context) ([]List, error)

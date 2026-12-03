@@ -142,6 +142,13 @@ CREATE TABLE IF NOT EXISTS alt_addresses (
 );
 CREATE INDEX IF NOT EXISTS alt_member ON alt_addresses (member_id);
 
+-- Instance-wide settings, key/value so later features (a custom stylesheet,
+-- for instance) can join without another migration.
+CREATE TABLE IF NOT EXISTS instance (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
 CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(subject, body, from_name, content='messages', content_rowid='id');
 CREATE TRIGGER IF NOT EXISTS messages_ai AFTER INSERT ON messages BEGIN
   INSERT INTO messages_fts(rowid, subject, body, from_name) VALUES (new.id, new.subject, new.body_text, new.from_name);

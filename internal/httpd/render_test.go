@@ -12,8 +12,10 @@ import (
 	"github.com/grantstephens/parley/listcore"
 )
 
-func sampleData() Page {
-	return Page{
+// sampleData is the shared page data; the homepage fields are added only for
+// "home", because Home also marks a page as the indexable homepage.
+func sampleData(name string) Page {
+	d := Page{
 		List:   listcore.List{Name: "Riverside Allotments", Slug: "allotments"},
 		Email:  "sam@example.org",
 		Name:   "Sam",
@@ -24,9 +26,13 @@ func sampleData() Page {
 		Saved:  true,
 		Source: SourceURL,
 	}
+	if name == "home" {
+		d.Home = &listcore.Home{Title: "Riverside list", Description: "The allotment list", Heading: "Riverside Allotments", Intro: "Talk by email."}
+	}
+	return d
 }
 
-var allPages = []string{"confirm", "confirmed", "unsub", "unsubscribed", "manage", "checkemail", "closed", "invalid", "formerror", "signin", "signinsent", "signinbutton", "alt", "alted"}
+var allPages = []string{"home", "confirm", "confirmed", "unsub", "unsubscribed", "manage", "checkemail", "closed", "invalid", "formerror", "signin", "signinsent", "signinbutton", "alt", "alted"}
 
 func renderTo(t *testing.T, r *renderer, name string, d Page) *httptest.ResponseRecorder {
 	t.Helper()
@@ -41,13 +47,13 @@ func TestEveryPageRendersWithTheSecurityHeaders(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range allPages {
-		w := renderTo(t, r, name, sampleData())
+		w := renderTo(t, r, name, sampleData(name))
 		if w.Code != 200 || len(w.Body.String()) < 200 {
 			t.Errorf("%s: %d, %d bytes", name, w.Code, w.Body.Len())
 		}
 		h := w.Header()
 		want := map[string]string{
-			"Content-Security-Policy": "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'",
+			"Content-Security-Policy": "default-src 'none'; img-src 'self'; style-src 'self'; form-action 'self'; frame-ancestors 'none'",
 			"Referrer-Policy":         "no-referrer",
 			"X-Content-Type-Options":  "nosniff",
 			"Cache-Control":           "no-store",
@@ -66,7 +72,7 @@ func TestEveryPageRendersWithTheSecurityHeaders(t *testing.T) {
 func TestPagesAreSelfContainedAndHaveAtMostOneCoralButton(t *testing.T) {
 	r, _ := newRenderer()
 	for _, name := range allPages {
-		body := renderTo(t, r, name, sampleData()).Body.String()
+		body := renderTo(t, r, name, sampleData(name)).Body.String()
 		if n := strings.Count(body, "btn-primary"); n > 1 {
 			t.Errorf("%s: %d primary buttons", name, n)
 		}
@@ -76,11 +82,11 @@ func TestPagesAreSelfContainedAndHaveAtMostOneCoralButton(t *testing.T) {
 			}
 		}
 		for _, u := range regexp.MustCompile(`https://[^"'\s<)]+`).FindAllString(body, -1) {
-			if u != SourceURL {
+			if u != SourceURL && u != ProductURL {
 				t.Errorf("%s links to %s", name, u)
 			}
 		}
-		for _, must := range []string{`lang="en-GB"`, `name="viewport"`, `href="/static/site.css"`, SourceURL, "<h1"} {
+		for _, must := range []string{`lang="en-GB"`, `name="viewport"`, `href="/static/site.css?v=`, SourceURL, "<h1"} {
 			if !strings.Contains(body, must) {
 				t.Errorf("%s lacks %q", name, must)
 			}
@@ -94,7 +100,7 @@ func TestPagesAreSelfContainedAndHaveAtMostOneCoralButton(t *testing.T) {
 func TestActionPagesHaveExactlyOnePrimaryButton(t *testing.T) {
 	r, _ := newRenderer()
 	for name, want := range map[string]int{"confirm": 1, "unsub": 1, "manage": 1, "confirmed": 0, "checkemail": 0, "invalid": 0} {
-		if got := strings.Count(renderTo(t, r, name, sampleData()).Body.String(), "btn-primary"); got != want {
+		if got := strings.Count(renderTo(t, r, name, sampleData(name)).Body.String(), "btn-primary"); got != want {
 			t.Errorf("%s: %d primary buttons, want %d", name, got, want)
 		}
 	}
@@ -102,7 +108,7 @@ func TestActionPagesHaveExactlyOnePrimaryButton(t *testing.T) {
 
 func TestUserTextIsEscaped(t *testing.T) {
 	r, _ := newRenderer()
-	d := sampleData()
+	d := sampleData("confirm")
 	d.Email = `"><script>alert(1)</script>`
 	d.Name = `"><img src=x onerror=alert(1)>`
 	d.List.Name = `<b>Evil</b>`
@@ -117,7 +123,7 @@ func TestUserTextIsEscaped(t *testing.T) {
 
 func TestConfirmPageShowsNoticeAndPostsToItself(t *testing.T) {
 	r, _ := newRenderer()
-	body := renderTo(t, r, "confirm", sampleData()).Body.String()
+	body := renderTo(t, r, "confirm", sampleData("confirm")).Body.String()
 	for _, want := range []string{"We keep your address", "sam@example.org", "Confirm subscription", `method="post"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q", want)
@@ -133,7 +139,7 @@ func TestHoneypotIsPresentedToBotsOnly(t *testing.T) {
 	// so none of our pages may contain a field called "website".
 	r, _ := newRenderer()
 	for _, name := range allPages {
-		if strings.Contains(renderTo(t, r, name, sampleData()).Body.String(), `name="website"`) {
+		if strings.Contains(renderTo(t, r, name, sampleData(name)).Body.String(), `name="website"`) {
 			t.Errorf("%s", name)
 		}
 	}
@@ -203,5 +209,22 @@ func TestStylesheetKeepsFocusVisibleAndBlocksNothingExternal(t *testing.T) {
 	}
 	if !regexp.MustCompile(`min-height:\s*44px`).MatchString(css) {
 		t.Error("primary button must be at least 44px tall")
+	}
+}
+
+func TestOnlyTheHomepageIsIndexableAndTokenPagesHideFromTrackers(t *testing.T) {
+	r, _ := newRenderer()
+	home := renderTo(t, r, "home", sampleData("home")).Body.String()
+	if strings.Contains(home, "noindex") || !strings.Contains(home, `name="description"`) {
+		t.Error("the homepage must be indexable and carry the search description")
+	}
+	for _, name := range []string{"confirm", "unsub", "manage", "signin", "alt"} {
+		body := renderTo(t, r, name, sampleData(name)).Body.String()
+		if !strings.Contains(body, `name="robots" content="noindex"`) {
+			t.Errorf("%s is not noindex", name)
+		}
+		if strings.Contains(body, "<script") {
+			t.Errorf("%s would load a script", name)
+		}
 	}
 }

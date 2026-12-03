@@ -326,7 +326,8 @@ func memberApprove(ctx context.Context, env cliEnv, args []string, out io.Writer
 		Subject:   "You're in: " + l.Name,
 		MessageID: "<" + id + "@" + l.Domain() + ">",
 		Text: "An organiser has approved your request to join " + l.Name + ".\n\n" +
-			"You'll get the group's messages from now on. Every message has an unsubscribe link at the bottom.\n",
+			"You'll get the group's messages from now on. Every message has an unsubscribe link at the bottom.\n" +
+			"-- \nsent with parley: " + listcore.ProductURL + "\n",
 		Headers: []listcore.Header{{Name: "Auto-Submitted", Value: "auto-generated"}},
 	}})
 	if len(res) != 1 || res[0].Err != nil {

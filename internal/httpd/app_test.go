@@ -3,13 +3,19 @@ package httpd_test
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"fmt"
+	"hash/crc32"
+	"image"
+	"image/color"
+	"image/png"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/mail"
+	"net/textproto"
 	"net/url"
 	"path/filepath"
 	"regexp"
@@ -21,6 +27,7 @@ import (
 	"github.com/grantstephens/parley/listcore"
 	"github.com/grantstephens/parley/provider/fake"
 	"github.com/grantstephens/parley/store/sqlite"
+	xwebp "golang.org/x/image/webp"
 )
 
 type appEnv struct {
@@ -311,6 +318,7 @@ func TestAdminAccessFollowsTheRole(t *testing.T) {
 		"/admin/club/members":     {404, 200, 200},
 		"/admin/club/moderation":  {404, 200, 200},
 		"/admin/club/settings":    {404, 404, 200},
+		"/admin/club/setup":       {404, 404, 200},
 		"/admin/club/import":      {404, 404, 200},
 		"/admin/club/dns":         {404, 404, 200},
 		"/admin/club/members.csv": {404, 404, 200},
@@ -329,6 +337,209 @@ func TestAdminAccessFollowsTheRole(t *testing.T) {
 	}
 	if r := mod.act("/admin/club/members/"+fmt.Sprint(e.member.Member.ID)+"/role", url.Values{"role": {"owner"}}); !strings.Contains(r.Body, "Only an owner") {
 		t.Fatalf("a moderator changed a role: %d", r.Code)
+	}
+}
+
+func TestSetupUploadsConvertToWebpAndFollowTracking(t *testing.T) {
+	e := newAppEnv(t)
+	owner := e.signIn("owner@example.org")
+	anon := e.client()
+	// Built-ins first: the pennant, in the accent colour.
+	if r := anon.get("/static/logo"); !strings.Contains(r.Body, `viewBox="0 0 53 32"`) || !strings.Contains(r.Body, `fill="#c8402a"`) {
+		t.Fatalf("default logo: %d %s", r.Code, r.Body)
+	}
+	// An oversized PNG becomes a resized, lossless WebP logo.
+	var raw bytes.Buffer
+	if err := png.Encode(&raw, noiseImage(700, 400)); err != nil {
+		t.Fatal(err)
+	}
+	if r := brandUpload(owner, "logo", "big.png", "image/png", raw.Bytes()); r.Code != 200 || !strings.Contains(r.Body, "Saved") {
+		t.Fatalf("logo upload: %d %s", r.Code, r.Body)
+	}
+	got := anon.get("/static/logo")
+	if ct := got.Header.Get("Content-Type"); ct != "image/webp" {
+		t.Fatalf("stored logo is %q, want image/webp", ct)
+	}
+	dec, err := xwebp.Decode(strings.NewReader(got.Body))
+	if err != nil {
+		t.Fatalf("stored logo does not decode: %v", err)
+	}
+	if b := dec.Bounds(); b.Dx() != 512 || b.Dy() > 512 {
+		t.Fatalf("logo resized to %dx%d, want longest side 512", b.Dx(), b.Dy())
+	}
+	// A favicon shrinks to 64.
+	raw.Reset()
+	if err := png.Encode(&raw, noiseImage(100, 100)); err != nil {
+		t.Fatal(err)
+	}
+	if r := brandUpload(owner, "favicon", "fav.png", "image/png", raw.Bytes()); r.Code != 200 {
+		t.Fatalf("favicon upload: %d %s", r.Code, r.Body)
+	}
+	if r := anon.get("/static/favicon"); r.Header.Get("Content-Type") != "image/webp" {
+		t.Fatalf("stored favicon is %q", r.Header.Get("Content-Type"))
+	}
+	dec, err = xwebp.Decode(strings.NewReader(anon.get("/static/favicon").Body))
+	if err != nil {
+		t.Fatalf("stored favicon does not decode: %v", err)
+	}
+	if b := dec.Bounds(); b.Dx() > 64 || b.Dy() > 64 {
+		t.Fatalf("favicon resized to %dx%d, want at most 64", b.Dx(), b.Dy())
+	}
+	// An SVG stays SVG, garbage and pixel bombs are refused, and nothing
+	// changes when they are.
+	svg := `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#123456"/></svg>`
+	if r := brandUpload(owner, "logo", "mark.svg", "image/svg+xml", []byte(svg)); r.Code != 200 {
+		t.Fatalf("svg upload: %d %s", r.Code, r.Body)
+	}
+	if r := anon.get("/static/logo"); r.Header.Get("Content-Type") != "image/svg+xml" {
+		t.Fatalf("svg did not survive: %q", r.Header.Get("Content-Type"))
+	}
+	before := anon.get("/static/favicon").Body
+	for _, bad := range []struct {
+		name, ctype string
+		data        []byte
+	}{
+		{"garbage", "image/png", []byte("not an image at all")},
+		{"html junk", "image/png", []byte("<html>not an image</html>")},
+		{"pixel bomb", "image/png", hugePNG()},
+	} {
+		if r := brandUpload(owner, "favicon", bad.name+".png", bad.ctype, bad.data); r.Code != 400 {
+			t.Fatalf("%s accepted: %d", bad.name, r.Code)
+		}
+	}
+	if anon.get("/static/favicon").Body != before {
+		t.Fatal("a rejected upload changed the stored favicon")
+	}
+	// Analytics: the script loads, and only its origin joins the CSP.
+	v := url.Values{"tracking_url": {"https://umami.example.org/script.js"}, "tracking_id": {"site-1"}}
+	if r := owner.act("/admin/club/setup", v); r.Code != 200 {
+		t.Fatalf("tracking save: %d", r.Code)
+	}
+	page := anon.get("/signin")
+	if !strings.Contains(page.Body, `src="https://umami.example.org/script.js" data-website-id="site-1"`) {
+		t.Fatalf("no tracking script: %s", page.Body)
+	}
+	if c := page.Header.Get("Content-Security-Policy"); !strings.Contains(c, "script-src umami.example.org") || !strings.Contains(c, "connect-src umami.example.org") {
+		t.Fatalf("csp without the tracking origin: %s", c)
+	}
+	// A script address that could smuggle a CSP source is refused.
+	for _, hostile := range []string{
+		"http://insecure.example/x.js", // not https
+		"https://*",                    // would widen script-src to any origin
+		"https://'unsafe-inline'",      // a CSP keyword, not a host
+		"https://a;b",                  // junk in the host
+	} {
+		if r := owner.act("/admin/club/setup", url.Values{"tracking_url": {hostile}}); r.Code != 400 {
+			t.Fatalf("hostile tracking address %q accepted: %d", hostile, r.Code)
+		}
+	}
+	owner.act("/admin/club/setup", url.Values{"tracking_url": {""}})
+	page = anon.get("/signin")
+	if strings.Contains(page.Body, "<script") || strings.Contains(page.Header.Get("Content-Security-Policy"), "script-src") {
+		t.Fatal("tracking survived being cleared")
+	}
+	// The clear checkboxes bring the built-in pennants back.
+	if r := owner.act("/admin/club/setup", url.Values{"logo_default": {"1"}, "favicon_default": {"1"}}); r.Code != 200 {
+		t.Fatalf("clear brands: %d", r.Code)
+	}
+	if r := anon.get("/static/logo"); !strings.Contains(r.Body, `viewBox="0 0 53 32"`) {
+		t.Fatalf("pennant logo did not return: %s", r.Body)
+	}
+}
+
+// noiseImage builds a deterministic image worth compressing.
+func noiseImage(w, h int) image.Image {
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			img.SetRGBA(x, y, color.RGBA{R: uint8(x), G: uint8(y), B: uint8(x * y), A: 255})
+		}
+	}
+	return img
+}
+
+// hugePNG is a tiny file whose header declares a canvas that would exhaust
+// memory if decoded: the upload pipeline must refuse it before decoding.
+func hugePNG() []byte {
+	data := make([]byte, 13)
+	binary.BigEndian.PutUint32(data[0:4], 30000)
+	binary.BigEndian.PutUint32(data[4:8], 30000)
+	data[8], data[9] = 8, 6 // bit depth, RGBA
+	var out bytes.Buffer
+	out.Write([]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'})
+	var n [4]byte
+	binary.BigEndian.PutUint32(n[:], uint32(len(data)))
+	out.Write(n[:])
+	out.WriteString("IHDR")
+	out.Write(data)
+	binary.BigEndian.PutUint32(n[:], crc32.ChecksumIEEE(append(append([]byte{}, "IHDR"...), data...)))
+	out.Write(n[:])
+	return out.Bytes()
+}
+
+// brandUpload posts one file part to the setup form.
+func brandUpload(c *client, field, filename, ctype string, data []byte) resp {
+	var buf bytes.Buffer
+	w := multipart.NewWriter(&buf)
+	w.WriteField("csrf", c.csrf())
+	hdr := textproto.MIMEHeader{}
+	hdr.Set("Content-Disposition", fmt.Sprintf("form-data; name=%q; filename=%q", field, filename))
+	hdr.Set("Content-Type", ctype)
+	fw, _ := w.CreatePart(hdr)
+	fw.Write(data)
+	w.Close()
+	req, _ := http.NewRequest("POST", c.e.srv.URL+"/admin/club/setup", &buf)
+	req.Header.Set("Content-Type", w.FormDataContentType())
+	return c.do(req)
+}
+
+func TestRootIsTheEditableHomepage(t *testing.T) {
+	e := newAppEnv(t)
+	anon := e.client()
+	r := anon.get("/")
+	if r.Code != 200 {
+		t.Fatalf("%d", r.Code)
+	}
+	// The one public indexable page: robots on, description on, no lists named.
+	if !strings.Contains(r.Body, `<meta name="description"`) || strings.Contains(r.Body, "noindex") || strings.Contains(r.Body, "The Club") {
+		t.Fatalf("default homepage: %s", r.Body)
+	}
+	if !strings.Contains(r.Body, "Member sign-in") {
+		t.Fatalf("no sign-in link: %s", r.Body)
+	}
+	owner := e.signIn("owner@example.org")
+	base := func() url.Values {
+		return url.Values{"name": {"The Club"}, "join_policy": {"invite_only"}, "post_policy": {"any_member"}, "non_member_policy": {"reject"},
+			"default_mode": {"daily"}, "allowed": {"all", "daily", "weekly", "web_only"}, "timezone": {"Europe/London"}, "digest_hour": {"7"}, "digest_weekday": {"1"},
+			"held_days": {"30"}, "moderate_first_n": {"0"}, "max_attachment_mb": {"5"}, "max_per_sender": {"10"}, "max_per_list": {"30"},
+			"remote_images": {"block"}, "subject_tag": {"Club"}, "privacy_notice": {"We keep your address."}}
+	}
+	// The homepage fields are saved and shown; XSS-y text is escaped.
+	v := base()
+	v.Set("home_title", "Riverside Allotments")
+	v.Set("home_description", "Talk about parsnips <script>alert(1)</script>")
+	v.Set("home_heading", "Riverside Allotments list")
+	if r := owner.act("/admin/club/setup", v); r.Code != 200 {
+		t.Fatalf("save homepage: %d", r.Code)
+	}
+	r = anon.get("/")
+	if !strings.Contains(r.Body, "Riverside Allotments list") || !strings.Contains(r.Body, "Talk about parsnips &lt;script&gt;") {
+		t.Fatalf("edited homepage: %s", r.Body)
+	}
+	// Over the limit rejects the form and changes nothing.
+	v.Set("home_title", strings.Repeat("x", 101))
+	if r := owner.act("/admin/club/setup", v); r.Code != 400 {
+		t.Fatalf("over-long title: %d", r.Code)
+	}
+	if h, _ := e.st.Home(context.Background()); h.Title != "Riverside Allotments" {
+		t.Fatalf("over-long save changed the homepage: %+v", h)
+	}
+	// A form without the homepage fields leaves it alone.
+	if r := owner.act("/admin/club/setup", base()); r.Code != 200 {
+		t.Fatalf("save without homepage fields: %d", r.Code)
+	}
+	if !strings.Contains(anon.get("/").Body, "Riverside Allotments list") {
+		t.Fatal("a form without the fields cleared the homepage")
 	}
 }
 
@@ -522,6 +733,62 @@ func TestSettingsValidateAndBumpTheNoticeVersion(t *testing.T) {
 	}
 	if body := owner.get("/admin/club/settings").Body; !strings.Contains(body, e.srv.URL+"/lists/club/subscribe") {
 		t.Error("embed snippet missing")
+	}
+}
+
+func TestSettingsSaveTheInstanceThemeColour(t *testing.T) {
+	e := newAppEnv(t)
+	owner := e.signIn("owner@example.org")
+	ctx := context.Background()
+	base := func() url.Values {
+		return url.Values{"name": {"The Club"}, "join_policy": {"invite_only"}, "post_policy": {"any_member"}, "non_member_policy": {"reject"},
+			"default_mode": {"daily"}, "allowed": {"all", "daily", "weekly", "web_only"}, "timezone": {"Europe/London"}, "digest_hour": {"7"}, "digest_weekday": {"1"},
+			"held_days": {"30"}, "moderate_first_n": {"0"}, "max_attachment_mb": {"5"}, "max_per_sender": {"10"}, "max_per_list": {"30"},
+			"remote_images": {"block"}, "subject_tag": {"Club"}, "privacy_notice": {"We keep your address."}}
+	}
+	theme := func() string { return owner.get("/static/theme.css").Body }
+	if body := theme(); body != "" {
+		t.Fatalf("theme before any choice: %q", body)
+	}
+	// A form posted without the picker leaves the theme alone.
+	if r := owner.act("/admin/club/setup", base()); r.Code != 200 {
+		t.Fatalf("save without picker: %d", r.Code)
+	}
+	if body := theme(); body != "" {
+		t.Fatalf("absent picker changed the theme: %q", body)
+	}
+	v := base()
+	v.Set("accent", "#2266AA")
+	if r := owner.act("/admin/club/setup", v); r.Code != 200 || !strings.Contains(r.Body, "Saved") {
+		t.Fatalf("save: %d", r.Code)
+	}
+	if body := theme(); body != ":root{--accent:#2266aa;--accent-hover:#1d5995}\n" {
+		t.Fatalf("theme after save: %q", body)
+	}
+	if a, _ := e.st.Accent(ctx); a != "#2266aa" {
+		t.Fatalf("stored accent: %q", a)
+	}
+	if body := owner.get("/static/favicon").Body; !strings.Contains(body, `fill="#2266aa"`) {
+		t.Fatalf("favicon does not follow the accent: %s", body)
+	}
+	v.Set("accent", "shiny")
+	if r := owner.act("/admin/club/setup", v); r.Code != 400 {
+		t.Fatalf("invalid accent: %d", r.Code)
+	}
+	if body := theme(); body != ":root{--accent:#2266aa;--accent-hover:#1d5995}\n" {
+		t.Fatalf("invalid accent changed the theme: %q", body)
+	}
+	// The checkbox clears the saved colour.
+	v.Set("accent", "#2266aa")
+	v.Set("accent_default", "1")
+	if r := owner.act("/admin/club/setup", v); r.Code != 200 {
+		t.Fatalf("clear: %d", r.Code)
+	}
+	if body := theme(); body != "" {
+		t.Fatalf("theme after clear: %q", body)
+	}
+	if a, _ := e.st.Accent(ctx); a != "" {
+		t.Fatalf("stored accent after clear: %q", a)
 	}
 }
 

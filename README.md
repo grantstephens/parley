@@ -11,6 +11,7 @@ A self-hostable discussion mailing list for small non-profit groups: members ema
 - Rewrites every message so nothing about the poster leaks unless they chose to show it: `From: "Name via List"`, sanitised HTML, stripped image metadata, list headers, threading against each recipient's own copy.
 - Delivers through a durable outbox with one idempotency key per recipient, so a crash or retry cannot double-send.
 - Suppresses delivery to addresses that hard-bounce or complain.
+- **A public homepage on the root of the deployment** (the subdomain you host it on): one indexable page saying what the place is, with the title, search description, heading and intro editable in admin settings. Every other public page stays `noindex`.
 - **Joining from a website.** A plain HTML form posts to Parley, the visitor confirms by email (double opt-in), and every join leaves a consent record. Nothing about a person is stored until they press Confirm. Every message footer carries a signed unsubscribe link, and the mail client's one-click unsubscribe works.
 
 - **Sign-in** by emailed link (one press, single use, 15 minutes; an owner's or moderator's link also needs the browser that asked for it).
@@ -42,6 +43,7 @@ ghcr.io/grantstephens/parley:<version>
 | `*_FILE` variants | `RESEND_API_KEY_FILE`, `RESEND_WEBHOOK_SECRET_FILE`, `PARLEY_LINK_KEY_FILE`, `PARLEY_LINK_KEY_PREVIOUS_FILE` read the secret from a file (Docker/Portainer secrets) |
 | `PARLEY_DB` | SQLite path (`/data/parley.db` in the image) |
 | `PARLEY_ADDR` | Listen address (`0.0.0.0:8080` in the image) |
+| `PARLEY_ACCENT` | Optional theme colour for buttons, links and highlights, as a hex value like `#c8402a` (the default). It is the fallback: a colour saved from the admin settings page wins, and reaches the browser as a tiny generated stylesheet, since the CSP forbids inline styles |
 
 Create a Resend webhook pointing at `https://<your host>/webhooks/resend` with the events `email.received`, `email.sent`, `email.delivered`, `email.bounced` and `email.complained`, and set the domain's MX records as Resend instructs.
 

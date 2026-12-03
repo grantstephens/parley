@@ -34,6 +34,27 @@ type config struct {
 	LinkKeyPrevious [][]byte
 	// TrustHeader names the header the one trusted proxy sets to the visitor's IP.
 	TrustHeader string
+	// Accent is the optional PARLEY_ACCENT theme colour, normalised to #rrggbb.
+	Accent string
+}
+
+// accentColour normalises an optional PARLEY_ACCENT to #rrggbb, so a typo
+// cannot quietly theme a whole installation.
+func accentColour(v string) (string, error) {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return "", nil
+	}
+	v = strings.TrimPrefix(v, "#")
+	if len(v) != 6 {
+		return "", errors.New("PARLEY_ACCENT must be a hex colour like #c8402a")
+	}
+	for _, r := range v {
+		if !strings.ContainsRune("0123456789abcdefABCDEF", r) {
+			return "", errors.New("PARLEY_ACCENT must be a hex colour like #c8402a")
+		}
+	}
+	return "#" + strings.ToLower(v), nil
 }
 
 // linkKey decodes a base64 signing key and insists on at least 32 bytes.
@@ -109,6 +130,9 @@ func loadConfig(get func(string) string) (config, error) {
 	}
 	if c.Addr == "" {
 		c.Addr = "127.0.0.1:8080"
+	}
+	if c.Accent, err = accentColour(get("PARLEY_ACCENT")); err != nil {
+		return c, err
 	}
 	for _, r := range []struct{ name, v string }{{"RESEND_API_KEY", c.APIKey}, {"RESEND_WEBHOOK_SECRET", c.WebhookSecret}, {"PARLEY_BASE_URL", c.BaseURL}} {
 		if r.v == "" {
@@ -264,7 +288,7 @@ func run(log *slog.Logger) error {
 		Auth: auth, Joiner: joiner, Digest: digester, Mod: moderator, Store: st, BaseURL: c.BaseURL, Log: log,
 		Admin: &listcore.Admin{Store: st, Sender: sender, Signer: signer, Now: clock, BaseURL: c.BaseURL, Log: log},
 	}
-	site, err := httpd.NewSite(httpd.Site{J: joiner, TrustHeader: c.TrustHeader, Log: log, App: app})
+	site, err := httpd.NewSite(httpd.Site{J: joiner, TrustHeader: c.TrustHeader, Log: log, App: app, Accent: c.Accent})
 	if err != nil {
 		return err
 	}

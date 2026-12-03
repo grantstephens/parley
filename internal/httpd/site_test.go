@@ -341,6 +341,10 @@ func TestStaticStylesheetAndMethodHandling(t *testing.T) {
 	if w.Header().Get("X-Content-Type-Options") != "nosniff" {
 		t.Error("no nosniff on the stylesheet")
 	}
+	if w := f.do("GET", "/static/favicon", ""); w.Code != 200 || !strings.HasPrefix(w.Header().Get("Content-Type"), "image/svg+xml") ||
+		!strings.Contains(w.Body.String(), `fill="#c8402a"`) || w.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("favicon: %d %q", w.Code, w.Header().Get("Content-Type"))
+	}
 	if w := f.do("GET", "/lists/allotments/subscribe", ""); w.Code != http.StatusMethodNotAllowed {
 		t.Errorf("GET subscribe: %d", w.Code)
 	}

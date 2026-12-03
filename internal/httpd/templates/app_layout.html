@@ -5,11 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 {{if not .Index}}<meta name="robots" content="noindex">{{end}}
 <title>{{template "title" .}}</title>
-<link rel="stylesheet" href="/static/site.css">
+<link rel="stylesheet" href="{{cssURL}}">
+<link rel="stylesheet" href="/static/theme.css">
+<link rel="icon" href="/static/favicon">
 </head>
 <body>
 <header class="topbar">
-<a class="brand" href="{{if .Member}}/me{{else}}/signin{{end}}">{{if .List.Name}}{{.List.Name}}{{else}}Parley{{end}}</a>
 <nav aria-label="Main"><ul class="nav">
 {{range .Nav}}<li><a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a></li>
 {{end}}</ul></nav>
@@ -23,6 +24,7 @@
 {{if .Err}}<p class="problem">Problem: {{.Err}}</p>{{end}}
 {{template "content" .}}
 </main>
-<footer>Powered by <a href="{{.Source}}" rel="noopener noreferrer">Parley</a> (open source, AGPL-3.0)</footer>
+<footer>Powered by <a href="{{productURL}}" rel="noopener noreferrer"><img class="logo" src="/static/logo" alt="">parley</a> (<a href="{{.Source}}" rel="noopener noreferrer">open source, AGPL-3.0</a>)</footer>
+{{if .Tracking.ScriptURL}}<script defer src="{{.Tracking.ScriptURL}}"{{if .Tracking.WebsiteID}} data-website-id="{{.Tracking.WebsiteID}}"{{end}}></script>{{end}}
 </body>
 </html>{{end}}

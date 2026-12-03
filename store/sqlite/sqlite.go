@@ -23,9 +23,9 @@ var schema string
 const leaseDuration = 5 * time.Minute
 
 // schemaVersion is stored in PRAGMA user_version. The schema uses CREATE TABLE
-// IF NOT EXISTS, which would silently skip new columns on an older file, so a
-// database of any other version is refused rather than half-used.
-const schemaVersion = 1
+// IF NOT EXISTS, so an older database upgrades in place by applying the parts
+// it lacks; a database from a newer build is refused rather than half-used.
+const schemaVersion = 2
 
 type Store struct {
 	db  *sql.DB
@@ -62,7 +62,7 @@ func prepare(db *sql.DB) error {
 	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name='lists'`).Scan(&tables); err != nil {
 		return err
 	}
-	if tables > 0 && version != schemaVersion {
+	if tables > 0 && (version < 1 || version > schemaVersion) {
 		return fmt.Errorf("sqlite: database has schema version %d, this build needs %d: delete it or migrate it", version, schemaVersion)
 	}
 	if tables == 0 && version != 0 && version != schemaVersion {

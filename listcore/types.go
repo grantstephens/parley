@@ -8,6 +8,24 @@ import (
 	"time"
 )
 
+// ProductURL is Parley's own homepage: outbound mail footers and the web
+// footer logo link here, never the list's pages.
+const ProductURL = "https://parley.hub13.xyz"
+
+// BrandAsset is an admin-uploaded logo or favicon. A zero Type means unset,
+// which the renderer replaces with the built-in pennant.
+type BrandAsset struct {
+	Type string // image/svg+xml, image/png, image/webp, image/gif, image/x-icon
+	Data []byte
+}
+
+// Tracking is the optional web analytics: the script URL and the website id
+// an analytics host such as Umami hands out. Both empty means no tracking.
+type Tracking struct {
+	ScriptURL string // e.g. https://umami.example.org/script.js
+	WebsiteID string
+}
+
 type Role string
 
 const (
@@ -218,4 +236,13 @@ type Subscription struct {
 type Subscriber struct {
 	Member Member
 	Sub    Subscription
+}
+
+// Home is the editable text of the public homepage. An empty field means the
+// built-in wording, so the page never shows a blank.
+type Home struct {
+	Title       string // <title> of the page
+	Description string // meta description, for search engines
+	Heading     string // the one big line
+	Intro       string // a short paragraph under the heading
 }

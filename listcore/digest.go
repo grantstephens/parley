@@ -102,6 +102,7 @@ func BuildDigest(in DigestInput) OutboundMessage {
 	b.WriteString("\n-- \n" + flatten(l.Name) + "\n")
 	b.WriteString("Change how you get these emails: " + in.ManageURL + "\n")
 	b.WriteString("Unsubscribe: " + in.UnsubURL + "\n")
+	b.WriteString("sent with parley: " + ProductURL + "\n")
 
 	last := in.Msgs[len(in.Msgs)-1].Seq
 	id := fmt.Sprintf("digest-%d-%d-%d", l.ID, in.To.Member.ID, last)

@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"path/filepath"
@@ -56,6 +57,41 @@ func TestOpenSetsVersionAndReopens(t *testing.T) {
 		t.Fatalf("reopen: %v", err)
 	}
 	s.Close()
+}
+
+func TestOpenUpgradesAV1DatabaseInPlace(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v1.db")
+	st, err := Open(path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetAccent(context.Background(), "#aabbcc"); err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	// Wind it back to v1, as a binary from before the instance table left it.
+	raw, _ := sql.Open("sqlite", "file:"+path)
+	if _, err := raw.Exec(`PRAGMA user_version = 1; DROP TABLE instance;`); err != nil {
+		t.Fatal(err)
+	}
+	raw.Close()
+
+	st, err = Open(path, nil)
+	if err != nil {
+		t.Fatalf("a v1 database must upgrade in place: %v", err)
+	}
+	defer st.Close()
+	if err := st.SetHome(context.Background(), listcore.Home{Title: "Upgraded"}); err != nil {
+		t.Fatal(err)
+	}
+	h, err := st.Home(context.Background())
+	if err != nil || h.Title != "Upgraded" {
+		t.Fatalf("instance settings after upgrade: %+v %v", h, err)
+	}
+	var v int
+	if err := st.db.QueryRow(`PRAGMA user_version`).Scan(&v); err != nil || v != schemaVersion {
+		t.Fatalf("version = %d, %v", v, err)
+	}
 }
 
 func TestAddMemberRecordsAdminAdded(t *testing.T) {

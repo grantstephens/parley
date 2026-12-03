@@ -3,7 +3,9 @@ module github.com/grantstephens/parley
 go 1.27.1
 
 require (
+	github.com/HugoSmits86/nativewebp v1.3.0
 	github.com/microcosm-cc/bluemonday v1.0.27
+	golang.org/x/image v0.48.0
 	golang.org/x/net v0.63.0
 	modernc.org/sqlite v1.63.0
 )

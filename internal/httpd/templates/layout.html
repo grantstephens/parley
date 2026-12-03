@@ -3,9 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex">
+{{if not .Home}}<meta name="robots" content="noindex">{{end}}
+{{if .Home}}{{if .Home.Description}}<meta name="description" content="{{.Home.Description}}">{{end}}{{end}}
 <title>{{template "title" .}}</title>
-<link rel="stylesheet" href="/static/site.css">
+<link rel="stylesheet" href="{{cssURL}}">
+<link rel="stylesheet" href="/static/theme.css">
+<link rel="icon" href="/static/favicon">
 </head>
 <body>
 <main>
@@ -14,6 +17,7 @@
 {{template "content" .}}
 </div>
 </main>
-<footer>Powered by <a href="{{.Source}}" rel="noopener noreferrer">Parley</a> (open source, AGPL-3.0)</footer>
+<footer>Powered by <a href="{{productURL}}" rel="noopener noreferrer"><img class="logo" src="/static/logo" alt="">parley</a> (<a href="{{.Source}}" rel="noopener noreferrer">open source, AGPL-3.0</a>)</footer>
+{{if .Tracking.ScriptURL}}<script defer src="{{.Tracking.ScriptURL}}"{{if .Tracking.WebsiteID}} data-website-id="{{.Tracking.WebsiteID}}"{{end}}></script>{{end}}
 </body>
 </html>{{end}}

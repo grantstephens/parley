@@ -1,0 +1,33 @@
+{{define "title"}}Setup{{end}}
+{{define "content"}}
+<h1>Setup</h1>
+<p class="fine">These settings shape the whole of this Parley — every list on it, its public homepage and its pages. They are not per-list.</p>
+<form method="post" action="/admin/{{.List.Slug}}/setup" enctype="multipart/form-data">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<h2>Theme</h2>
+<div class="form-grid">
+<div class="field"><label for="accent">Colour for buttons and links</label><input id="accent" name="accent" type="color" value="{{.D.Accent}}"><span class="hint">Any owner can change it; it applies everywhere.</span></div>
+<div class="check"><input id="accent-default" name="accent_default" type="checkbox" value="1"><label for="accent-default">Use the default colour instead<span class="hint">Clears the saved colour. PARLEY_ACCENT, when set, is the default.</span></label></div>
+</div>
+<h2>Homepage</h2>
+<div class="form-grid">
+<div class="field"><label for="home-title">Page title</label><input id="home-title" name="home_title" type="text" maxlength="100" value="{{.D.Home.Title}}"><span class="hint">Search engines show this as the page name.</span></div>
+<div class="field"><label for="home-desc">Search description</label><input id="home-desc" name="home_description" type="text" maxlength="300" value="{{.D.Home.Description}}"><span class="hint">The snippet under the page name in results. Empty fields fall back to the built-in wording.</span></div>
+</div>
+<div class="field"><label for="home-heading">Heading</label><input id="home-heading" name="home_heading" type="text" maxlength="150" value="{{.D.Home.Heading}}"></div>
+<div class="field"><label for="home-intro">Intro paragraph</label><textarea id="home-intro" name="home_intro" maxlength="2000">{{.D.Home.Intro}}</textarea></div>
+<h2>Logo and favicon</h2>
+<div class="form-grid">
+<div class="field"><label for="logo">Logo image</label><input id="logo" name="logo" type="file" accept=".svg,.png,.jpg,.jpeg,.webp,.gif"><span class="hint">Shown small in the footer of every page. PNG, JPEG, GIF and WebP are resized and converted to WebP; leave empty to keep the current one.</span></div>
+<div class="field"><label for="favicon">Favicon image</label><input id="favicon" name="favicon" type="file" accept=".svg,.png,.jpg,.jpeg,.webp,.gif"><span class="hint">The browser tab icon, resized to 64px. Leave empty to keep the current one.</span></div>
+</div>
+<div class="check"><input id="logo-default" name="logo_default" type="checkbox" value="1"><label for="logo-default">Use the built-in pennant logo again<span class="hint">Clears the uploaded logo.</span></label></div>
+<div class="check"><input id="favicon-default" name="favicon_default" type="checkbox" value="1"><label for="favicon-default">Use the built-in pennant favicon again<span class="hint">Clears the uploaded favicon.</span></label></div>
+<h2>Web analytics</h2>
+<div class="form-grid">
+<div class="field"><label for="tracking-url">Analytics script address</label><input id="tracking-url" name="tracking_url" type="url" value="{{.D.Tracking.ScriptURL}}" placeholder="https://umami.example.org/script.js"><span class="hint">Umami and similar cookie-free counters. The script loads only from this address; Parley itself still serves no JavaScript.</span></div>
+<div class="field"><label for="tracking-id">Website id</label><input id="tracking-id" name="tracking_id" type="text" maxlength="100" value="{{.D.Tracking.WebsiteID}}"><span class="hint">The id your analytics host shows on the website's settings page.</span></div>
+</div>
+<p><button class="btn btn-primary" type="submit">Save setup</button></p>
+</form>
+{{end}}

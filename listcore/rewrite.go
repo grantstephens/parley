@@ -109,6 +109,7 @@ func BuildOutbound(in RewriteInput) OutboundMessage {
 	}
 	tf.WriteString("Manage your subscription: " + in.ManageURL + "\n")
 	tf.WriteString("Unsubscribe: " + in.UnsubscribeURL + "\n")
+	tf.WriteString("sent with parley: " + ProductURL + "\n")
 
 	var hf strings.Builder
 	hf.WriteString("<hr><p>" + html.EscapeString(flatten(l.Name)) + "<br>")
@@ -116,7 +117,7 @@ func BuildOutbound(in RewriteInput) OutboundMessage {
 		hf.WriteString("Posted by " + html.EscapeString(label) + " &lt;" + html.EscapeString(in.Sender.Email) + "&gt;<br>")
 	}
 	hf.WriteString(`<a href="` + html.EscapeString(in.ManageURL) + `" rel="noopener noreferrer nofollow">Manage your subscription</a> · `)
-	hf.WriteString(`<a href="` + html.EscapeString(in.UnsubscribeURL) + `" rel="noopener noreferrer nofollow">Unsubscribe</a></p>`)
+	hf.WriteString(`<a href="` + html.EscapeString(in.UnsubscribeURL) + `" rel="noopener noreferrer nofollow">Unsubscribe</a> · <a href="` + ProductURL + `" rel="noopener noreferrer nofollow">parley</a></p>`)
 
 	out := OutboundMessage{
 		ID:          fmt.Sprintf("%d-%d", msg.ID, in.To.Member.ID),

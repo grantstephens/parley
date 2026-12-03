@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/grantstephens/parley/listcore"
 )
@@ -36,6 +37,10 @@ const (
 	maxImportBytes = 2 << 20
 	archiveLimit   = 300
 )
+
+// defaultAccent is the theme colour shown in the picker when nothing has been
+// chosen; keep it in step with --accent in static/site.css.
+const defaultAccent = "#c8402a"
 
 func (s *site) secureCookies() bool {
 	return strings.HasPrefix(strings.ToLower(s.App.BaseURL), "https://")
@@ -99,6 +104,8 @@ func (s *site) registerApp(mux *http.ServeMux) {
 	mux.HandleFunc("POST /admin/{slug}/import", s.signedIn(s.staff(listcore.LevelOwner, s.importPost)))
 	mux.HandleFunc("GET /admin/{slug}/settings", s.signedIn(s.staff(listcore.LevelOwner, s.settingsPage)))
 	mux.HandleFunc("POST /admin/{slug}/settings", s.signedIn(s.staff(listcore.LevelOwner, s.settingsPost)))
+	mux.HandleFunc("GET /admin/{slug}/setup", s.signedIn(s.staff(listcore.LevelOwner, s.setupPage)))
+	mux.HandleFunc("POST /admin/{slug}/setup", s.signedIn(s.staff(listcore.LevelOwner, s.setupPost)))
 	mux.HandleFunc("POST /admin/{slug}/digest/send", s.signedIn(s.staff(listcore.LevelModerator, s.digestSend)))
 	mux.HandleFunc("GET /admin/{slug}/dns", s.signedIn(s.staff(listcore.LevelOwner, s.dnsPage)))
 }
@@ -113,7 +120,7 @@ func (s *site) signedIn(next signedHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, err := s.App.Auth.Principal(r.Context(), s.cookie(r, "parley_session"))
 		if errors.Is(err, listcore.ErrNotSignedIn) {
-			secure(w.Header())
+			secure(w.Header(), csp)
 			http.Redirect(w, r, "/signin", http.StatusSeeOther)
 			return
 		}
@@ -159,17 +166,17 @@ func sameOrigin(r *http.Request) bool {
 }
 
 func (s *site) expired(w http.ResponseWriter) {
-	secure(w.Header())
+	secure(w.Header(), csp)
 	http.Error(w, "This page has expired. Go back, reload it and try again.", http.StatusForbidden)
 }
 
 func (s *site) serverError(w http.ResponseWriter) {
-	secure(w.Header())
+	secure(w.Header(), csp)
 	http.Error(w, "Something went wrong. Please try again in a minute.", http.StatusInternalServerError)
 }
 
 func (s *site) tooBig(w http.ResponseWriter, err error) {
-	secure(w.Header())
+	secure(w.Header(), csp)
 	var tb *http.MaxBytesError
 	if errors.As(err, &tb) {
 		http.Error(w, "That file is too large.", http.StatusRequestEntityTooLarge)
@@ -214,6 +221,7 @@ func (s *site) adminNav(l listcore.List, me listcore.Subscriber, current string)
 		items = append(items,
 			NavItem{"Import", "/admin/" + l.Slug + "/import", current == "import"},
 			NavItem{"Settings", "/admin/" + l.Slug + "/settings", current == "settings"},
+			NavItem{"Setup", "/admin/" + l.Slug + "/setup", current == "setup"},
 			NavItem{"Email setup", "/admin/" + l.Slug + "/dns", current == "dns"})
 	}
 	items = append(items, NavItem{"Archive", "/lists/" + l.Slug + "/archive", false}, NavItem{"Your lists", "/me", false})
@@ -221,7 +229,7 @@ func (s *site) adminNav(l listcore.List, me listcore.Subscriber, current string)
 }
 
 func (s *site) back(w http.ResponseWriter, r *http.Request, to string) {
-	secure(w.Header())
+	secure(w.Header(), csp)
 	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
@@ -250,7 +258,7 @@ func (s *site) signinToken(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err, "login view")
 		return
 	}
-	s.r.page(w, http.StatusOK, "signinbutton", Page{})
+	s.r.page(w, http.StatusOK, "signinbutton", Page{NoTracking: true})
 }
 
 func (s *site) signinConsume(w http.ResponseWriter, r *http.Request) {
@@ -282,7 +290,7 @@ func (s *site) reconfirmPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err, "reconfirm view")
 		return
 	}
-	s.r.page(w, http.StatusOK, "confirm", Page{List: v.List, Email: v.Email, Paras: paragraphs(v.List.PrivacyNotice)})
+	s.r.page(w, http.StatusOK, "confirm", Page{List: v.List, Email: v.Email, Paras: paragraphs(v.List.PrivacyNotice), NoTracking: true})
 }
 
 func (s *site) reconfirm(w http.ResponseWriter, r *http.Request) {
@@ -295,7 +303,7 @@ func (s *site) reconfirm(w http.ResponseWriter, r *http.Request) {
 	if res == listcore.ConfirmAlready {
 		state = "already"
 	}
-	s.r.page(w, http.StatusOK, "confirmed", Page{List: l, State: state})
+	s.r.page(w, http.StatusOK, "confirmed", Page{List: l, State: state, NoTracking: true})
 }
 
 func (s *site) altPage(w http.ResponseWriter, r *http.Request) {
@@ -304,7 +312,7 @@ func (s *site) altPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err, "alt view")
 		return
 	}
-	s.r.page(w, http.StatusOK, "alt", Page{Email: email})
+	s.r.page(w, http.StatusOK, "alt", Page{Email: email, NoTracking: true})
 }
 
 func (s *site) altConfirm(w http.ResponseWriter, r *http.Request) {
@@ -313,7 +321,7 @@ func (s *site) altConfirm(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err, "alt confirm")
 		return
 	}
-	s.r.page(w, http.StatusOK, "alted", Page{Email: email})
+	s.r.page(w, http.StatusOK, "alted", Page{Email: email, NoTracking: true})
 }
 
 // ---- member area ----
@@ -490,7 +498,7 @@ func (s *site) meData(w http.ResponseWriter, r *http.Request, p listcore.Princip
 // download sends a file that must save, never render: fixed type, attachment
 // disposition, no sniffing, and a CSP that would stop a page running anyway.
 func (s *site) download(w http.ResponseWriter, ctype, name string, b []byte) {
-	secure(w.Header())
+	secure(w.Header(), csp)
 	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
 	w.Header().Set("Content-Type", ctype)
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", listcore.SafeFilename(name)))
@@ -1199,6 +1207,150 @@ func (s *site) settingsPage(w http.ResponseWriter, r *http.Request, p listcore.P
 	s.r.app(w, http.StatusOK, "admin_settings", pg)
 }
 
+// setupView is the whole Setup page: the instance-wide look of the place —
+// theme, homepage, logo, favicon and analytics — not any list's rules.
+type setupView struct {
+	// Accent is the effective theme colour, prefilled in the picker.
+	Accent string
+	// Home is the stored homepage text (empty fields mean the built-in wording).
+	Home listcore.Home
+	// Tracking is the optional analytics configuration.
+	Tracking listcore.Tracking
+}
+
+func (s *site) setupView() setupView {
+	// The picker always needs a colour; unset means the built-in default.
+	accent := s.accent(context.Background())
+	if accent == "" {
+		accent = defaultAccent
+	}
+	home, err := s.App.Store.Home(context.Background())
+	if err != nil {
+		s.logf("home", "err", err)
+	}
+	track, err := s.App.Store.Tracking(context.Background())
+	if err != nil {
+		s.logf("tracking", "err", err)
+	}
+	return setupView{Accent: accent, Home: home, Tracking: track}
+}
+
+func (s *site) setupPage(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
+	pg := s.page(p, l, s.adminNav(l, me, "setup"), s.setupView())
+	s.r.app(w, http.StatusOK, "admin_setup", pg)
+}
+
+// setupPost saves the instance-wide settings. Each part acts only when the
+// form carries its fields, so a partial post changes nothing.
+func (s *site) setupPost(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
+	bad := func(msg string) {
+		pg := s.page(p, l, s.adminNav(l, me, "setup"), s.setupView())
+		pg.Err = msg
+		s.r.app(w, http.StatusBadRequest, "admin_setup", pg)
+	}
+	if !s.form(w, r) {
+		return
+	}
+	accent, setTheme := "", false
+	if r.PostForm.Has("accent") {
+		setTheme = true
+		if r.PostFormValue("accent_default") == "" {
+			var err error
+			if accent, err = accentHex(r.PostFormValue("accent")); err != nil {
+				bad("The theme colour must be a hex value like #c8402a.")
+				return
+			}
+		}
+	}
+	var home listcore.Home
+	setHome := r.PostForm.Has("home_title")
+	if setHome {
+		var okHome bool
+		if home, okHome = homeForm(r); !okHome {
+			bad("The homepage text is too long: title 100, description 300, heading 150, intro 2000 characters at most.")
+			return
+		}
+	}
+	logo, logoAct, err := formBrand(r, "logo", maxLogoDim)
+	if err != nil {
+		bad("The logo must be a PNG, JPEG, GIF, WebP or SVG image of at most 2 MB.")
+		return
+	}
+	favicon, faviconAct, err := formBrand(r, "favicon", maxFaviconDim)
+	if err != nil {
+		bad("The favicon must be a PNG, JPEG, GIF, WebP or SVG image of at most 2 MB.")
+		return
+	}
+	var track listcore.Tracking
+	setTracking := r.PostForm.Has("tracking_url")
+	if setTracking {
+		if u := strings.TrimSpace(r.PostFormValue("tracking_url")); u != "" {
+			if trackingHost(u) == "" {
+				bad("The analytics script must be a full https:// address, like https://umami.example.org/script.js.")
+				return
+			}
+			track.ScriptURL = u
+			track.WebsiteID = strings.TrimSpace(r.PostFormValue("tracking_id"))
+			if len(track.WebsiteID) > 100 {
+				bad("The analytics website id is too long (100 characters at most).")
+				return
+			}
+		}
+	}
+	if setTheme {
+		// The picker always submits, prefilled with the effective colour, so a
+		// save that did not touch it must not pin the value in the database —
+		// that would silently shadow PARLEY_ACCENT. Only a change (or the
+		// clear checkbox) writes.
+		if accent != s.accent(r.Context()) {
+			if err := s.App.Store.SetAccent(r.Context(), accent); err != nil {
+				s.logf("theme", "err", err)
+				s.serverError(w)
+				return
+			}
+		}
+	}
+	if setHome {
+		if err := s.App.Store.SetHome(r.Context(), home); err != nil {
+			s.logf("home", "err", err)
+			s.serverError(w)
+			return
+		}
+	}
+	if logoAct != brandKeep {
+		a := listcore.BrandAsset{}
+		if logoAct == brandSet {
+			a = logo
+		}
+		if err := s.App.Store.SetLogo(r.Context(), a); err != nil {
+			s.logf("logo", "err", err)
+			s.serverError(w)
+			return
+		}
+	}
+	if faviconAct != brandKeep {
+		a := listcore.BrandAsset{}
+		if faviconAct == brandSet {
+			a = favicon
+		}
+		if err := s.App.Store.SetFavicon(r.Context(), a); err != nil {
+			s.logf("favicon", "err", err)
+			s.serverError(w)
+			return
+		}
+	}
+	if setTracking {
+		if err := s.App.Store.SetTracking(r.Context(), track); err != nil {
+			s.logf("tracking", "err", err)
+			s.serverError(w)
+			return
+		}
+	}
+	pg := s.page(p, l, s.adminNav(l, me, "setup"), s.setupView())
+	pg.Notice = "Saved"
+	s.r.app(w, http.StatusOK, "admin_setup", pg)
+}
+
 func atoi(r *http.Request, name string, def, min, max int) (int, bool) {
 	v := strings.TrimSpace(r.PostFormValue(name))
 	if v == "" {
@@ -1208,6 +1360,46 @@ func atoi(r *http.Request, name string, def, min, max int) (int, bool) {
 	return n, err == nil && n >= min && n <= max
 }
 
+// accentHex normalises a theme colour to #rrggbb.
+func accentHex(v string) (string, error) {
+	v = strings.ToLower(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(v), "#")))
+	if len(v) != 6 {
+		return "", errors.New("not a hex colour")
+	}
+	for _, r := range v {
+		if !strings.ContainsRune("0123456789abcdef", r) {
+			return "", errors.New("not a hex colour")
+		}
+	}
+	return "#" + v, nil
+}
+
+// homeLimits caps the editable homepage text; every field is optional.
+var homeLimits = [4]int{100, 300, 150, 2000}
+
+// homeForm reads the four homepage fields; ok is false when any is too long.
+func homeForm(r *http.Request) (listcore.Home, bool) {
+	raw := [4]string{r.PostFormValue("home_title"), r.PostFormValue("home_description"),
+		r.PostFormValue("home_heading"), r.PostFormValue("home_intro")}
+	var h listcore.Home
+	for i, v := range raw {
+		v = strings.TrimSpace(strings.ReplaceAll(v, "\r\n", "\n"))
+		if utf8.RuneCountInString(v) > homeLimits[i] {
+			return h, false
+		}
+		switch i {
+		case 0:
+			h.Title = v
+		case 1:
+			h.Description = v
+		case 2:
+			h.Heading = v
+		case 3:
+			h.Intro = v
+		}
+	}
+	return h, true
+}
 func (s *site) settingsPost(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
 	n := l
 	bad := func(msg string) {
