@@ -212,7 +212,7 @@ func TestSignInIsOneButtonPressAndLinksWorkOnce(t *testing.T) {
 	if r := c.post(link, url.Values{}); r.Code != 303 || r.Header.Get("Location") != "/me" {
 		t.Fatalf("press: %d %q", r.Code, r.Header.Get("Location"))
 	}
-	if r := c.get("/me"); r.Code != 200 || !strings.Contains(r.Body, "Your lists") {
+	if r := c.get("/me"); r.Code != 200 || !strings.Contains(r.Body, "My account") {
 		t.Fatalf("me: %d", r.Code)
 	}
 	if r := e.client().post(link, url.Values{}); r.Code != 404 {
@@ -637,12 +637,12 @@ func TestAddMemberValidatesAndRecordsAdminConsent(t *testing.T) {
 	}
 }
 
-func TestEraseNeedsTheTickAndAnOwnerAndAnonymises(t *testing.T) {
+func TestEraseNeedsConfirmationAndAnOwnerAndAnonymises(t *testing.T) {
 	e := newAppEnv(t)
 	owner := e.signIn("owner@example.org")
 	path := "/admin/club/members/" + fmt.Sprint(e.member.Member.ID) + "/erase"
 	if r := owner.act(path, nil); r.Code != 400 {
-		t.Fatalf("no tick: %d", r.Code)
+		t.Fatalf("erased without confirmation: %d", r.Code)
 	}
 	if r := owner.act(path, url.Values{"confirm": {"yes"}}); r.Code != 200 {
 		t.Fatalf("%d %s", r.Code, r.Body)
@@ -1182,5 +1182,56 @@ func TestNamesNeverFallBackToTheAddress(t *testing.T) {
 	}
 	if page := owner.get("/admin/club/members"); !strings.Contains(page.Body, "jsmith@example.org") {
 		t.Error("a member with no name is not listed by address in the admin")
+	}
+}
+
+func TestAdminHomeGoesStraightToTheList(t *testing.T) {
+	e := newAppEnv(t)
+	owner := e.signIn("owner@example.org")
+	if r := owner.get("/admin"); r.Code != http.StatusSeeOther || r.Header.Get("Location") != "/admin/club/members" {
+		t.Fatalf("/admin: %d %q", r.Code, r.Header.Get("Location"))
+	}
+	for _, p := range []string{"/me", "/admin/club/members", "/lists/club/archive"} {
+		if body := owner.get(p).Body; strings.Contains(body, "Your lists") || strings.Contains(body, "Run lists") {
+			t.Errorf("%s still shows the multi-list navigation", p)
+		}
+	}
+	if body := owner.get("/me").Body; !strings.Contains(body, ">Admin<") || !strings.Contains(body, "My account") {
+		t.Error("an organiser's account page lacks the Admin link")
+	}
+}
+
+func TestRemoveAndEraseAskForConfirmationOnTheirOwnPage(t *testing.T) {
+	e := newAppEnv(t)
+	owner := e.signIn("owner@example.org")
+	id := fmt.Sprint(e.member.Member.ID)
+	base := "/admin/club/members/" + id
+
+	// The members table offers links, not a tick box.
+	page := owner.get("/admin/club/members").Body
+	if strings.Contains(page, `name="confirm"`) || !strings.Contains(page, base+"/erase/confirm") || !strings.Contains(page, base+"/remove/confirm") {
+		t.Fatalf("members page does not lead to the confirmation pages")
+	}
+	// Following the link changes nothing; the confirmation does.
+	for _, action := range []string{"remove", "erase"} {
+		r := owner.get(base + "/" + action + "/confirm")
+		if r.Code != 200 || !strings.Contains(r.Body, `action="`+base+"/"+action+`"`) || !strings.Contains(r.Body, `name="confirm" value="yes"`) || !strings.Contains(r.Body, "keep them") {
+			t.Fatalf("%s confirmation: %d %s", action, r.Code, r.Body)
+		}
+	}
+	if sub, err := e.st.Subscriber(context.Background(), 1, e.member.Member.Email); err != nil || !sub.Sub.Active {
+		t.Fatalf("looking at the confirmation removed them: %+v %v", sub, err)
+	}
+	if r := owner.get(base + "/delete/confirm"); r.Code != 404 {
+		t.Errorf("unknown action: %d", r.Code)
+	}
+	// A moderator is not offered an erase they would be refused.
+	mod := e.signIn("mod@example.org")
+	if r := mod.get(base + "/erase/confirm"); r.Code != http.StatusBadRequest {
+		t.Errorf("moderator offered erase: %d", r.Code)
+	}
+	// Confirming goes through.
+	if r := owner.act(base+"/remove", url.Values{"confirm": {"yes"}}); r.Code != 200 {
+		t.Fatalf("remove: %d", r.Code)
 	}
 }

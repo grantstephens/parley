@@ -80,7 +80,7 @@ var pageNames = []string{"home", "confirm", "confirmed", "unsub", "unsubscribed"
 	"signin", "signinsent", "signinbutton", "alt", "alted"}
 
 // appNames are the pages with the top bar: member area, admin and archive.
-var appNames = []string{"me", "admin_home", "admin_members", "admin_moderation", "admin_import", "admin_dns", "admin_settings", "admin_setup",
+var appNames = []string{"me", "admin_members", "admin_confirm", "admin_moderation", "admin_import", "admin_dns", "admin_settings", "admin_setup",
 	"archive_index", "archive_thread"}
 
 // NavItem is one pill in the top bar.

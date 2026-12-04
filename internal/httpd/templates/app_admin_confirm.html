@@ -1,0 +1,12 @@
+{{define "title"}}{{.D.Heading}} · {{.List.Name}}{{end}}
+{{define "content"}}
+<h1>{{.D.Heading}}</h1>
+<p class="measure">{{.D.Detail}}</p>
+<p class="fine">{{.D.Name}}{{if ne .D.Name .D.Email}} &middot; {{.D.Email}}{{end}}</p>
+<form method="post" action="/admin/{{.List.Slug}}/members/{{.D.ID}}/{{.D.Action}}" class="actions">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="confirm" value="yes">
+<button class="btn btn-primary" type="submit">{{.D.Button}}</button>
+<a class="btn btn-ghost" href="/admin/{{.List.Slug}}/members">No, keep them</a>
+</form>
+{{end}}

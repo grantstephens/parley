@@ -23,10 +23,8 @@
 <button class="btn-small" type="submit">Set<span class="sr"> role for {{or .Name .Email}}</span></button></form>
 {{end}}
 <a class="btn-small" href="/admin/{{$.List.Slug}}/members/{{.ID}}/data">Data<span class="sr"> for {{or .Name .Email}}</span></a>
-{{if not .Left}}<form method="post" action="/admin/{{$.List.Slug}}/members/{{.ID}}/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn-small" type="submit">Remove<span class="sr"> {{or .Name .Email}}</span></button></form>{{end}}
-{{if $.D.IsOwner}}<form method="post" action="/admin/{{$.List.Slug}}/members/{{.ID}}/erase"><input type="hidden" name="csrf" value="{{$.CSRF}}">
-<input id="erase-{{.ID}}" name="confirm" type="checkbox" value="yes"><label for="erase-{{.ID}}">sure<span class="sr"> to erase {{or .Name .Email}}</span></label>
-<button class="btn-small" type="submit">Erase<span class="sr"> {{or .Name .Email}}</span></button></form>{{end}}
+{{if not .Left}}<a class="btn-small" href="/admin/{{$.List.Slug}}/members/{{.ID}}/remove/confirm">Remove<span class="sr"> {{or .Name .Email}}</span></a>{{end}}
+{{if $.D.IsOwner}}<a class="btn-small" href="/admin/{{$.List.Slug}}/members/{{.ID}}/erase/confirm">Erase<span class="sr"> {{or .Name .Email}}</span></a>{{end}}
 </div></td>
 </tr>
 {{end}}

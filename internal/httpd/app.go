@@ -96,6 +96,7 @@ func (s *site) registerApp(mux *http.ServeMux) {
 	mux.HandleFunc("GET /admin/{slug}/members.csv", s.signedIn(s.staff(listcore.LevelOwner, s.membersCSV)))
 	mux.HandleFunc("POST /admin/{slug}/members/add", s.signedIn(s.staff(listcore.LevelModerator, s.memberAdd)))
 	mux.HandleFunc("POST /admin/{slug}/members/{id}/{action}", s.signedIn(s.staff(listcore.LevelModerator, s.memberAction)))
+	mux.HandleFunc("GET /admin/{slug}/members/{id}/{action}/confirm", s.signedIn(s.staff(listcore.LevelModerator, s.memberConfirm)))
 	mux.HandleFunc("GET /admin/{slug}/members/{id}/data", s.signedIn(s.staff(listcore.LevelOwner, s.memberData)))
 	mux.HandleFunc("POST /admin/{slug}/import/resend", s.signedIn(s.staff(listcore.LevelOwner, s.importResend)))
 	mux.HandleFunc("GET /admin/{slug}/moderation", s.signedIn(s.staff(listcore.LevelModerator, s.moderationPage)))
@@ -224,7 +225,7 @@ func (s *site) adminNav(l listcore.List, me listcore.Subscriber, current string)
 			NavItem{"Setup", "/admin/" + l.Slug + "/setup", current == "setup"},
 			NavItem{"Email setup", "/admin/" + l.Slug + "/dns", current == "dns"})
 	}
-	items = append(items, NavItem{"Archive", "/lists/" + l.Slug + "/archive", false}, NavItem{"Your lists", "/me", false})
+	items = append(items, NavItem{"Archive", "/lists/" + l.Slug + "/archive", false}, NavItem{"My account", "/me", false})
 	return items
 }
 
@@ -392,9 +393,9 @@ func (s *site) renderMe(w http.ResponseWriter, r *http.Request, p listcore.Princ
 }
 
 func (s *site) meNav(ctx context.Context, p listcore.Principal, current string) []NavItem {
-	items := []NavItem{{"Your lists", "/me", current == "me"}}
+	items := []NavItem{{"My account", "/me", current == "me"}}
 	if staff, err := s.App.Auth.StaffLists(ctx, p); err == nil && len(staff) > 0 {
-		items = append(items, NavItem{"Run lists", "/admin", false})
+		items = append(items, NavItem{"Admin", "/admin", false})
 	}
 	return items
 }
@@ -568,7 +569,7 @@ func (s *site) archiveAccess(w http.ResponseWriter, r *http.Request) (l listcore
 func (s *site) archiveNav(l listcore.List, p *listcore.Principal) []NavItem {
 	items := []NavItem{{"Archive", "/lists/" + l.Slug + "/archive", true}}
 	if p != nil {
-		items = append(items, NavItem{"Your lists", "/me", false})
+		items = append(items, NavItem{"My account", "/me", false})
 	}
 	return items
 }
@@ -772,13 +773,10 @@ func (s *site) archiveFile(w http.ResponseWriter, r *http.Request) {
 
 // ---- admin: home, members ----
 
-type adminListRow struct {
-	Slug, Name, Address   string
-	Active, Held, Pending int
-}
-
-type adminHomeView struct{ Lists []adminListRow }
-
+// adminHome sends staff to their list's admin. The web app manages one list
+// for now: there is no list picker and no way to create a list here (the model
+// holds several; the command line can create more). With more than one
+// staff list this goes to the first.
 func (s *site) adminHome(w http.ResponseWriter, r *http.Request, p listcore.Principal) {
 	staff, err := s.App.Auth.StaffLists(r.Context(), p)
 	if err != nil {
@@ -789,27 +787,7 @@ func (s *site) adminHome(w http.ResponseWriter, r *http.Request, p listcore.Prin
 		s.notFound(w)
 		return
 	}
-	if len(staff) == 1 {
-		s.back(w, r, "/admin/"+staff[0].List.Slug+"/members")
-		return
-	}
-	var v adminHomeView
-	for _, m := range staff {
-		row := adminListRow{Slug: m.List.Slug, Name: m.List.Name, Address: m.List.Address}
-		subs, _ := s.App.Store.Members(r.Context(), m.List.ID)
-		for _, x := range subs {
-			if x.Sub.Active {
-				row.Active++
-			}
-			if x.Sub.Status == listcore.StatusPendingApproval {
-				row.Pending++
-			}
-		}
-		held, _ := s.App.Store.HeldMessages(r.Context(), m.List.ID)
-		row.Held = len(held)
-		v.Lists = append(v.Lists, row)
-	}
-	s.r.app(w, http.StatusOK, "admin_home", s.page(p, listcore.List{}, s.meNav(r.Context(), p, ""), v))
+	s.back(w, r, "/admin/"+staff[0].List.Slug+"/members")
 }
 
 func (s *site) adminRoot(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
@@ -875,6 +853,58 @@ func mayManage(actor, target listcore.Subscriber) bool {
 		return true
 	}
 	return target.Sub.Role == listcore.RoleMember && target.Member.ID != actor.Member.ID
+}
+
+// confirmView is the "are you sure" page shown before a destructive member
+// action. It is an ordinary page rather than a pop-up: Parley serves no
+// JavaScript, and a page works everywhere and leaves the choice undoable by
+// going back.
+type confirmView struct {
+	ID                                           int64
+	Name, Email, Action, Heading, Detail, Button string
+}
+
+// memberConfirm shows the confirmation for removing or erasing a member. The
+// POST it leads to checks the same rules again; these checks only keep people
+// from being offered something they will be refused.
+func (s *site) memberConfirm(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
+	id, ok := s.memberID(r)
+	if !ok {
+		s.notFound(w)
+		return
+	}
+	target, err := s.App.Store.SubscriberByMemberID(r.Context(), l.ID, id)
+	if err != nil {
+		s.notFound(w)
+		return
+	}
+	who := target.Member.DisplayName
+	if who == "" {
+		who = target.Member.Email
+	}
+	v := confirmView{ID: id, Name: who, Email: target.Member.Email, Action: r.PathValue("action")}
+	switch v.Action {
+	case "remove":
+		if !mayManage(me, target) || target.Member.ID == me.Member.ID {
+			s.renderMembers(w, r, p, l, me, http.StatusBadRequest, "", "You can't remove that person.")
+			return
+		}
+		v.Heading = "Remove " + who + "?"
+		v.Detail = "They stop getting email from this list. Their consent record and what they posted stay, and they can join again later."
+		v.Button = "Yes, remove"
+	case "erase":
+		if me.Sub.Role != listcore.RoleOwner {
+			s.renderMembers(w, r, p, l, me, http.StatusBadRequest, "", "Only an owner can erase someone.")
+			return
+		}
+		v.Heading = "Erase " + who + "?"
+		v.Detail = "Their name and email address are removed from their records and from everything they posted. Their posts stay in the archive under \"Former member\". This can't be undone."
+		v.Button = "Yes, erase"
+	default:
+		s.notFound(w)
+		return
+	}
+	s.r.app(w, http.StatusOK, "admin_confirm", s.page(p, l, s.adminNav(l, me, "members"), v))
 }
 
 func (s *site) memberAction(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
@@ -966,7 +996,7 @@ func (s *site) memberAction(w http.ResponseWriter, r *http.Request, p listcore.P
 			return
 		}
 		if r.PostFormValue("confirm") != "yes" {
-			fail("Tick \"sure\" next to Erase to confirm. Erasing can't be undone.")
+			fail("Erasing can't be undone: use the Erase button on the members page and confirm.")
 			return
 		}
 		if err := s.App.Admin.EraseMember(ctx, id); err != nil {
