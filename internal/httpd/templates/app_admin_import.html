@@ -1,18 +1,24 @@
 {{define "title"}}Import members · {{.List.Name}}{{end}}
 {{define "content"}}
-<h1>Import members</h1>
-<p>A CSV with an <code>email</code> column; <code>name</code>, <code>role</code> (member or moderator) and <code>mode</code> are optional. The columns of a download from this page also work. Up to {{.D.Max}} rows.</p>
+<div class="narrow">
+<div class="page-head"><h1>Import members</h1>
+<p class="lede">A CSV with an <code>email</code> column; <code>name</code>, <code>role</code> (member or moderator) and <code>mode</code> are optional. The columns of a download from this page also work. Up to {{.D.Max}} rows.</p></div>
 {{if .D.Report}}
-<div class="card-flat">
+<div class="alert alert-ok">{{icon "check-circle"}}<div>
 <p>Added {{.D.Report.Added}}, updated {{.D.Report.Updated}}, skipped {{.D.Report.Skipped}} (already on the list, left, or not receiving), {{.D.Report.Invalid}} rows had problems.{{if .D.Mailed}} {{.D.Mailed}} confirmation emails sent.{{end}}</p>
 {{if .D.Report.Problems}}<ul>{{range .D.Report.Problems}}<li>{{.}}</li>{{end}}</ul>{{end}}
-</div>
+</div></div>
 {{end}}
-<form method="post" action="/admin/{{.List.Slug}}/import/resend" class="inline-form"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn-small" type="submit">Send the confirmation emails again to anyone still waiting</button></form>
-<form method="post" action="/admin/{{.List.Slug}}/import" enctype="multipart/form-data" class="card-flat">
+<section class="panel">
+<form method="post" action="/admin/{{.List.Slug}}/import" enctype="multipart/form-data">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
+<div class="panel-body">
 <div class="field"><label for="file">CSV file</label><input id="file" name="file" type="file" accept=".csv,text/csv" required></div>
 <div class="check"><input id="reconfirm" name="reconfirm" type="checkbox" value="1" checked><label for="reconfirm">Ask each person to confirm before they get any email<span class="hint">Recommended. Their consent in the file is only your word, so they stay pending until they press Confirm. Uses one email each from your sending allowance.</span></label></div>
-<button class="btn btn-primary" type="submit">Import</button>
+</div>
+<div class="panel-flat"><button class="btn btn-primary" type="submit">{{icon "import"}}Import</button></div>
 </form>
+</section>
+<form method="post" action="/admin/{{.List.Slug}}/import/resend" class="inline-form"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn" type="submit">{{icon "refresh"}}Send the confirmation emails again to anyone still waiting</button></form>
+</div>
 {{end}}

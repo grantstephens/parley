@@ -1,5 +1,5 @@
 {{define "layout"}}<!doctype html>
-<html lang="en-GB">
+<html lang="en-GB"{{if .Scheme}} data-scheme="{{.Scheme}}"{{end}}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -11,24 +11,30 @@
 <link rel="icon" href="/static/favicon">
 </head>
 <body>
+<a class="skip" href="#main">Skip to content</a>
 <header class="topbar">
-{{if .Brand}}<a class="brand" href="/"><img src="/static/logo" alt="{{.Brand.Alt}}"></a>{{end}}
+<div class="topbar-inner">
+{{if .Brand}}<a class="brand" href="/"><img src="/static/logo" alt="{{.Brand.Alt}}"></a>{{else if .List.Name}}<a class="brand" href="/">{{.List.Name}}</a>{{else}}<a class="brand" href="/">Parley</a>{{end}}
 <nav aria-label="Main">
 <ul class="nav">
-{{range .Nav}}<li><a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a></li>
+{{range .MainNav}}<li><a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{icon .Icon}}{{.Label}}</a></li>
 {{end}}</ul>
-<ul class="nav nav-end">
-{{if .Member}}<li><form method="post" action="/signout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">Sign out</button></form></li>
-{{else}}<li><a href="/signin">Sign in</a></li>{{end}}
-</ul>
 </nav>
+<div class="topbar-end">
+{{if .Member}}<form method="post" action="/signout"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit">{{icon "logout"}}Sign out</button></form>
+{{else}}<a href="/signin">Sign in</a>{{end}}
+</div>
+</div>
+{{if .AdminNav}}<div class="subnav"><div class="subnav-inner"><nav aria-label="Admin"><ul class="tabs">
+{{range .AdminNav}}<li><a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{icon .Icon}}{{.Label}}</a></li>
+{{end}}</ul></nav></div></div>{{end}}
 </header>
-<main class="page">
-{{if .Notice}}<p role="status"><span class="pill pill-ok">{{.Notice}}</span></p>{{end}}
-{{if .Err}}<p class="problem" role="alert">Problem: {{.Err}}</p>{{end}}
+<main id="main" class="page">
+{{if .Notice}}<p class="alert alert-ok" role="status">{{icon "check-circle"}}<span>{{.Notice}}</span></p>{{end}}
+{{if .Err}}<p class="alert alert-bad" role="alert">{{icon "alert"}}<span>Problem: {{.Err}}</span></p>{{end}}
 {{template "content" .}}
 </main>
-<footer>Powered by <a href="{{productURL}}" rel="noopener noreferrer"><img class="logo" src="/static/parley-mark.svg" alt="">parley</a></footer>
+{{template "footer" .}}
 {{if .Tracking.ScriptURL}}<script defer src="{{.Tracking.ScriptURL}}"{{if .Tracking.WebsiteID}} data-website-id="{{.Tracking.WebsiteID}}"{{end}}></script>{{end}}
 </body>
 </html>{{end}}

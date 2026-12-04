@@ -128,10 +128,10 @@ type Store interface {
 	// member as inactive.
 	SuppressMember(ctx context.Context, email, reason string) error
 
-	// Accent is the instance-wide theme colour ("" for the default), set from
-	// the admin settings page; SetAccent saves it, "" clears it.
-	Accent(ctx context.Context) (string, error)
-	SetAccent(ctx context.Context, accent string) error
+	// Theme is the instance-wide look (brand colour and presets) as saved from
+	// the Setup page; fields left empty mean their defaults. SetTheme saves it.
+	Theme(ctx context.Context) (Theme, error)
+	SetTheme(ctx context.Context, t Theme) error
 
 	// RecordWebhook notes the last time the provider called the webhook with a
 	// valid signature; LastWebhook returns it (the zero time if never). The

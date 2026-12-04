@@ -1,0 +1,9 @@
+{{define "footer"}}<footer class="site-footer">
+{{if .SchemeUI}}<form class="appearance" method="post" action="/appearance" aria-label="Appearance">
+<input type="hidden" name="next" value="{{.Next}}">
+<button type="submit" name="scheme" value="auto"{{if eq .Scheme ""}} aria-pressed="true"{{else}} aria-pressed="false"{{end}}>{{icon "auto"}}Auto</button>
+<button type="submit" name="scheme" value="light"{{if eq .Scheme "light"}} aria-pressed="true"{{else}} aria-pressed="false"{{end}}>{{icon "sun"}}Light</button>
+<button type="submit" name="scheme" value="dark"{{if eq .Scheme "dark"}} aria-pressed="true"{{else}} aria-pressed="false"{{end}}>{{icon "moon"}}Dark</button>
+</form>{{end}}
+<span>Powered by <a href="{{productURL}}" rel="noopener noreferrer"><img class="logo" src="/static/parley-mark.svg" alt="">parley</a></span>
+</footer>{{end}}

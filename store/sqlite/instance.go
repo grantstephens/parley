@@ -17,24 +17,57 @@ import (
 // each. The theme colour is the first; a custom stylesheet can join later
 // without another migration.
 
-const accentKey = "accent"
+// themeKeys are the theme's rows. The brand colour keeps the key it had when it
+// was the only theme setting, so installations that chose one keep it.
+var themeKeys = [6]string{"accent", "theme_neutrals", "theme_radius", "theme_font", "theme_header", "theme_scheme"}
 
-// Accent returns the instance theme colour, "" when the built-in default is
-// in use.
-func (s *Store) Accent(ctx context.Context) (string, error) {
-	var v string
-	err := s.db.QueryRowContext(ctx, `SELECT value FROM instance WHERE key = ?`, accentKey).Scan(&v)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
+// Theme returns the saved theme; fields never saved read as empty, which means
+// their defaults.
+func (s *Store) Theme(ctx context.Context) (listcore.Theme, error) {
+	var t listcore.Theme
+	rows, err := s.db.QueryContext(ctx, `SELECT key, value FROM instance WHERE key = 'accent' OR key LIKE 'theme_%'`)
+	if err != nil {
+		return t, err
 	}
-	return v, err
+	defer rows.Close()
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			return t, err
+		}
+		switch k {
+		case themeKeys[0]:
+			t.Accent = v
+		case themeKeys[1]:
+			t.Neutrals = v
+		case themeKeys[2]:
+			t.Radius = v
+		case themeKeys[3]:
+			t.Font = v
+		case themeKeys[4]:
+			t.Header = v
+		case themeKeys[5]:
+			t.Scheme = v
+		}
+	}
+	return t, rows.Err()
 }
 
-// SetAccent saves the instance theme colour; "" clears it back to the default.
-func (s *Store) SetAccent(ctx context.Context, accent string) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO instance (key, value) VALUES (?, ?)
-		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, accentKey, accent)
-	return err
+// SetTheme saves the theme. An empty field is saved as empty (the default).
+func (s *Store) SetTheme(ctx context.Context, t listcore.Theme) error {
+	vals := [6]string{t.Accent, t.Neutrals, t.Radius, t.Font, t.Header, t.Scheme}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for i, k := range themeKeys {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO instance (key, value) VALUES (?, ?)
+			ON CONFLICT(key) DO UPDATE SET value = excluded.value`, k, vals[i]); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 var homeKeys = [4]string{"home_title", "home_description", "home_heading", "home_intro"}

@@ -1,43 +1,71 @@
 {{define "title"}}My account{{end}}
 {{define "content"}}
-<h1>My account</h1>
-<p class="fine">Signed in as {{.Member.Email}}</p>
+<div class="narrow">
+<div class="page-head"><h1>My account</h1><p class="lede">Signed in as {{.Member.Email}}</p></div>
 {{range .D.Lists}}
-<section class="card-flat">
-<h2>{{.Name}}{{if .Pending}} <span class="pill pill-sun">waiting for approval</span>{{end}}{{if .Suppressed}} <span class="pill pill-bad">not receiving</span>{{end}}</h2>
+<section class="panel">
+<div class="panel-head"><h2>{{.Name}}{{if .Pending}} <span class="pill pill-warn">waiting for approval</span>{{end}}{{if .Suppressed}} <span class="pill pill-bad">not receiving</span>{{end}}</h2></div>
 {{if .Active}}
+<div class="panel-body">
 <form method="post" action="/me/lists/{{.Slug}}/mode" class="inline-form">
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <div class="field"><label for="mode-{{.Slug}}">How you get email</label>
 <select id="mode-{{.Slug}}" name="mode">{{$cur := .Mode}}{{range .Modes}}<option value="{{.Value}}"{{if eq .Value $cur}} selected{{end}}>{{.Label}}</option>{{end}}</select></div>
-<button class="btn-small" type="submit">Save<span class="sr"> {{.Name}}</span></button>
+<button class="btn" type="submit">Save<span class="sr"> {{.Name}}</span></button>
 </form>
-<p>{{if .ArchiveURL}}<a href="{{.ArchiveURL}}">Read the archive<span class="sr"> of {{.Name}}</span></a>{{end}}</p>
-<form method="post" action="/me/lists/{{.Slug}}/leave"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn-small" type="submit">Leave this list<span class="sr"> {{.Name}}</span></button></form>
+</div>
+<div class="panel-flat row-actions-start">
+{{if .ArchiveURL}}<a class="btn-small" href="{{.ArchiveURL}}">{{icon "archive"}}Read the archive<span class="sr"> of {{.Name}}</span></a>{{end}}
+<form method="post" action="/me/lists/{{.Slug}}/leave"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn-small is-danger" type="submit">Leave this list<span class="sr"> {{.Name}}</span></button></form>
+</div>
 {{end}}
 </section>
-{{else}}<p>You aren't on any list.</p>{{end}}
+{{else}}<div class="empty">{{icon "inbox"}}<p>You aren't on any list.</p></div>{{end}}
 
-<h2>Your details</h2>
-<form method="post" action="/me/profile" class="card-flat">
+<section class="panel">
+<div class="panel-head"><h2>Your details</h2></div>
+<form method="post" action="/me/profile">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
-<div class="form-grid">
+<div class="panel-body">
 <div class="field"><label for="name">Name other members see</label><input id="name" name="name" type="text" maxlength="100" value="{{.Member.DisplayName}}" aria-describedby="name-hint"><span class="hint" id="name-hint">Leave it empty and you appear as &ldquo;A member&rdquo;. Names such as Moderator or Admin can&rsquo;t be used.</span></div>
 <div class="check"><input id="show" name="show_address" type="checkbox" value="1"{{if .Member.ShowAddress}} checked{{end}}><label for="show">Show my email address to other members<span class="hint">Organisers can always see it.</span></label></div>
 </div>
-<button class="btn-small" type="submit">Save details</button>
+<div class="panel-flat"><button class="btn" type="submit">Save details</button></div>
 </form>
+</section>
 
-<h2>Other addresses you post from</h2>
-<p class="fine">Mail from an address we don't know is held for a moderator. Add the ones you use so your posts go straight through. We email each one to check it's yours.</p>
-<ul>{{range .D.Alts}}<li>{{.}}
-<form method="post" action="/me/alt/remove" class="row-actions"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="address" value="{{.}}"><button class="btn-small" type="submit">Remove<span class="sr"> {{.}}</span></button></form></li>{{else}}<li>None yet.</li>{{end}}</ul>
+{{if .SchemeUI}}<section class="panel">
+<div class="panel-head"><h2>Appearance</h2><p class="hint">Auto follows your device's light or dark setting.</p></div>
+<form method="post" action="/appearance">
+<input type="hidden" name="next" value="/me">
+<div class="panel-body">
+<fieldset class="choices">
+<legend class="sr">Colour scheme</legend>
+<label class="choice"><input type="radio" name="scheme" value="auto"{{if eq .Scheme ""}} checked{{end}}><span>{{icon "auto"}} Auto</span></label>
+<label class="choice"><input type="radio" name="scheme" value="light"{{if eq .Scheme "light"}} checked{{end}}><span>{{icon "sun"}} Light</span></label>
+<label class="choice"><input type="radio" name="scheme" value="dark"{{if eq .Scheme "dark"}} checked{{end}}><span>{{icon "moon"}} Dark</span></label>
+</fieldset>
+</div>
+<div class="panel-flat"><button class="btn" type="submit">Use this</button></div>
+</form>
+</section>{{end}}
+
+<section class="panel">
+<div class="panel-head"><h2>Other addresses you post from</h2><p class="hint">Mail from an address we don't know is held for a moderator. Add the ones you use so your posts go straight through. We email each one to check it's yours.</p></div>
+<div class="panel-body">
+<ul class="plain">{{range .D.Alts}}<li>{{.}}
+<form method="post" action="/me/alt/remove" class="row-actions"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="address" value="{{.}}"><button class="btn-small" type="submit">Remove<span class="sr"> {{.}}</span></button></form></li>{{else}}<li class="fine">None yet.</li>{{end}}</ul>
 <form method="post" action="/me/alt" class="inline-form">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <div class="field"><label for="alt">Add an address</label><input id="alt" name="address" type="email" maxlength="254"></div>
-<button class="btn-small" type="submit">Send confirmation</button>
+<button class="btn" type="submit">Send confirmation</button>
 </form>
+</div>
+</section>
 
-<h2>Your data</h2>
-<p><a href="/me/data">Download everything we hold about you</a> (a JSON file).</p>
+<section class="panel">
+<div class="panel-head"><h2>Your data</h2></div>
+<div class="panel-flat"><a class="btn-small" href="/me/data">{{icon "download"}}Download everything we hold about you</a> <span class="fine">(a JSON file)</span></div>
+</section>
+</div>
 {{end}}

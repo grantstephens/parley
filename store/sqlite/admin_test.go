@@ -206,7 +206,7 @@ func TestArchiveThreadSearchAndAttachments(t *testing.T) {
 	e.save(t, held)
 
 	idx, err := e.s.ArchiveIndex(e.ctx, e.list.ID, 10)
-	if err != nil || len(idx) != 3 || idx[0].Text != "" {
+	if err != nil || len(idx) != 3 || idx[0].HTML != "" || len([]rune(idx[0].Text)) > 1200 {
 		t.Fatalf("%d %v", len(idx), err)
 	}
 	th, err := e.s.Thread(e.ctx, e.list.ID, cid)

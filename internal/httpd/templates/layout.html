@@ -1,5 +1,5 @@
 {{define "layout"}}<!doctype html>
-<html lang="en-GB">
+<html lang="en-GB"{{if .Scheme}} data-scheme="{{.Scheme}}"{{end}}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -16,14 +16,15 @@
 <link rel="icon" href="/static/favicon">
 </head>
 <body>
-<main>
+<a class="skip" href="#main">Skip to content</a>
+<main id="main" class="public">
 {{if .Brand}}<div class="masthead"><a href="/"><img src="/static/logo" alt="{{.Brand.Alt}}"></a></div>{{end}}
 <div class="card">
 {{if .List.Name}}<span class="pill pill-list">{{.List.Name}}</span>{{end}}
 {{template "content" .}}
 </div>
 </main>
-<footer>Powered by <a href="{{productURL}}" rel="noopener noreferrer"><img class="logo" src="/static/parley-mark.svg" alt="">parley</a></footer>
+{{template "footer" .}}
 {{if .Tracking.ScriptURL}}<script defer src="{{.Tracking.ScriptURL}}"{{if .Tracking.WebsiteID}} data-website-id="{{.Tracking.WebsiteID}}"{{end}}></script>{{end}}
 </body>
 </html>{{end}}

@@ -1,9 +1,9 @@
 {{define "title"}}Your subscription{{end}}
 {{define "content"}}
 <h1>Your subscription</h1>
-{{if .Err}}<p class="problem" role="alert">Problem: {{.Err}}</p>{{end}}
+{{if .Err}}<p class="alert alert-bad" role="alert">{{icon "alert"}}<span>Problem: {{.Err}}</span></p>{{end}}
 <p class="addr">{{.Email}}</p>
-{{if .Saved}}<p role="status"><span class="pill pill-ok">Saved</span></p>{{end}}
+{{if .Saved}}<p class="alert alert-ok" role="status">{{icon "check-circle"}}<span>Saved</span></p>{{end}}
 <form method="post">
 <div class="field">
 <label for="name">Your name</label>

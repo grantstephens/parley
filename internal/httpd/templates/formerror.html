@@ -1,6 +1,7 @@
 {{define "title"}}Something needs fixing{{end}}
 {{define "content"}}
+<div class="hero-icon is-bad">{{icon "alert"}}</div>
 <h1>Something needs fixing</h1>
-<p class="problem" role="alert">Problem: {{.Err}}</p>
+<p class="alert alert-bad" role="alert">{{icon "alert"}}<span>Problem: {{.Err}}</span></p>
 <p>Use your browser's back button, fix it and send the form again.</p>
 {{end}}

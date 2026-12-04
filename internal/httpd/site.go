@@ -8,11 +8,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"math"
 	"net/http"
 	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/grantstephens/parley/listcore"
@@ -25,8 +23,8 @@ type Site struct {
 	J *listcore.Joiner
 	// TrustHeader names the proxy-set header holding the visitor's IP.
 	TrustHeader string
-	// Accent, when set, is a hex colour that replaces the default coral in
-	// every button and highlight. It reaches the browser through
+	// Accent, when set, is the brand colour used until an owner picks one in
+	// the admin (PARLEY_ACCENT). It reaches the browser through
 	// /static/theme.css, because the CSP allows no inline styles.
 	Accent string
 	Log    *slog.Logger
@@ -46,7 +44,7 @@ func NewSite(s Site) (http.Handler, error) {
 	}
 	h := &site{Site: s, r: r}
 	r.instance = h.instanceLook
-	r.theme = h.themeLink
+	r.theme = h.themeLook
 	r.brand = h.brandLook
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /robots.txt", h.robots)
@@ -61,7 +59,8 @@ func NewSite(s Site) (http.Handler, error) {
 	mux.HandleFunc("GET /m/{token}", h.managePage)
 	mux.HandleFunc("POST /m/{token}", h.manage)
 	mux.HandleFunc("GET /static/site.css", h.css)
-	mux.HandleFunc("GET /static/theme.css", h.theme)
+	mux.HandleFunc("GET /static/theme.css", h.themeCSS)
+	mux.HandleFunc("POST /appearance", h.appearance)
 	mux.HandleFunc("GET /static/parley-mark.svg", h.parleyMark)
 	mux.HandleFunc("GET /static/logo", h.logo)
 	mux.HandleFunc("GET /static/favicon", h.favicon)
@@ -71,7 +70,7 @@ func NewSite(s Site) (http.Handler, error) {
 		mux.HandleFunc("GET /{$}", h.root)
 		h.registerApp(mux)
 	}
-	return mux, nil
+	return h.withVisitor(mux), nil
 }
 
 func (s *site) logf(msg string, args ...any) {
@@ -256,7 +255,7 @@ const faviconSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 82 56">
 // markSVG is Parley's own pennant, the footer's "powered by" mark. It is the
 // product's, not the instance's: it never changes with the owner's accent or
 // uploads, which brand the top of the page instead.
-const markSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 53 32"><path d="M0.2 16 L52 0 L52 32 Z" fill="` + defaultAccent + `"/></svg>`
+const markSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 53 32"><path d="M0.2 16 L52 0 L52 32 Z" fill="` + listcore.DefaultAccent + `"/></svg>`
 
 func (s *site) parleyMark(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "image/svg+xml")
@@ -307,11 +306,7 @@ func (s *site) brandImage(w http.ResponseWriter, r *http.Request, custom func(co
 		http.NotFound(w, r)
 		return
 	}
-	accent := s.accent(r.Context())
-	if accent == "" {
-		accent = defaultAccent
-	}
-	serveTagged(w, r, "image/svg+xml", []byte(fmt.Sprintf(fallback, accent)))
+	serveTagged(w, r, "image/svg+xml", []byte(fmt.Sprintf(fallback, s.theme(r.Context()).Accent)))
 }
 
 // serveTagged sends a body that can change at any time (the owner swaps a logo,
@@ -330,21 +325,36 @@ func serveTagged(w http.ResponseWriter, r *http.Request, ctype string, body []by
 	w.Write(body)
 }
 
-// themeVersion names an accent in the stylesheet URL, so changing the colour
-// changes the URL and a cached copy is never stale.
-func themeVersion(accent string) string {
-	sum := sha256.Sum256([]byte(accent))
-	return hex.EncodeToString(sum[:4])
+// themeURL is the token stylesheet pages link: always present, because every
+// colour on every page comes from it. The URL carries a hash of its content, so
+// changing the theme changes the URL and a cached copy is never stale.
+func (s *site) themeURL() string {
+	return "/static/theme.css?v=" + themeCSSVersion(s.theme(context.Background()))
 }
 
-// themeLink is the accent stylesheet pages link, or "" when the built-in colour
-// is in use and there is nothing to override.
-func (s *site) themeLink() string {
-	accent := s.accent(context.Background())
-	if accent == "" {
-		return ""
+// themeLook is what the renderer needs of the theme: the stylesheet to link
+// and whether visitors may choose light or dark themselves.
+func (s *site) themeLook() themeLook {
+	t := s.theme(context.Background())
+	return themeLook{URL: "/static/theme.css?v=" + themeCSSVersion(t), Auto: t.Scheme == "auto"}
+}
+
+// theme is the effective instance theme: what the owner saved, with the
+// deployment's PARLEY_ACCENT standing in for an accent nobody has chosen.
+func (s *site) theme(ctx context.Context) listcore.Theme {
+	var t listcore.Theme
+	if s.App != nil && s.App.Store != nil {
+		got, err := s.App.Store.Theme(ctx)
+		if err != nil {
+			s.logf("theme", "err", err)
+		} else {
+			t = got
+		}
 	}
-	return "/static/theme.css?v=" + themeVersion(accent)
+	if t.Accent == "" {
+		t.Accent = s.Accent
+	}
+	return t.Normalised()
 }
 
 // logo serves the owner's uploaded logo; with none uploaded there is no logo
@@ -375,67 +385,19 @@ func (s *site) css(w http.ResponseWriter, r *http.Request) {
 	w.Write(siteCSS)
 }
 
-// theme overrides the accent colour, which an owner may change at any time in
-// the admin settings (stored in the database) or set once for the whole
-// deployment through PARLEY_ACCENT.
-func (s *site) theme(w http.ResponseWriter, r *http.Request) {
+// themeCSS serves the token stylesheet for the instance theme.
+func (s *site) themeCSS(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/css; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	accent := s.accent(r.Context())
-	if accent != "" && r.URL.Query().Get("v") == themeVersion(accent) {
-		// The page linked this exact colour: the URL changes with it, so the
+	t := s.theme(r.Context())
+	if r.URL.Query().Get("v") == themeCSSVersion(t) {
+		// The page linked exactly this theme: the URL changes with it, so the
 		// answer can be kept for good.
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	} else {
 		w.Header().Set("Cache-Control", "no-store")
 	}
-	if accent == "" {
-		return
-	}
-	hover := darken(accent, 0.88)
-	fmt.Fprintf(w, ":root{--accent:%s;--accent-hover:%s;--on-accent:%s}\n", accent, hover, onAccent(accent, hover))
-}
-
-// onAccent picks the text colour that reads on a coloured button: white or
-// near-black, whichever is clearer against both the accent and its hover
-// shade. It never fails: the theme colours around the button pick up the
-// slack, and the save path refuses accents where neither choice passes AA.
-func onAccent(accent, hover string) string {
-	if contrastRatio(onWhite, accent) >= contrastRatio(onDark, accent) &&
-		contrastRatio(onWhite, hover) >= contrastRatio(onDark, hover) {
-		return onWhite
-	}
-	return onDark
-}
-
-const (
-	onWhite = "#ffffff"
-	onDark  = "#1b1d21"
-)
-
-// accent is the effective theme colour: the one saved from the settings page
-// wins, then PARLEY_ACCENT, then the built-in default in the stylesheet.
-func (s *site) accent(ctx context.Context) string {
-	if s.App != nil && s.App.Store != nil {
-		a, err := s.App.Store.Accent(ctx)
-		if err != nil {
-			s.logf("theme", "err", err)
-		} else if a != "" {
-			return a
-		}
-	}
-	return s.Accent
-}
-
-// darken blends a #rrggbb colour toward black; 0.88 keeps a little of the
-// original brightness. It returns the input unchanged when it does not parse.
-func darken(hex string, f float64) string {
-	v, err := strconv.ParseUint(strings.TrimPrefix(hex, "#"), 16, 32)
-	if err != nil {
-		return hex
-	}
-	r, g, b := float64(v>>16&0xff), float64(v>>8&0xff), float64(v&0xff)
-	return fmt.Sprintf("#%02x%02x%02x", uint8(r*f), uint8(g*f), uint8(b*f))
+	io.WriteString(w, themeCSS(t))
 }
 
 // fail turns an error into a page: one generic page for every bad link, a
@@ -632,40 +594,4 @@ func (s *site) manage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.r.page(w, http.StatusOK, "manage", s.manageData(v, true, true))
-}
-
-// contrastRatio is WCAG luminance contrast between two #rrggbb colours; the
-// theme and the save path use it to keep button text readable on any accent.
-func contrastRatio(a, b string) float64 {
-	x, y := relativeLuminance(a), relativeLuminance(b)
-	if x < y {
-		x, y = y, x
-	}
-	return (x + 0.05) / (y + 0.05)
-}
-
-func relativeLuminance(hex string) float64 {
-	v, err := strconv.ParseUint(strings.TrimPrefix(hex, "#"), 16, 32)
-	if err != nil {
-		return 0
-	}
-	c := [3]float64{float64(v >> 16 & 0xff), float64(v >> 8 & 0xff), float64(v & 0xff)}
-	for i, f := range c {
-		f /= 255
-		if f <= 0.03928 {
-			c[i] = f / 12.92
-		} else {
-			c[i] = math.Pow((f+0.055)/1.055, 2.4)
-		}
-	}
-	return 0.2126*c[0] + 0.7152*c[1] + 0.0722*c[2]
-}
-
-// accentLegible reports whether some text colour reads on a coloured button
-// in this accent: the chosen on-accent must pass AA against the accent and
-// its hover shade both.
-func accentLegible(accent string) bool {
-	hover := darken(accent, 0.88)
-	on := onAccent(accent, hover)
-	return contrastRatio(on, accent) >= 4.5 && contrastRatio(on, hover) >= 4.5
 }

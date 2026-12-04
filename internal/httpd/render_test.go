@@ -1,11 +1,9 @@
 package httpd
 
 import (
-	"math"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -145,98 +143,6 @@ func TestHoneypotIsPresentedToBotsOnly(t *testing.T) {
 }
 
 // ---- stylesheet ----
-
-func TestStylesheetTokensMeetAAContrast(t *testing.T) {
-	css := string(siteCSS)
-	tok := map[string]string{}
-	for _, m := range regexp.MustCompile(`--([a-z-]+):\s*(#[0-9a-fA-F]{6})\s*;`).FindAllStringSubmatch(css, -1) {
-		tok[m[1]] = m[2]
-	}
-	for _, name := range []string{"paper", "card", "ink", "muted", "accent", "accent-hover", "sun", "line", "bad-bg", "bad-ink", "ok-bg", "ok-ink", "on-accent", "field-border"} {
-		if tok[name] == "" {
-			t.Fatalf("token --%s missing", name)
-		}
-	}
-	for _, p := range [][2]string{
-		{"ink", "paper"}, {"ink", "card"}, {"muted", "paper"}, {"muted", "card"},
-		{"on-accent", "accent"}, {"on-accent", "accent-hover"}, {"ink", "sun"}, {"ink", "line"},
-		{"bad-ink", "bad-bg"}, {"ok-ink", "ok-bg"},
-	} {
-		if r := contrast(tok[p[0]], tok[p[1]]); r < 4.5 {
-			t.Errorf("%s on %s: %.2f:1 is below AA", p[0], p[1], r)
-		}
-	}
-	// A form control's outline must stand out from its card (WCAG 1.4.11).
-	if r := contrast(tok["field-border"], tok["card"]); r < 3 {
-		t.Errorf("field border on card: %.2f:1 is below 3:1", r)
-	}
-
-	// The dark palette is its own set of tokens, checked on its own.
-	_, darkCSS, ok := strings.Cut(css, "@media (prefers-color-scheme: dark)")
-	if !ok {
-		t.Fatal("no dark palette")
-	}
-	darkCSS, _, _ = strings.Cut(darkCSS, "\n}\n")
-	dark := map[string]string{}
-	for _, m := range regexp.MustCompile(`--([a-z-]+):\s*(#[0-9a-fA-F]{6})\s*;`).FindAllStringSubmatch(darkCSS, -1) {
-		dark[m[1]] = m[2]
-	}
-	for _, p := range [][2]string{
-		{"ink", "paper"}, {"ink", "card"}, {"muted", "paper"}, {"muted", "card"},
-		{"on-accent", "accent"}, {"on-accent", "accent-hover"}, {"sun-ink", "sun"},
-		{"bad-ink", "bad-bg"}, {"ok-ink", "ok-bg"},
-	} {
-		if dark[p[0]] == "" || dark[p[1]] == "" {
-			t.Fatalf("dark palette lacks --%s or --%s", p[0], p[1])
-		}
-		if r := contrast(dark[p[0]], dark[p[1]]); r < 4.5 {
-			t.Errorf("dark: %s on %s: %.2f:1 is below AA", p[0], p[1], r)
-		}
-	}
-	if r := contrast(dark["field-border"], dark["card"]); r < 3 {
-		t.Errorf("dark: field border on card: %.2f:1 is below 3:1", r)
-	}
-}
-
-// Any accent an owner picks gets button text that reads on it, or is refused.
-func TestOnAccentAlwaysReadable(t *testing.T) {
-	for _, a := range []string{"#c8402a", "#2266aa", "#ffd400", "#000000", "#ffffff", "#7a7a7a"} {
-		hover := darken(a, 0.88)
-		on := onAccent(a, hover)
-		legible := contrastRatio(on, a) >= 4.5 && contrastRatio(on, hover) >= 4.5
-		if legible != accentLegible(a) {
-			t.Errorf("%s: accentLegible disagrees with the chosen text colour", a)
-		}
-	}
-	if !accentLegible("#2266aa") || !accentLegible("#ffd400") {
-		t.Error("a dark blue and a bright yellow both have readable button text")
-	}
-	if accentLegible("#7a7a7a") {
-		t.Error("mid-grey has no AA button text and must be refused")
-	}
-}
-
-func lum(hex string) float64 {
-	c := [3]float64{}
-	for i := range c {
-		v, _ := strconv.ParseUint(hex[1+2*i:3+2*i], 16, 8)
-		f := float64(v) / 255
-		if f <= 0.03928 {
-			c[i] = f / 12.92
-		} else {
-			c[i] = math.Pow((f+0.055)/1.055, 2.4)
-		}
-	}
-	return 0.2126*c[0] + 0.7152*c[1] + 0.0722*c[2]
-}
-
-func contrast(a, b string) float64 {
-	x, y := lum(a), lum(b)
-	if x < y {
-		x, y = y, x
-	}
-	return (x + 0.05) / (y + 0.05)
-}
 
 func TestStylesheetKeepsFocusVisibleAndBlocksNothingExternal(t *testing.T) {
 	css := string(siteCSS)

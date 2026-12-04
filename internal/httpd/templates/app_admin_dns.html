@@ -1,28 +1,32 @@
 {{define "title"}}Email setup check · {{.List.Name}}{{end}}
 {{define "content"}}
-<h1>Email setup check <span class="count">{{.D.Domain}}</span></h1>
+<div class="page-head"><h1>Email setup check <span class="count">{{.D.Domain}}</span></h1></div>
 
 <h2>Connection to Resend</h2>
 <p class="fine">How this Parley is configured, and what Resend says when it is asked. Keys and secrets are never shown here, only whether they are set and accepted.</p>
+<div class="table-wrap">
 <table class="rows checks">
 <thead><tr><th>Check</th><th>Result</th><th>What to do</th></tr></thead>
 <tbody>
 {{range .D.Connection}}<tr>
 <td class="who">{{.Name}}</td>
-<td data-label="Result"><span class="status-{{.Status}}">{{if eq .Status "ok"}}OK{{else if eq .Status "warn"}}Check{{else}}Missing or wrong{{end}}</span><span class="sub">{{.Detail}}</span></td>
+<td data-label="Result"><span class="status status-{{.Status}}">{{if eq .Status "ok"}}{{icon "check-circle"}}OK{{else if eq .Status "warn"}}{{icon "alert"}}Check{{else}}{{icon "alert"}}Missing or wrong{{end}}</span><span class="sub">{{.Detail}}</span></td>
 <td data-label="What to do">{{.Fix}}</td>
 </tr>{{end}}
 </tbody></table>
+</div>
 
 <h2>DNS records</h2>
 <p class="fine">What is published in DNS right now. This can't see what your mail provider accepts, only what is there, and DNS changes can take a while to spread.</p>
+<div class="table-wrap">
 <table class="rows checks">
 <thead><tr><th>Check</th><th>Result</th><th>What to do</th></tr></thead>
 <tbody>
 {{range .D.Items}}<tr>
 <td class="who">{{.Name}}</td>
-<td data-label="Result"><span class="status-{{.Status}}">{{if eq .Status "ok"}}OK{{else if eq .Status "warn"}}Check{{else}}Missing or wrong{{end}}</span><span class="sub">{{.Detail}}</span></td>
+<td data-label="Result"><span class="status status-{{.Status}}">{{if eq .Status "ok"}}{{icon "check-circle"}}OK{{else if eq .Status "warn"}}{{icon "alert"}}Check{{else}}{{icon "alert"}}Missing or wrong{{end}}</span><span class="sub">{{.Detail}}</span></td>
 <td data-label="What to do">{{.Fix}}</td>
 </tr>{{end}}
 </tbody></table>
+</div>
 {{end}}

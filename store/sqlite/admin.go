@@ -233,6 +233,11 @@ func (s *Store) PurgeExpired(ctx context.Context) error {
 const messageLight = `SELECT id, list_id, COALESCE(parent_id,0), COALESCE(sender_member_id,0), original_message_id,
 	our_message_id, from_email, from_name, subject, '', '', '[]', disposition, hold_reason, aligned, received_at, seq FROM messages`
 
+// messageArchive is messageLight with the opening of the text, for the archive
+// list's previews.
+const messageArchive = `SELECT id, list_id, COALESCE(parent_id,0), COALESCE(sender_member_id,0), original_message_id,
+	our_message_id, from_email, from_name, subject, substr(body_text, 1, 1200), '', '[]', disposition, hold_reason, aligned, received_at, seq FROM messages`
+
 func (s *Store) lightMessages(ctx context.Context, q string, args ...any) ([]listcore.StoredMessage, error) {
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
@@ -415,7 +420,7 @@ func (s *Store) AdvanceDigest(ctx context.Context, listID, memberID, cursor int6
 // ---- archive ----
 
 func (s *Store) ArchiveIndex(ctx context.Context, listID int64, limit int) ([]listcore.StoredMessage, error) {
-	return s.lightMessages(ctx, messageLight+` WHERE list_id=? AND disposition='accepted' ORDER BY id DESC LIMIT ?`, listID, limit)
+	return s.lightMessages(ctx, messageArchive+` WHERE list_id=? AND disposition='accepted' ORDER BY id DESC LIMIT ?`, listID, limit)
 }
 
 // ftsQuery turns free text into an AND of quoted prefix terms, so no user
@@ -449,7 +454,7 @@ func (s *Store) SearchArchive(ctx context.Context, listID int64, query string, l
 		return nil, nil
 	}
 	return s.lightMessages(ctx, `SELECT m.id, m.list_id, COALESCE(m.parent_id,0), COALESCE(m.sender_member_id,0), m.original_message_id,
-		m.our_message_id, m.from_email, m.from_name, m.subject, '', '', '[]', m.disposition, m.hold_reason, m.aligned, m.received_at, m.seq
+		m.our_message_id, m.from_email, m.from_name, m.subject, substr(m.body_text, 1, 1200), '', '[]', m.disposition, m.hold_reason, m.aligned, m.received_at, m.seq
 		FROM messages_fts f JOIN messages m ON m.id=f.rowid
 		WHERE messages_fts MATCH ? AND m.list_id=? AND m.disposition='accepted' ORDER BY rank LIMIT ?`, q, listID, limit)
 }

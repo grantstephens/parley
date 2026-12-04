@@ -777,85 +777,131 @@ func TestSettingsValidateAndBumpTheNoticeVersion(t *testing.T) {
 	}
 }
 
-func TestSettingsSaveTheInstanceThemeColour(t *testing.T) {
+func TestSetupSavesTheInstanceTheme(t *testing.T) {
 	e := newAppEnv(t)
 	owner := e.signIn("owner@example.org")
+	anon := e.client()
 	ctx := context.Background()
-	base := func() url.Values {
-		return url.Values{"name": {"The Club"}, "join_policy": {"invite_only"}, "post_policy": {"any_member"}, "non_member_policy": {"reject"},
-			"default_mode": {"daily"}, "allowed": {"all", "daily", "weekly", "web_only"}, "timezone": {"Europe/London"}, "digest_hour": {"7"}, "digest_weekday": {"1"},
-			"held_days": {"30"}, "moderate_first_n": {"0"}, "max_attachment_mb": {"5"}, "max_per_sender": {"10"}, "max_per_list": {"30"},
-			"remote_images": {"block"}, "subject_tag": {"Club"}, "privacy_notice": {"We keep your address."}}
-	}
 	theme := func() string { return owner.get("/static/theme.css").Body }
-	if body := theme(); body != "" {
-		t.Fatalf("theme before any choice: %q", body)
+	def := theme()
+	if !strings.Contains(def, "--accent:") || !strings.Contains(def, "light-dark(") || !strings.Contains(def, "color-scheme:light dark") {
+		t.Fatalf("the default theme is not a full token sheet: %s", def)
 	}
-	// A form posted without the picker leaves the theme alone.
-	if r := owner.act("/admin/club/setup", base()); r.Code != 200 {
-		t.Fatalf("save without picker: %d", r.Code)
+	// Every page links the token sheet under a URL that changes with the theme.
+	link := regexp.MustCompile(`href="(/static/theme\.css\?v=[0-9a-f]+)"`)
+	first := link.FindStringSubmatch(anon.get("/signin").Body)
+	if first == nil {
+		t.Fatal("pages do not link the theme stylesheet")
 	}
-	if body := theme(); body != "" {
-		t.Fatalf("absent picker changed the theme: %q", body)
-	}
-	v := base()
-	v.Set("accent", "#2266AA")
-	if r := owner.act("/admin/club/setup", v); r.Code != 200 || !strings.Contains(r.Body, "Saved") {
-		t.Fatalf("save: %d", r.Code)
-	}
-	if body := theme(); body != ":root{--accent:#2266aa;--accent-hover:#1d5995;--on-accent:#ffffff}\n" {
-		t.Fatalf("theme after save: %q", body)
-	}
-	if a, _ := e.st.Accent(ctx); a != "#2266aa" {
-		t.Fatalf("stored accent: %q", a)
-	}
-	if body := owner.get("/static/favicon").Body; !strings.Contains(body, `fill="#2266aa"`) {
-		t.Fatalf("favicon does not follow the accent: %s", body)
-	}
-	// Pages link the stylesheet only once there is a colour to override, under
-	// a URL that changes with the colour so it can be cached for good.
-	link := regexp.MustCompile(`href="(/static/theme\.css\?v=[0-9a-f]+)"`).FindStringSubmatch(owner.get("/signin").Body)
-	if link == nil {
-		t.Fatal("pages do not link the accent stylesheet after a colour is saved")
-	}
-	if r := owner.get(link[1]); !strings.Contains(r.Header.Get("Cache-Control"), "immutable") {
+	if r := owner.get(first[1]); !strings.Contains(r.Header.Get("Cache-Control"), "immutable") {
 		t.Fatalf("versioned theme is not cacheable: %q", r.Header.Get("Cache-Control"))
 	}
 	if r := owner.get("/static/theme.css?v=00000000"); r.Header.Get("Cache-Control") != "no-store" {
 		t.Fatalf("a stale version must not be cached: %q", r.Header.Get("Cache-Control"))
 	}
-	// A logo that did not change costs a 304, not the bytes.
-	first := owner.get("/static/favicon")
-	req, _ := http.NewRequest("GET", e.srv.URL+"/static/favicon", nil)
-	req.Header.Set("If-None-Match", first.Header.Get("ETag"))
-	if r := owner.do(req); r.Code != http.StatusNotModified || r.Body != "" {
-		t.Fatalf("conditional favicon: %d %q", r.Code, r.Body)
+	// A form posted without the theme fields leaves the theme alone.
+	if r := owner.act("/admin/club/setup", url.Values{"home_title": {"Hi"}}); r.Code != 200 {
+		t.Fatalf("save without theme fields: %d", r.Code)
 	}
-	v.Set("accent", "#7a7a7a")
-	if r := owner.act("/admin/club/setup", v); r.Code != 400 {
-		t.Fatalf("an accent with no readable button text was accepted: %d", r.Code)
+	if theme() != def {
+		t.Fatal("a form without theme fields changed the theme")
 	}
-	v.Set("accent", "shiny")
-	if r := owner.act("/admin/club/setup", v); r.Code != 400 {
-		t.Fatalf("invalid accent: %d", r.Code)
+	// A custom brand colour and the presets are saved and reach the sheet.
+	v := url.Values{"accent_preset": {"custom"}, "accent": {"#2266AA"}, "theme_radius": {"round"}, "theme_font": {"serif"},
+		"theme_header": {"brand"}, "theme_neutrals": {"neutral"}, "theme_scheme": {"auto"}}
+	if r := owner.act("/admin/club/setup", v); r.Code != 200 || !strings.Contains(r.Body, "Saved") {
+		t.Fatalf("save: %d %s", r.Code, r.Body)
 	}
-	if body := theme(); body != ":root{--accent:#2266aa;--accent-hover:#1d5995;--on-accent:#ffffff}\n" {
-		t.Fatalf("invalid accent changed the theme: %q", body)
+	body := theme()
+	if !strings.Contains(body, "#2266aa") || !strings.Contains(body, "--r-md:16px") || !strings.Contains(body, "Charter") {
+		t.Fatalf("theme after save: %s", body)
 	}
-	// The checkbox clears the saved colour.
-	v.Set("accent", "#2266aa")
-	v.Set("accent_default", "1")
-	if r := owner.act("/admin/club/setup", v); r.Code != 200 {
-		t.Fatalf("clear: %d", r.Code)
+	st, _ := e.st.Theme(ctx)
+	if st.Accent != "#2266aa" || st.Radius != "round" || st.Font != "serif" || st.Header != "brand" || st.Neutrals != "neutral" {
+		t.Fatalf("stored theme: %+v", st)
 	}
-	if body := theme(); body != "" {
-		t.Fatalf("theme after clear: %q", body)
+	if fav := owner.get("/static/favicon").Body; !strings.Contains(fav, `fill="#2266aa"`) {
+		t.Fatalf("favicon does not follow the brand colour: %s", fav)
 	}
-	if strings.Contains(owner.get("/signin").Body, "theme.css") {
-		t.Fatal("pages still link the accent stylesheet after the colour was cleared")
+	if again := link.FindStringSubmatch(anon.get("/signin").Body); again == nil || again[1] == first[1] {
+		t.Fatalf("the stylesheet URL did not change with the theme: %v", again)
 	}
-	if a, _ := e.st.Accent(ctx); a != "" {
-		t.Fatalf("stored accent after clear: %q", a)
+	// A colour with no readable button text is adapted, never refused.
+	if r := owner.act("/admin/club/setup", url.Values{"accent_preset": {"custom"}, "accent": {"#7a7a7a"}}); r.Code != 200 {
+		t.Fatalf("grey accent: %d", r.Code)
+	}
+	// Values the form does not offer are refused, and change nothing.
+	before := theme()
+	for name, bad := range map[string]url.Values{
+		"not a hex":      {"accent_preset": {"custom"}, "accent": {"shiny"}},
+		"unknown preset": {"accent_preset": {"#123456"}},
+		"hostile radius": {"theme_radius": {"0;}body{display:none}"}},
+		"unknown font":   {"theme_font": {"comic"}},
+		"unknown scheme": {"theme_scheme": {"sepia"}},
+	} {
+		if r := owner.act("/admin/club/setup", bad); r.Code != 400 {
+			t.Errorf("%s accepted: %d", name, r.Code)
+		}
+	}
+	if theme() != before {
+		t.Fatal("a refused theme changed the stylesheet")
+	}
+	// A preset is just a colour.
+	if r := owner.act("/admin/club/setup", url.Values{"accent_preset": {"#c8402a"}}); r.Code != 200 {
+		t.Fatalf("preset: %d", r.Code)
+	}
+	if st, _ := e.st.Theme(ctx); st.Accent != "#c8402a" {
+		t.Fatalf("preset not stored: %+v", st)
+	}
+}
+
+func TestVisitorsChooseLightOrDarkUnlessTheOwnerFixedIt(t *testing.T) {
+	e := newAppEnv(t)
+	owner := e.signIn("owner@example.org")
+	anon := e.client()
+	html := func(c *client) string { return c.get("/signin").Body }
+	if body := html(anon); strings.Contains(body, "data-scheme") || !strings.Contains(body, `action="/appearance"`) {
+		t.Fatalf("default page should follow the device and offer the chooser: %s", body)
+	}
+	// Choosing dark sets a cookie holding only that word, and comes back here.
+	r := anon.post("/appearance", url.Values{"scheme": {"dark"}, "next": {"/signin"}})
+	if r.Code != http.StatusSeeOther || r.Header.Get("Location") != "/signin" {
+		t.Fatalf("appearance: %d %q", r.Code, r.Header.Get("Location"))
+	}
+	if body := html(anon); !strings.Contains(body, `data-scheme="dark"`) {
+		t.Fatalf("the choice was not applied: %s", body)
+	}
+	// Another visitor is unaffected.
+	if body := html(e.client()); strings.Contains(body, "data-scheme") {
+		t.Fatal("one visitor's choice leaked to another")
+	}
+	// Open redirects and junk are refused.
+	for _, next := range []string{"//evil.example", "https://evil.example/", "/\\evil.example", ""} {
+		if r := anon.post("/appearance", url.Values{"scheme": {"light"}, "next": {next}}); r.Header.Get("Location") != "/" {
+			t.Errorf("next %q redirected to %q", next, r.Header.Get("Location"))
+		}
+	}
+	if r := anon.post("/appearance", url.Values{"scheme": {"sepia"}, "next": {"/"}}); r.Code != http.StatusSeeOther {
+		t.Fatalf("junk scheme: %d", r.Code)
+	}
+	if strings.Contains(html(anon), "data-scheme") {
+		t.Fatal("a junk scheme must fall back to the device setting")
+	}
+	// Bearer-token pages never carry their own address into a form.
+	if body := anon.get("/c/not-a-real-token").Body; strings.Contains(body, "not-a-real-token") {
+		t.Fatalf("a token page echoed its address: %s", body)
+	}
+	// Once the owner fixes the scheme, nobody chooses and the cookie is ignored.
+	if r := owner.act("/admin/club/setup", url.Values{"theme_scheme": {"dark"}}); r.Code != 200 {
+		t.Fatalf("fix scheme: %d", r.Code)
+	}
+	anon.post("/appearance", url.Values{"scheme": {"light"}, "next": {"/"}})
+	body := html(anon)
+	if strings.Contains(body, "data-scheme") || strings.Contains(body, `action="/appearance"`) {
+		t.Fatalf("a fixed scheme still lets visitors choose: %s", body)
+	}
+	if css := anon.get("/static/theme.css").Body; !strings.Contains(css, "color-scheme:dark;") {
+		t.Fatalf("fixed dark scheme missing from the sheet: %s", css)
 	}
 }
 
@@ -995,6 +1041,10 @@ func TestArchiveMembersOnlyPublicSearchQuotesAndFiles(t *testing.T) {
 	idx := mem.get("/lists/club/archive")
 	if idx.Code != 200 || !strings.Contains(idx.Body, "Water &lt;b&gt;rota&lt;/b&gt;") || !strings.Contains(idx.Body, "1 reply") || strings.Contains(idx.Body, "Secret held post") {
 		t.Fatalf("%d\n%s", idx.Code, idx.Body)
+	}
+	// Threads show the opening of the first post, and the sender's initials.
+	if !strings.Contains(idx.Body, `class="thread-preview"`) || !strings.Contains(idx.Body, `class="avatar av`) {
+		t.Errorf("archive list lacks previews or avatars: %s", idx.Body)
 	}
 	if !strings.Contains(idx.Body, `name="robots" content="noindex"`) {
 		t.Error("a members-only archive may be indexed")
@@ -1233,7 +1283,7 @@ func TestTheMenuIsTheSameOnAdminArchiveAndAccountPages(t *testing.T) {
 				t.Errorf("%s: owner's menu lacks %s", page, tab)
 			}
 		}
-		if !strings.Contains(body, `aria-current="page">`+current+"<") {
+		if !regexp.MustCompile(`aria-current="page">(<svg.*?</svg>)?` + current + "<").MatchString(body) {
 			t.Errorf("%s: %q is not marked as the current tab", page, current)
 		}
 	}

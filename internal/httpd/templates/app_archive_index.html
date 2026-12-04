@@ -1,15 +1,20 @@
 {{define "title"}}Archive: {{.List.Name}}{{end}}
 {{define "content"}}
-<h1>{{.List.Name}} archive</h1>
+<div class="narrow">
+<div class="page-head"><h1>{{.List.Name}} archive</h1></div>
 <form class="search" method="get" action="/lists/{{.List.Slug}}/archive" role="search">
 <label class="sr" for="q">Search the archive</label>
-<input id="q" name="q" type="search" value="{{.D.Query}}" maxlength="200" placeholder="Search the archive">
-<button class="btn-small" type="submit">Search</button>
+<div class="field-search">{{icon "search"}}<input id="q" name="q" type="search" value="{{.D.Query}}" maxlength="200" placeholder="Search the archive"></div>
+<button class="btn" type="submit">Search</button>
 </form>
 {{if .D.Query}}<p class="count">{{len .D.Threads}} result{{if ne (len .D.Threads) 1}}s{{end}} for "{{.D.Query}}"</p>{{end}}
-<ul class="threads">
-{{range .D.Threads}}<li><a href="/lists/{{$.List.Slug}}/archive/{{.ID}}">{{.Subject}}</a>
-<span class="count">{{.Who}} &middot; {{.When}}{{if .Replies}} &middot; {{.Replies}} repl{{if eq .Replies 1}}y{{else}}ies{{end}}{{end}}</span></li>
-{{else}}<li>{{if .D.Query}}Nothing matched.{{else}}No messages yet.{{end}}</li>{{end}}
-</ul>
+{{if .D.Threads}}<ul class="thread-list">
+{{range .D.Threads}}<li class="thread"><a href="/lists/{{$.List.Slug}}/archive/{{.ID}}">
+<span class="avatar {{avatar .Who}}" aria-hidden="true">{{with initials .Who}}{{.}}{{else}}{{icon "user"}}{{end}}</span>
+<span class="thread-main"><span class="thread-title">{{.Subject}}</span>{{if .Preview}}<span class="thread-preview">{{.Preview}}</span>{{end}}<span class="thread-meta"><strong>{{whoName .Who}}</strong> &middot; {{.When}}</span></span>
+{{if .Replies}}<span class="thread-replies">{{icon "chat"}}<span aria-hidden="true">{{.Replies}}</span><span class="sr">{{.Replies}} repl{{if eq .Replies 1}}y{{else}}ies{{end}}</span></span>{{end}}
+</a></li>
+{{end}}</ul>
+{{else}}<div class="empty">{{icon "inbox"}}<p>{{if .D.Query}}Nothing matched.{{else}}No messages yet.{{end}}</p></div>{{end}}
+</div>
 {{end}}

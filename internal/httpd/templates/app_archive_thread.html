@@ -1,12 +1,17 @@
 {{define "title"}}{{.D.Subject}} · {{.List.Name}}{{end}}
 {{define "content"}}
-<p><a href="/lists/{{.List.Slug}}/archive">&larr; All messages</a></p>
-<h1>{{.D.Subject}}</h1>
+<div class="narrow">
+<a class="back" href="/lists/{{.List.Slug}}/archive">{{icon "arrow-left"}}All messages</a>
+<div class="thread-head"><h1>{{.D.Subject}}</h1><span class="count">{{len .D.Messages}} message{{if ne (len .D.Messages) 1}}s{{end}}</span></div>
 {{range .D.Messages}}
 <article class="msg" id="m{{.ID}}">
-<div class="msg-head"><strong>{{.Who}}</strong> &middot; {{.When}}</div>
-<div class="body">{{range .Segments}}{{if .Quoted}}<details class="quoted"><summary>Show quoted text</summary><div class="quote">{{.Text}}</div></details>{{else}}{{.Text}}{{end}}{{end}}</div>
-{{range .Files}}<p class="fine"><a href="/lists/{{$.List.Slug}}/archive/files/{{.MessageID}}/{{.ID}}">{{.Name}}</a> ({{.Size}})</p>{{end}}
+<span class="avatar {{avatar .Who}}" aria-hidden="true">{{with initials .Who}}{{.}}{{else}}{{icon "user"}}{{end}}</span>
+<div class="msg-card">
+<div class="msg-head"><strong>{{.Who}}</strong><span class="when">{{.When}}</span></div>
+<div class="body">{{range .Segments}}{{if .Quoted}}<details class="quoted"><summary>{{icon "quote"}}Show quoted text</summary><div class="quote">{{.Text}}</div></details>{{else}}{{.Text}}{{end}}{{end}}</div>
+{{range .Files}}<a class="attachment" href="/lists/{{$.List.Slug}}/archive/files/{{.MessageID}}/{{.ID}}">{{icon "paperclip"}}{{.Name}} <span class="size">({{.Size}})</span></a>{{end}}
+</div>
 </article>
 {{end}}
+</div>
 {{end}}

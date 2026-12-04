@@ -43,10 +43,6 @@ const (
 	archiveLimit   = 300
 )
 
-// defaultAccent is the theme colour shown in the picker when nothing has been
-// chosen; keep it in step with --accent in static/site.css.
-const defaultAccent = "#c8402a"
-
 func (s *site) secureCookies() bool {
 	return strings.HasPrefix(strings.ToLower(s.App.BaseURL), "https://")
 }
@@ -220,19 +216,22 @@ func (s *site) page(p listcore.Principal, l listcore.List, nav []NavItem, d any)
 
 func (s *site) adminNav(l listcore.List, me listcore.Subscriber, current string) []NavItem {
 	var items []NavItem
+	admin := func(label, path, key, icon string) NavItem {
+		return NavItem{Label: label, Href: "/admin/" + l.Slug + "/" + path, Current: current == key, Icon: icon, Admin: true}
+	}
 	if me.Sub.Role != listcore.RoleMember {
-		items = append(items,
-			NavItem{"Members", "/admin/" + l.Slug + "/members", current == "members"},
-			NavItem{"Held posts", "/admin/" + l.Slug + "/moderation", current == "moderation"})
+		items = append(items, admin("Members", "members", "members", "users"), admin("Held posts", "moderation", "moderation", "held"))
 	}
 	if me.Sub.Role == listcore.RoleOwner {
 		items = append(items,
-			NavItem{"Import", "/admin/" + l.Slug + "/import", current == "import"},
-			NavItem{"Settings", "/admin/" + l.Slug + "/settings", current == "settings"},
-			NavItem{"Setup", "/admin/" + l.Slug + "/setup", current == "setup"},
-			NavItem{"Email setup", "/admin/" + l.Slug + "/dns", current == "dns"})
+			admin("Import", "import", "import", "import"),
+			admin("Settings", "settings", "settings", "settings"),
+			admin("Setup", "setup", "setup", "setup"),
+			admin("Email setup", "dns", "dns", "email"))
 	}
-	items = append(items, NavItem{"Archive", "/lists/" + l.Slug + "/archive", current == "archive"}, NavItem{"My account", "/me", current == "me"})
+	items = append(items,
+		NavItem{Label: "Archive", Href: "/lists/" + l.Slug + "/archive", Current: current == "archive", Icon: "archive"},
+		NavItem{Label: "My account", Href: "/me", Current: current == "me", Icon: "user"})
 	return items
 }
 
@@ -257,12 +256,12 @@ func (s *site) signedInNav(ctx context.Context, p listcore.Principal, l listcore
 			}
 		}
 		if best < 0 {
-			return []NavItem{{"My account", "/me", current == "me"}}
+			return []NavItem{{Label: "My account", Href: "/me", Current: current == "me", Icon: "user"}}
 		}
 		l, sub = ms[best].List, ms[best].Sub
 	}
 	if !sub.Sub.Active {
-		return []NavItem{{"My account", "/me", current == "me"}}
+		return []NavItem{{Label: "My account", Href: "/me", Current: current == "me", Icon: "user"}}
 	}
 	return s.adminNav(l, sub, current)
 }
@@ -551,9 +550,11 @@ func (s *site) download(w http.ResponseWriter, ctype, name string, b []byte) {
 type threadRow struct {
 	ID           int64
 	Subject, Who string
-	When         string
-	Replies      int
-	latest       int64
+	// Preview is the opening of the first post, for the archive list.
+	Preview string
+	When    string
+	Replies int
+	latest  int64
 }
 
 type archiveView struct {
@@ -606,7 +607,7 @@ func (s *site) archiveAccess(w http.ResponseWriter, r *http.Request) (l listcore
 
 func (s *site) archiveNav(ctx context.Context, l listcore.List, p *listcore.Principal) []NavItem {
 	if p == nil {
-		return []NavItem{{"Archive", "/lists/" + l.Slug + "/archive", true}}
+		return []NavItem{{Label: "Archive", Href: "/lists/" + l.Slug + "/archive", Current: true, Icon: "archive"}}
 	}
 	return s.signedInNav(ctx, *p, l, "archive")
 }
@@ -645,7 +646,7 @@ func (s *site) archiveIndex(w http.ResponseWriter, r *http.Request) {
 	loc := l.Location()
 	if q != "" {
 		for _, m := range msgs {
-			v.Threads = append(v.Threads, threadRow{ID: m.ID, Subject: subjectOf(m), Who: s.who(r.Context(), m, p != nil), When: m.ReceivedAt.In(loc).Format("2 Jan 2006")})
+			v.Threads = append(v.Threads, threadRow{ID: m.ID, Subject: subjectOf(m), Who: s.who(r.Context(), m, p != nil), Preview: previewOf(m), When: m.ReceivedAt.In(loc).Format("2 Jan 2006")})
 		}
 	} else {
 		byID := map[int64]listcore.StoredMessage{}
@@ -667,7 +668,7 @@ func (s *site) archiveIndex(w http.ResponseWriter, r *http.Request) {
 			rt := root(m)
 			row, ok := rows[rt.ID]
 			if !ok {
-				row = &threadRow{ID: rt.ID, Subject: subjectOf(rt), Who: s.who(r.Context(), rt, p != nil), When: rt.ReceivedAt.In(loc).Format("2 Jan 2006")}
+				row = &threadRow{ID: rt.ID, Subject: subjectOf(rt), Who: s.who(r.Context(), rt, p != nil), Preview: previewOf(rt), When: rt.ReceivedAt.In(loc).Format("2 Jan 2006")}
 				rows[rt.ID] = row
 			}
 			if rt.ID != m.ID {
@@ -687,6 +688,15 @@ func (s *site) archiveIndex(w http.ResponseWriter, r *http.Request) {
 	// plain archive index is worth indexing.
 	pg.Index = pg.Index && q == ""
 	s.r.app(w, http.StatusOK, "archive_index", pg)
+}
+
+// previewOf is the opening words of a post for the archive list.
+func previewOf(m listcore.StoredMessage) string {
+	body := m.Text
+	if strings.TrimSpace(body) == "" && m.HTML != "" {
+		body = listcore.PlainFromHTML(m.HTML)
+	}
+	return previewText(body, 180)
 }
 
 func subjectOf(m listcore.StoredMessage) string {
@@ -1344,20 +1354,55 @@ func (s *site) settingsPage(w http.ResponseWriter, r *http.Request, p listcore.P
 // setupView is the whole Setup page: the instance-wide look of the place —
 // theme, homepage, logo, favicon and analytics — not any list's rules.
 type setupView struct {
-	// Accent is the effective theme colour, prefilled in the picker.
-	Accent string
+	// Accent is the effective brand colour, prefilled in the custom picker;
+	// CustomAccent is true when it is not one of the presets.
+	Accent       string
+	CustomAccent bool
+	Presets      []presetView
+	ThemeGroups  []themeGroup
 	// Home is the stored homepage text (empty fields mean the built-in wording).
 	Home listcore.Home
 	// Tracking is the optional analytics configuration.
 	Tracking listcore.Tracking
 }
 
+type presetView struct {
+	Name, Hex, Class string
+	Checked          bool
+}
+
+type choiceView struct {
+	Value, Label, Hint string
+	Checked            bool
+}
+
+// themeGroup is one radio group of the theme: its form field and its options.
+type themeGroup struct {
+	Name, Title, Hint string
+	Choices           []choiceView
+}
+
+// themeFields are the theme's radio groups, in page order.
+var themeFields = []struct {
+	name, title, hint string
+	choices           []listcore.ThemeChoice
+	get               func(listcore.Theme) string
+	set               func(*listcore.Theme, string)
+}{
+	{"theme_neutrals", "Background tone", "Tinted gives the page and cards a trace of your brand colour; neutral keeps them plain grey.",
+		listcore.ThemeNeutrals, func(t listcore.Theme) string { return t.Neutrals }, func(t *listcore.Theme, v string) { t.Neutrals = v }},
+	{"theme_radius", "Corners", "",
+		listcore.ThemeRadii, func(t listcore.Theme) string { return t.Radius }, func(t *listcore.Theme, v string) { t.Radius = v }},
+	{"theme_font", "Typeface", "System fonts only: nothing is downloaded, so pages stay fast and private.",
+		listcore.ThemeFonts, func(t listcore.Theme) string { return t.Font }, func(t *listcore.Theme, v string) { t.Font = v }},
+	{"theme_header", "Top bar", "",
+		listcore.ThemeHeaders, func(t listcore.Theme) string { return t.Header }, func(t *listcore.Theme, v string) { t.Header = v }},
+	{"theme_scheme", "Light and dark", "Auto follows each visitor's device, and they can switch in the footer.",
+		listcore.ThemeSchemes, func(t listcore.Theme) string { return t.Scheme }, func(t *listcore.Theme, v string) { t.Scheme = v }},
+}
+
 func (s *site) setupView() setupView {
-	// The picker always needs a colour; unset means the built-in default.
-	accent := s.accent(context.Background())
-	if accent == "" {
-		accent = defaultAccent
-	}
+	t := s.theme(context.Background())
 	home, err := s.App.Store.Home(context.Background())
 	if err != nil {
 		s.logf("home", "err", err)
@@ -1366,7 +1411,61 @@ func (s *site) setupView() setupView {
 	if err != nil {
 		s.logf("tracking", "err", err)
 	}
-	return setupView{Accent: accent, Home: home, Tracking: track}
+	v := setupView{Accent: t.Accent, CustomAccent: true, Home: home, Tracking: track}
+	for i, p := range listcore.AccentPresets {
+		on := strings.EqualFold(p.Hex, t.Accent)
+		v.CustomAccent = v.CustomAccent && !on
+		v.Presets = append(v.Presets, presetView{Name: p.Name, Hex: p.Hex, Class: "sw-" + strconv.Itoa(i), Checked: on})
+	}
+	for _, f := range themeFields {
+		g := themeGroup{Name: f.name, Title: f.title, Hint: f.hint}
+		cur := f.get(t)
+		for _, c := range f.choices {
+			g.Choices = append(g.Choices, choiceView{Value: c.Value, Label: c.Label, Hint: c.Hint, Checked: c.Value == cur})
+		}
+		v.ThemeGroups = append(v.ThemeGroups, g)
+	}
+	return v
+}
+
+// themeForm reads the theme part of the Setup form on top of the current one.
+// ok is false, with a message, when a value is not one the form offers.
+func themeForm(r *http.Request, cur listcore.Theme) (next listcore.Theme, msg string) {
+	next = cur
+	if v := r.PostFormValue("accent_preset"); v != "" {
+		raw := v
+		if v == "custom" {
+			raw = r.PostFormValue("accent")
+		} else {
+			known := false
+			for _, p := range listcore.AccentPresets {
+				known = known || strings.EqualFold(p.Hex, v)
+			}
+			if !known {
+				return cur, "Choose one of the colours offered, or a custom colour."
+			}
+		}
+		a, err := listcore.ParseAccent(raw)
+		if err != nil {
+			return cur, "The brand colour must be a hex value like #c8402a."
+		}
+		next.Accent = a
+	}
+	for _, f := range themeFields {
+		if !r.PostForm.Has(f.name) {
+			continue
+		}
+		v := r.PostFormValue(f.name)
+		known := false
+		for _, c := range f.choices {
+			known = known || c.Value == v
+		}
+		if !known {
+			return cur, "Choose one of the options offered for " + strings.ToLower(f.title) + "."
+		}
+		f.set(&next, v)
+	}
+	return next, ""
 }
 
 func (s *site) setupPage(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
@@ -1385,20 +1484,11 @@ func (s *site) setupPost(w http.ResponseWriter, r *http.Request, p listcore.Prin
 	if !s.form(w, r) {
 		return
 	}
-	accent, setTheme := "", false
-	if r.PostForm.Has("accent") {
-		setTheme = true
-		if r.PostFormValue("accent_default") == "" {
-			var err error
-			if accent, err = accentHex(r.PostFormValue("accent")); err != nil {
-				bad("The theme colour must be a hex value like #c8402a.")
-				return
-			}
-			if !accentLegible(accent) {
-				bad("That colour is too mid-tone for readable button text. Pick a darker or lighter one.")
-				return
-			}
-		}
+	cur := s.theme(r.Context())
+	next, themeMsg := themeForm(r, cur)
+	if themeMsg != "" {
+		bad(themeMsg)
+		return
 	}
 	var home listcore.Home
 	setHome := r.PostForm.Has("home_title")
@@ -1435,17 +1525,26 @@ func (s *site) setupPost(w http.ResponseWriter, r *http.Request, p listcore.Prin
 			}
 		}
 	}
-	if setTheme {
-		// The picker always submits, prefilled with the effective colour, so a
-		// save that did not touch it must not pin the value in the database —
-		// that would silently shadow PARLEY_ACCENT. Only a change (or the
-		// clear checkbox) writes.
-		if accent != s.accent(r.Context()) {
-			if err := s.App.Store.SetAccent(r.Context(), accent); err != nil {
-				s.logf("theme", "err", err)
-				s.serverError(w)
-				return
+	if next != cur {
+		// Only what changed is written: the form always submits every field,
+		// and a save that did not touch the colour must not pin it in the
+		// database, which would silently shadow PARLEY_ACCENT.
+		stored, err := s.App.Store.Theme(r.Context())
+		if err == nil {
+			if next.Accent != cur.Accent {
+				stored.Accent = next.Accent
 			}
+			for _, f := range themeFields {
+				if f.get(next) != f.get(cur) {
+					f.set(&stored, f.get(next))
+				}
+			}
+			err = s.App.Store.SetTheme(r.Context(), stored)
+		}
+		if err != nil {
+			s.logf("theme", "err", err)
+			s.serverError(w)
+			return
 		}
 	}
 	if setHome {
@@ -1496,20 +1595,6 @@ func atoi(r *http.Request, name string, def, min, max int) (int, bool) {
 	}
 	n, err := strconv.Atoi(v)
 	return n, err == nil && n >= min && n <= max
-}
-
-// accentHex normalises a theme colour to #rrggbb.
-func accentHex(v string) (string, error) {
-	v = strings.ToLower(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(v), "#")))
-	if len(v) != 6 {
-		return "", errors.New("not a hex colour")
-	}
-	for _, r := range v {
-		if !strings.ContainsRune("0123456789abcdef", r) {
-			return "", errors.New("not a hex colour")
-		}
-	}
-	return "#" + v, nil
 }
 
 // homeLimits caps the editable homepage text; every field is optional.

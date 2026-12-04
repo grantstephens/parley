@@ -1,10 +1,12 @@
 {{define "title"}}Settings · {{.List.Name}}{{end}}
 {{define "content"}}
-<h1>Settings</h1>
+<div class="narrow">
+<div class="page-head"><h1>Settings</h1></div>
 <form method="post" action="/admin/{{.List.Slug}}/settings">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
-<h2>Who can join and post</h2>
-<div class="form-grid">
+<section class="panel">
+<div class="panel-head"><h2>Who can join and post</h2><p class="hint">The list's name and address, and the rules for joining and posting.</p></div>
+<div class="panel-body form-grid">
 <div class="field"><label for="name">List name</label><input id="name" name="name" type="text" maxlength="100" value="{{.D.F.Name}}"></div>
 <div class="field"><label for="address">List address</label><input aria-describedby="address-hint" id="address" name="address" type="email" maxlength="254" value="{{.D.F.Address}}"><span class="hint" id="address-hint">The address people email. Its domain has to be set up in Resend: the Email setup page checks it.</span></div>
 <div class="field"><label for="join">Joining</label><select id="join" name="join_policy">{{range .D.Joins}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></div>
@@ -13,10 +15,18 @@
 <div class="field"><label for="first">Hold each new member's first posts</label><input aria-describedby="first-hint" id="first" name="moderate_first_n" type="number" min="0" max="100" value="{{.D.F.ModerateFirstN}}"><span class="hint" id="first-hint">0 turns this off.</span></div>
 <div class="field"><label for="days">Delete held posts after (days)</label><input id="days" name="held_days" type="number" min="1" max="365" value="{{.D.F.HeldDays}}"></div>
 </div>
-<h2>Privacy notice</h2>
-<div class="field"><label for="notice">Shown to people before they confirm. The list can't take public sign-ups without one.</label><textarea aria-describedby="notice-hint" id="notice" name="privacy_notice" maxlength="4000">{{.D.F.PrivacyNotice}}</textarea><span class="hint" id="notice-hint">Version {{.D.F.NoticeVersion}}. Changing the text starts a new version.</span></div>
-<h2>Delivery</h2>
-<div class="form-grid">
+</section>
+
+<section class="panel">
+<div class="panel-head"><h2>Privacy notice</h2><p class="hint">Shown to people before they confirm. The list can't take public sign-ups without one.</p></div>
+<div class="panel-body">
+<div class="field"><label class="sr" for="notice">Privacy notice</label><textarea aria-describedby="notice-hint" id="notice" name="privacy_notice" maxlength="4000">{{.D.F.PrivacyNotice}}</textarea><span class="hint" id="notice-hint">Version {{.D.F.NoticeVersion}}. Changing the text starts a new version.</span></div>
+</div>
+</section>
+
+<section class="panel">
+<div class="panel-head"><h2>Delivery</h2><p class="hint">How members get email, and when digests go out.</p></div>
+<div class="panel-body form-grid">
 <div class="field"><label for="default">Mode for new members</label><select id="default" name="default_mode">{{range .D.DefaultModes}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></div>
 <fieldset class="field"><legend>Modes members may choose</legend>{{range .D.AllowedModes}}<div class="check"><input id="am-{{.Value}}" name="allowed" type="checkbox" value="{{.Value}}"{{if .Selected}} checked{{end}}><label for="am-{{.Value}}">{{.Label}}</label></div>{{end}}</fieldset>
 <div class="field"><label for="tz">Timezone for digests</label><input aria-describedby="tz-hint" id="tz" name="timezone" type="text" value="{{.D.F.Timezone}}"><span class="hint" id="tz-hint">A name such as Europe/London.</span></div>
@@ -24,25 +34,36 @@
 <div class="field"><label for="dow">Weekly digest day</label><select id="dow" name="digest_weekday">{{range .D.Weekdays}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></div>
 <div class="field"><label for="tag">Subject prefix</label><input aria-describedby="tag-hint" id="tag" name="subject_tag" type="text" maxlength="40" value="{{.D.F.SubjectTag}}"><span class="hint" id="tag-hint">Goes in square brackets at the front of every subject, so Club gives [Club]. Leave it empty for no prefix.</span></div>
 </div>
-<div class="check"><input id="trim" name="quote_trim_live" type="checkbox" value="1"{{if .D.F.QuoteTrimLive}} checked{{end}}><label for="trim">Hide quoted replies in live email too<span class="hint">Off by default: on top-posted replies the guess can hide real text. Digests and the archive always hide quotes.</span></label></div>
-<h2>Archive and images</h2>
-<div class="form-grid">
+<div class="panel-body"><div class="check"><input id="trim" name="quote_trim_live" type="checkbox" value="1"{{if .D.F.QuoteTrimLive}} checked{{end}}><label for="trim">Hide quoted replies in live email too<span class="hint">Off by default: on top-posted replies the guess can hide real text. Digests and the archive always hide quotes.</span></label></div></div>
+</section>
+
+<section class="panel">
+<div class="panel-head"><h2>Archive and images</h2></div>
+<div class="panel-body form-grid">
 <div class="check"><input id="pub" name="archive_public" type="checkbox" value="1"{{if .D.F.ArchivePublic}} checked{{end}}><label for="pub">Public archive<span class="hint">Anyone can read it and search engines may index it. Off means members only.</span></label></div>
 <div class="field"><label for="img">Remote images in posts</label><select aria-describedby="img-hint" id="img" name="remote_images">{{range .D.Images}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select><span class="hint" id="img-hint">Allowing them tells the sender's server when members open mail, and their IP address.</span></div>
 </div>
-<h2>Limits</h2>
-<div class="form-grid">
+</section>
+
+<section class="panel">
+<div class="panel-head"><h2>Limits</h2></div>
+<div class="panel-body form-grid">
 <div class="field"><label for="att">Largest attachment (MB)</label><input id="att" name="max_attachment_mb" type="number" min="0" max="25" value="{{.D.AttachmentMB}}"></div>
 <div class="field"><label for="ps">Posts per member per hour</label><input id="ps" name="max_per_sender" type="number" min="1" max="1000" value="{{.D.F.MaxPostsPerSenderPerHour}}"></div>
 <div class="field"><label for="pl">Posts per list per hour</label><input id="pl" name="max_per_list" type="number" min="1" max="10000" value="{{.D.F.MaxPostsPerListPerHour}}"></div>
 </div>
-<p><button class="btn btn-primary" type="submit">Save settings</button></p>
+</section>
+<div class="savebar"><button class="btn btn-primary" type="submit">Save settings</button></div>
 </form>
 
-<h2>Sign-up form for your website</h2>
-<p>{{.D.SignupNote}}</p>
-<pre class="snippet">{{.D.Snippet}}</pre>
+<section class="panel">
+<div class="panel-head"><h2>Sign-up form for your website</h2><p class="hint">{{.D.SignupNote}}</p></div>
+<div class="panel-body"><pre class="snippet">{{.D.Snippet}}</pre></div>
+</section>
 
-<h2>Digests</h2>
-<form method="post" action="/admin/{{.List.Slug}}/digest/send"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn-small" type="submit">Send pending digests now</button></form>
+<section class="panel">
+<div class="panel-head"><h2>Digests</h2></div>
+<div class="panel-flat"><form method="post" action="/admin/{{.List.Slug}}/digest/send"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn-small" type="submit">{{icon "email"}}Send pending digests now</button></form></div>
+</section>
+</div>
 {{end}}

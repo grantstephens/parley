@@ -51,9 +51,13 @@ type Page struct {
 	// NoTracking keeps the analytics script (and its CSP origin) off pages
 	// whose URL is a bearer token: the beacon must not receive the token.
 	NoTracking bool
-	// ThemeURL is the accent override stylesheet; empty when the owner has
-	// not changed the colour, so no page waits on a request for nothing.
+	// ThemeURL is the token stylesheet every colour comes from.
 	ThemeURL string
+	// Scheme is the visitor's own light/dark choice ("" follows their device);
+	// SchemeUI shows the chooser, and Next is where it sends them back to.
+	Scheme   string
+	SchemeUI bool
+	Next     string
 	// Canonical is the homepage's own public address, when known.
 	Canonical string
 	// Brand is the owner's uploaded logo for the top of the page; nil when
@@ -70,8 +74,9 @@ type renderer struct {
 	// instance, when set, reads the analytics setting once per render and
 	// returns it with the CSP that admits exactly its origin.
 	instance func() (*listcore.Tracking, string)
-	// theme returns the accent stylesheet URL, or "" for the built-in colour.
-	theme func() string
+	// theme returns the token stylesheet to link and whether visitors choose
+	// their own light/dark.
+	theme func() themeLook
 	// brand returns the owner's logo, or nil when none is uploaded.
 	brand func() *Brand
 }
@@ -79,14 +84,20 @@ type renderer struct {
 var pageNames = []string{"home", "confirm", "confirmed", "unsub", "unsubscribed", "manage", "checkemail", "closed", "invalid", "formerror",
 	"signin", "signinsent", "signinbutton", "alt", "alted"}
 
+// footerTemplate is shared by both layouts.
+const footerTemplate = "templates/footer.html"
+
 // appNames are the pages with the top bar: member area, admin and archive.
 var appNames = []string{"me", "admin_members", "admin_confirm", "admin_moderation", "admin_import", "admin_dns", "admin_settings", "admin_setup",
 	"archive_index", "archive_thread"}
 
-// NavItem is one pill in the top bar.
+// NavItem is one entry in the top bar. Admin entries go in the tab row under
+// it; the rest are the main menu.
 type NavItem struct {
 	Label, Href string
 	Current     bool
+	Icon        string
+	Admin       bool
 }
 
 // AppPage is the data an app page template may use. D carries the page's own view.
@@ -98,14 +109,20 @@ type AppPage struct {
 	Description string
 	Notice, Err string
 	Nav         []NavItem
-	D           any
+	// MainNav and AdminNav are Nav split for the two rows of the top bar; the
+	// renderer fills them.
+	MainNav, AdminNav []NavItem
+	D                 any
 	// Tracking is the optional analytics; a zero value renders no script.
 	Tracking *listcore.Tracking
 	// NoTracking keeps the analytics script (and its CSP origin) off pages
 	// whose URL is a bearer token: the beacon must not receive the token.
 	NoTracking bool
-	// ThemeURL and Brand: see Page.
+	// ThemeURL, Scheme, SchemeUI, Next and Brand: see Page.
 	ThemeURL string
+	Scheme   string
+	SchemeUI bool
+	Next     string
 	Brand    *Brand
 }
 
@@ -114,16 +131,20 @@ func newRenderer() (*renderer, error) {
 	funcs := template.FuncMap{
 		"cssURL":     func() string { return "/static/site.css?v=" + cssVersion },
 		"productURL": func() string { return ProductURL },
+		"icon":       icon,
+		"initials":   initials,
+		"avatar":     avatarClass,
+		"whoName":    whoName,
 	}
 	for _, n := range appNames {
-		t, err := template.New("layout").Funcs(funcs).ParseFS(templateFS, "templates/app_layout.html", "templates/app_"+n+".html")
+		t, err := template.New("layout").Funcs(funcs).ParseFS(templateFS, "templates/app_layout.html", footerTemplate, "templates/app_"+n+".html")
 		if err != nil {
 			return nil, fmt.Errorf("httpd: template %s: %w", n, err)
 		}
 		r.apps[n] = t
 	}
 	for _, n := range pageNames {
-		t, err := template.New("layout").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", "templates/"+n+".html")
+		t, err := template.New("layout").Funcs(funcs).ParseFS(templateFS, "templates/layout.html", footerTemplate, "templates/"+n+".html")
 		if err != nil {
 			return nil, fmt.Errorf("httpd: template %s: %w", n, err)
 		}
@@ -154,7 +175,9 @@ func (r *renderer) page(w http.ResponseWriter, status int, name string, d Page) 
 		return
 	}
 	tg, policy := r.instanceValue()
-	d.ThemeURL = r.themeURL()
+	look := r.themeLook()
+	d.ThemeURL = look.URL
+	d.Scheme, d.SchemeUI, d.Next = r.visitorScheme(w, look)
 	d.Brand = r.brandLogo()
 	switch {
 	case d.NoTracking:
@@ -188,12 +211,23 @@ func (r *renderer) instanceValue() (*listcore.Tracking, string) {
 	return r.instance()
 }
 
-// themeURL is the accent stylesheet to link, if the owner changed the colour.
-func (r *renderer) themeURL() string {
+// themeLook is the token stylesheet to link and the visitor-choice setting.
+func (r *renderer) themeLook() themeLook {
 	if r.theme == nil {
-		return ""
+		return themeLook{}
 	}
 	return r.theme()
+}
+
+// visitorScheme says which colour scheme to put on the page, whether to offer
+// the chooser, and where the chooser sends the visitor back to. A scheme the
+// owner has fixed leaves nothing for the visitor to choose.
+func (r *renderer) visitorScheme(w http.ResponseWriter, look themeLook) (scheme string, ui bool, next string) {
+	if !look.Auto {
+		return "", false, ""
+	}
+	v := visitorOf(w)
+	return v.scheme, v.next != "", v.next
 }
 
 // brandLogo is the owner's logo to show at the top, if one is uploaded.
@@ -215,8 +249,17 @@ func (r *renderer) app(w http.ResponseWriter, status int, name string, d AppPage
 	// beacon: everything else shows private content (members, threads,
 	// settings), which a third-party script must never see.
 	d.NoTracking = d.NoTracking || d.Member != nil || !d.Index
+	for _, n := range d.Nav {
+		if n.Admin {
+			d.AdminNav = append(d.AdminNav, n)
+		} else {
+			d.MainNav = append(d.MainNav, n)
+		}
+	}
 	tg, policy := r.instanceValue()
-	d.ThemeURL = r.themeURL()
+	look := r.themeLook()
+	d.ThemeURL = look.URL
+	d.Scheme, d.SchemeUI, d.Next = r.visitorScheme(w, look)
 	d.Brand = r.brandLogo()
 	switch {
 	case d.NoTracking:

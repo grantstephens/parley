@@ -65,7 +65,7 @@ func TestOpenUpgradesAV1DatabaseInPlace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetAccent(context.Background(), "#aabbcc"); err != nil {
+	if err := st.SetTheme(context.Background(), listcore.Theme{Accent: "#aabbcc"}); err != nil {
 		t.Fatal(err)
 	}
 	st.Close()
