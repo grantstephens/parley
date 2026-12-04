@@ -8,3 +8,6 @@ spike/captures/
 
 # The schema is embedded in the binary. A global "*.sql" ignore once hid it.
 !*.sql
+
+# Wrangler local state
+.wrangler/

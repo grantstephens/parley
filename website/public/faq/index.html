@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Parley FAQ: cost, privacy, readiness and limits</title>
+<meta name="description" content="Answers about Parley: what it costs, whether it is ready, how it handles privacy and bounces, how it differs from groups.io, and what it cannot do.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://parley.hub13.xyz/faq/">
+<meta name="theme-color" content="#f7f5f0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#15171b" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Parley">
+<meta property="og:locale" content="en_GB">
+<meta property="og:title" content="Parley FAQ: cost, privacy, readiness and limits">
+<meta property="og:description" content="Answers about Parley: what it costs, whether it is ready, how it handles privacy and bounces, how it differs from groups.io, and what it cannot do.">
+<meta property="og:url" content="https://parley.hub13.xyz/faq/">
+<meta property="og:image" content="https://parley.hub13.xyz/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Parley: a self-hosted discussion mailing list for clubs and non-profits">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Parley FAQ: cost, privacy, readiness and limits">
+<meta name="twitter:description" content="Answers about Parley: what it costs, whether it is ready, how it handles privacy and bounces, how it differs from groups.io, and what it cannot do.">
+<meta name="twitter:image" content="https://parley.hub13.xyz/og.png">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/style.css?v=cc7f6fc6">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[{"@type":"Question","name":"What is Parley?","acceptedAnswer":{"@type":"Answer","text":"Parley is a self-hosted discussion mailing list for small groups. Members email one address and everyone subscribed receives the message. Replies go back to the group, and a web archive keeps the history. It is a single Go program with a SQLite database, and an email provider (Resend) carries the mail."}},{"@type":"Question","name":"Is it ready to use?","acceptedAnswer":{"@type":"Answer","text":"Not yet for anything you cannot afford to lose. Everything planned for version 1 is built and tested against simulated mail, but Parley has not yet carried a real group's mail through real inboxes. Run it on a test list first, with a few members who will tell you what is wrong."}},{"@type":"Question","name":"What does it cost?","acceptedAnswer":{"@type":"Answer","text":"The software is free and open source. You pay for a small server and for the email provider. Each member who receives a post is one email sent, so a post to 80 members is 80 emails, and digests are one email per member per period. Posts received and system emails (sign-in links, confirmations) count too. Resend's free plan has a small daily cap (100 emails a day when we tested), so a real list needs a paid plan."}},{"@type":"Question","name":"Do I need to run a mail server?","acceptedAnswer":{"@type":"Answer","text":"No. Parley uses Resend to receive and send mail, so you never configure or defend a mail server. You do point your list domain's DNS at Resend, and Parley's admin has a check that reads your DNS and tells you what is missing."}},{"@type":"Question","name":"Can I use a different email provider?","acceptedAnswer":{"@type":"Answer","text":"Not yet. Resend is the only supported provider today. The core of Parley does not depend on any provider, and another could be added."}},{"@type":"Question","name":"Who is it for, and who is it not for?","acceptedAnswer":{"@type":"Answer","text":"Small groups that talk by email: clubs, societies, residents' associations and volunteer groups, with tens to a few hundred members and a few posts a day. It is not for newsletters or campaigns, very large lists, or groups that want shared files, calendars, chat or a wiki."}},{"@type":"Question","name":"How is it different from groups.io or Google Groups?","acceptedAnswer":{"@type":"Answer","text":"Those are hosted services run by someone else. Parley is software you run yourself, so you own the member list and the archive and decide the rules. The trade is that you do the setup and the upkeep, and Parley has far fewer features."}},{"@type":"Question","name":"How is it different from Mailman?","acceptedAnswer":{"@type":"Answer","text":"Mailman is long-established list software you run yourself, and it needs to be connected to a mail server you configure. Parley hands the mail to an email provider instead, which removes that work, and is smaller and more opinionated about privacy and moderation."}},{"@type":"Question","name":"Are members’ email addresses private?","acceptedAnswer":{"@type":"Answer","text":"By default, yes. Posts show the sender's name, not their address, unless that member chose to show it. Outgoing mail is sent as \"Name via List\" with replies going to the list. Organisers and moderators can always see addresses in the admin. Remote images are blocked and the archive is members-only until you change them."}},{"@type":"Question","name":"Is it GDPR-friendly?","acceptedAnswer":{"@type":"Answer","text":"It gives you the tools: a privacy notice before public sign-ups, a record of when and how each person consented, a download of a person's profile, consent records and posts, and erasure on request. Whether your group's use of them satisfies the law is your call, and nothing here is legal advice."}},{"@type":"Question","name":"What happens to spam and forged posts?","acceptedAnswer":{"@type":"Answer","text":"Parley checks the provider's verdict on whether a message really came from its claimed sender, and only relays posts from members who pass. A post from a member whose sender cannot be verified is held in a queue for a moderator, not bounced. Posts from non-members are discarded by default, or held if you choose that. Moderators can approve, reject, or block a verified sender, and are told at most once an hour."}},{"@type":"Question","name":"What about bounces and unsubscribes?","acceptedAnswer":{"@type":"Answer","text":"Addresses that hard-bounce or mark a message as spam are suppressed automatically so they stop affecting your sending. Every message carries a signed unsubscribe link, and the one-click unsubscribe in mail apps works too."}},{"@type":"Question","name":"Does it need JavaScript?","acceptedAnswer":{"@type":"Answer","text":"No. Parley's pages are server-rendered and it sends a strict content security policy with no scripts, fonts or third-party requests. The one optional exception is a privacy-friendly analytics script of your choosing, which you can add in the admin."}},{"@type":"Question","name":"Can I brand it as my group’s?","acceptedAnswer":{"@type":"Answer","text":"Yes. Owners can upload a logo (shown at the top of every page), a favicon, choose an accent colour and edit the homepage wording. A small Powered by parley mark stays in the footer."}},{"@type":"Question","name":"What is the licence?","acceptedAnswer":{"@type":"Answer","text":"AGPL-3.0. You can run it, study it and change it. If you change it and run your modified version as a service, the licence asks you to offer your users the source of that version. Running it unmodified carries no such requirement."}},{"@type":"Question","name":"How do I back it up?","acceptedAnswer":{"@type":"Answer","text":"Everything is in one SQLite database. Copy the database file with its write-ahead files, or use SQLite's backup command, and keep a copy of your link key."}}]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Parley","item":"https://parley.hub13.xyz/"},{"@type":"ListItem","position":2,"name":"FAQ","item":"https://parley.hub13.xyz/faq/"}]}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header"><div class="wrap">
+<a class="brand" href="/"><svg viewBox="0 0 53 32" width="32" height="19" aria-hidden="true" focusable="false"><path d="M0.2 16 L52 0 L52 32 Z" fill="currentColor"/></svg><span>parley</span></a>
+<nav aria-label="Main"><ul><li><a href="/who-its-for/">Who it’s for</a></li><li><a href="/how-it-works/">How it works</a></li><li><a href="/self-hosting/">Self-hosting</a></li><li><a href="/faq/" aria-current="page">FAQ</a></li><li><a href="https://github.com/grantstephens/parley" rel="noopener">GitHub</a></li></ul></nav>
+</div></header>
+<main id="main">
+
+<div class="wrap">
+<p class="crumbs"><a href="/">Parley</a> / FAQ</p>
+<div class="page-head">
+<h1>Frequently asked questions</h1>
+<p class="lede">Straight answers, including the awkward ones about how ready Parley is.</p>
+</div>
+<div class="measure">
+<details id="what-is-it"><summary>What is Parley?</summary><p>Parley is a self-hosted discussion mailing list for small groups. Members email one address and everyone subscribed receives the message. Replies go back to the group, and a web archive keeps the history. It is a single Go program with a SQLite database, and an email provider (Resend) carries the mail.</p></details>
+<details id="is-it-ready"><summary>Is it ready to use?</summary><p>Not yet for anything you cannot afford to lose. Everything planned for version 1 is built and tested against simulated mail, including the mail pipeline, joining, sign-in, admin, moderation, digests and the archive, but Parley has not yet carried a real group&rsquo;s mail through real inboxes. Run it on a test list first, with a few members who will tell you what is wrong. The repository has a <a href="https://github.com/grantstephens/parley/blob/main/docs/superpowers/plans/m2a-live-run.md" rel="noopener">live-run checklist</a> for exactly that.</p></details>
+<details id="cost"><summary>What does it cost?</summary><p>The software is free and open source. You pay for a small server and for the email provider. Each member who receives a post is one email sent, so a post to 80 members is 80 emails, and digests are one email per member per period. Posts received and system emails (sign-in links, confirmations) count too. Resend&rsquo;s free plan has a small daily cap (100 emails a day when we tested), so a real list needs a paid plan. Check Resend&rsquo;s current pricing against your list size.</p></details>
+<details id="mail-server"><summary>Do I need to run a mail server?</summary><p>No. Parley uses Resend to receive and send mail, so you never configure or defend a mail server. You do point your list domain&rsquo;s DNS at Resend, and Parley&rsquo;s admin has a check that reads your DNS and tells you what is missing.</p></details>
+<details id="other-providers"><summary>Can I use a different email provider?</summary><p>Not yet. Resend is the only supported provider today. The core of Parley does not depend on any provider, and another could be added, but there is nothing planned to promise.</p></details>
+<details id="who-for"><summary>Who is it for, and who is it not for?</summary><p>Small groups that talk by email: clubs, societies, residents&rsquo; associations and volunteer groups, with tens to a few hundred members and a few posts a day. It is not for newsletters or campaigns, very large lists, or groups that want shared files, calendars, chat or a wiki. See <a href="/who-its-for/">who Parley is for</a>.</p></details>
+<details id="groups-io"><summary>How is it different from groups.io or Google Groups?</summary><p>Those are hosted services run by someone else. Parley is software you run yourself, so you own the member list and the archive and decide the rules. The trade is that you do the setup and the upkeep, and Parley has far fewer features: it does the discussion list and nothing else.</p></details>
+<details id="mailman"><summary>How is it different from Mailman?</summary><p>Mailman is long-established list software you run yourself, and it needs to be connected to a mail server you configure. Parley hands the mail to an email provider instead, which removes that work, and is smaller and more opinionated about privacy and moderation. Mailman does much more if you need it.</p></details>
+<details id="privacy"><summary>Are members&rsquo; email addresses private?</summary><p>By default, yes. Posts show the sender&rsquo;s name, not their address, unless that member chose to show it. Outgoing mail is sent as &ldquo;Name via List&rdquo; with replies going to the list. Organisers and moderators can always see addresses in the admin. Remote images are blocked and the archive is members-only until you change them.</p></details>
+<details id="gdpr"><summary>Is it GDPR-friendly?</summary><p>It gives you the tools: a privacy notice before public sign-ups, a record of when and how each person consented, a download of a person&rsquo;s profile, consent records and posts, and erasure on request. Whether your group&rsquo;s use of them satisfies the law is your call, and nothing here is legal advice.</p></details>
+<details id="spam"><summary>What happens to spam and forged posts?</summary><p>Parley checks the provider&rsquo;s verdict on whether a message really came from its claimed sender, and only relays posts from members who pass. A post from a member whose sender cannot be verified is held in a queue for a moderator, not bounced, so a forged sender never receives a bounce they did not ask for. Posts from non-members are discarded by default, or held if you choose that. Moderators can approve, reject, or block a verified sender, and are told at most once an hour.</p></details>
+<details id="bounces"><summary>What about bounces and unsubscribes?</summary><p>Addresses that hard-bounce or mark a message as spam are suppressed automatically so they stop affecting your sending. Every message carries a signed unsubscribe link, and the one-click unsubscribe in mail apps works too.</p></details>
+<details id="javascript"><summary>Does it need JavaScript?</summary><p>No. Parley&rsquo;s pages are server-rendered and it sends a strict content security policy with no scripts, fonts or third-party requests. The one optional exception is a privacy-friendly analytics script of your choosing, which you can add in the admin.</p></details>
+<details id="branding"><summary>Can I brand it as my group&rsquo;s?</summary><p>Yes. Owners can upload a logo (shown at the top of every page), a favicon, choose an accent colour and edit the homepage wording. A small &ldquo;Powered by parley&rdquo; mark stays in the footer.</p></details>
+<details id="licence"><summary>What is the licence?</summary><p>AGPL-3.0. You can run it, study it and change it. If you change it and run your modified version as a service, the licence asks you to offer your users the source of that version. Running it unmodified carries no such requirement. This is a plain reading, not legal advice.</p></details>
+<details id="backup"><summary>How do I back it up?</summary><p>Everything is in one SQLite database. Copy the database file with its write-ahead files, or use SQLite&rsquo;s backup command, and keep a copy of your link key. See <a href="/self-hosting/#operate">backups, upgrades and costs</a>.</p></details>
+</div>
+<div class="cta">
+<h2>Another question?</h2>
+<p>Open an issue on GitHub and it may end up on this page.</p>
+<div class="actions"><a class="btn btn-primary" href="https://github.com/grantstephens/parley/issues" rel="noopener">Ask on GitHub</a><a class="btn" href="/self-hosting/">Self-hosting guide</a></div>
+</div>
+</div>
+
+</main>
+<footer class="site-footer"><div class="wrap">
+<div>
+<p><strong>Parley</strong> is a self-hosted discussion mailing list for small groups.</p>
+<p>Open source under the <a href="https://github.com/grantstephens/parley/blob/main/LICENSE" rel="noopener">AGPL-3.0</a>. Pre-release software: read <a href="/faq/#is-it-ready">how ready it is</a> before you rely on it.</p>
+</div>
+<div>
+<h2>Learn</h2>
+<ul>
+<li><a href="/who-its-for/">Who it&rsquo;s for</a></li>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/self-hosting/">Self-hosting guide</a></li>
+<li><a href="/faq/">FAQ</a></li>
+</ul>
+</div>
+<div>
+<h2>Project</h2>
+<ul>
+<li><a href="https://github.com/grantstephens/parley" rel="noopener">Source on GitHub</a></li>
+<li><a href="https://github.com/grantstephens/parley/issues" rel="noopener">Report an issue</a></li>
+<li><a href="/llms.txt">llms.txt</a></li>
+<li><a href="/sitemap.xml">Sitemap</a></li>
+</ul>
+</div>
+</div></footer>
+</body>
+</html>

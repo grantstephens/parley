@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Self-host Parley: setup guide for Docker and Resend</title>
+<meta name="description" content="Run your own Parley mailing list: what you need, how to set up Resend and DNS, a Docker command, the first list, the sign-up form, backups and costs.">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<link rel="canonical" href="https://parley.hub13.xyz/self-hosting/">
+<meta name="theme-color" content="#f7f5f0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#15171b" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Parley">
+<meta property="og:locale" content="en_GB">
+<meta property="og:title" content="Self-host Parley: setup guide for Docker and Resend">
+<meta property="og:description" content="Run your own Parley mailing list: what you need, how to set up Resend and DNS, a Docker command, the first list, the sign-up form, backups and costs.">
+<meta property="og:url" content="https://parley.hub13.xyz/self-hosting/">
+<meta property="og:image" content="https://parley.hub13.xyz/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Parley: a self-hosted discussion mailing list for clubs and non-profits">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Self-host Parley: setup guide for Docker and Resend">
+<meta name="twitter:description" content="Run your own Parley mailing list: what you need, how to set up Resend and DNS, a Docker command, the first list, the sign-up form, backups and costs.">
+<meta name="twitter:image" content="https://parley.hub13.xyz/og.png">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="stylesheet" href="/style.css?v=cc7f6fc6">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Parley","item":"https://parley.hub13.xyz/"},{"@type":"ListItem","position":2,"name":"Self-hosting","item":"https://parley.hub13.xyz/self-hosting/"}]}</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header"><div class="wrap">
+<a class="brand" href="/"><svg viewBox="0 0 53 32" width="32" height="19" aria-hidden="true" focusable="false"><path d="M0.2 16 L52 0 L52 32 Z" fill="currentColor"/></svg><span>parley</span></a>
+<nav aria-label="Main"><ul><li><a href="/who-its-for/">Who it’s for</a></li><li><a href="/how-it-works/">How it works</a></li><li><a href="/self-hosting/" aria-current="page">Self-hosting</a></li><li><a href="/faq/">FAQ</a></li><li><a href="https://github.com/grantstephens/parley" rel="noopener">GitHub</a></li></ul></nav>
+</div></header>
+<main id="main">
+
+<div class="wrap">
+<p class="crumbs"><a href="/">Parley</a> / Self-hosting</p>
+<div class="page-head">
+<h1>Self-hosting Parley</h1>
+<p class="lede">From an empty server to a working list. You will need an hour or two, a domain, and someone comfortable running a Docker container.</p>
+</div>
+
+<div class="callout warn measure">
+<p><strong>Pre-release.</strong> Parley has not yet carried a real group&rsquo;s mail. Start with a test list and a few friendly members. The repository has a <a href="https://github.com/grantstephens/parley/blob/main/docs/superpowers/plans/m2a-live-run.md" rel="noopener">live-run checklist</a> for that first trial.</p>
+</div>
+
+<nav class="toc" aria-label="On this page"><strong>On this page</strong>
+<ul>
+<li><a href="#need">What you need</a></li>
+<li><a href="#resend">1. Set up Resend</a></li>
+<li><a href="#run">2. Run Parley</a></li>
+<li><a href="#proxy">3. Put it behind HTTPS</a></li>
+<li><a href="#first-list">4. Create your first list</a></li>
+<li><a href="#configure">5. Configure it in the admin</a></li>
+<li><a href="#signup-form">Add a sign-up form to your website</a></li>
+<li><a href="#config">Configuration reference</a></li>
+<li><a href="#cloudflare">Behind Cloudflare</a></li>
+<li><a href="#operate">Backups, upgrades and costs</a></li>
+</ul></nav>
+
+<section aria-labelledby="need">
+<h2 id="need">What you need</h2>
+<ul class="plain measure">
+<li><strong>A small server</strong> that can run Docker: a cheap virtual server or a machine at home. Parley is one small program with a SQLite file, so it needs very little.</li>
+<li><strong>A domain you control</strong>, ideally a subdomain such as <code>lists.example.org</code> for both the web pages and the list addresses.</li>
+<li><strong>A <a href="https://resend.com" rel="noopener">Resend</a> account.</strong> Resend sends and receives the mail, so you do not run a mail server. Parley currently supports Resend only.</li>
+<li><strong>An HTTPS reverse proxy</strong> in front of Parley, such as Caddy, nginx, Traefik or Cloudflare. Parley does not terminate TLS itself.</li>
+</ul>
+<p class="measure">Run <strong>one</strong> Parley instance. The rate limiter and delivery loop live inside the process, so it is not designed to be scaled to several copies.</p>
+</section>
+
+<section aria-labelledby="resend">
+<h2 id="resend">1. Set up Resend</h2>
+<ol class="plain measure">
+<li>Add your domain (or subdomain) in Resend and publish the DNS records it asks for, so Resend can <em>send</em> as you.</li>
+<li>Turn on <em>receiving</em> for the domain and add the MX records Resend gives you, so mail to your list address reaches Resend. Check that the domain has no other mail service using the same MX records.</li>
+<li>Create an API key.</li>
+<li>Create a webhook pointing at <code>https://lists.example.org/webhooks/resend</code> with the events <code>email.received</code>, <code>email.sent</code>, <code>email.delivered</code>, <code>email.bounced</code> and <code>email.complained</code>. Copy its signing secret, which starts <code>whsec_</code>.</li>
+</ol>
+<p class="measure">The webhook will fail until Parley is running in the next step; that is fine.</p>
+</section>
+
+<section aria-labelledby="run">
+<h2 id="run">2. Run Parley</h2>
+<p class="measure">Generate a key that signs the links in your members&rsquo; inboxes. Keep it safe: changing it later breaks every link already sent.</p>
+<pre><code>openssl rand -base64 32</code></pre>
+<p class="measure">Put your settings in a file called <code>parley.env</code>, with no quotes around the values:</p>
+<pre><code>PARLEY_BASE_URL=https://lists.example.org
+RESEND_API_KEY=re_...
+RESEND_WEBHOOK_SECRET=whsec_...
+PARLEY_LINK_KEY=the-base64-value-from-above
+PARLEY_TRUST_PROXY_HEADER=X-Forwarded-For</code></pre>
+<p class="measure">The last line tells Parley to read each visitor&rsquo;s address from the header your reverse proxy sets (Caddy sets <code>X-Forwarded-For</code>). Without it every visitor looks like the proxy, so the hourly limits on sign-up and sign-in links become one limit for the whole site, and a handful of requests can lock everyone out. Parley uses the last address in the header, so have exactly one proxy in front of it.</p>
+<p class="measure">Parley does not have a published release image yet, so build it from the source. You need Docker and Git:</p>
+<pre><code>git clone https://github.com/grantstephens/parley
+cd parley
+docker build -t parley:local .
+
+docker run -d --name parley --restart unless-stopped \
+  -p 127.0.0.1:8080:8080 \
+  -v parley-data:/data \
+  --env-file parley.env \
+  parley:local</code></pre>
+<p class="measure">Released versions are published to GitHub Container Registry as <code>ghcr.io/grantstephens/parley:&lt;version&gt;</code> when a version tag is pushed; once one exists you can pull that instead of building. The image runs as an unprivileged user in a minimal base image, with the database in <code>/data</code>.</p>
+<p class="measure">Check it is alive: <code>curl -i http://127.0.0.1:8080/healthz</code> should return <code>200 OK</code>. The repository also has a <a href="https://github.com/grantstephens/parley/blob/main/deploy/compose.example.yml" rel="noopener">Docker Compose example</a> with a hardened setup for Portainer or <code>docker compose</code>.</p>
+</section>
+
+<section aria-labelledby="proxy">
+<h2 id="proxy">3. Put it behind HTTPS</h2>
+<p class="measure">Point your domain&rsquo;s web address at the server and have a reverse proxy serve HTTPS to Parley on port 8080. With Caddy that is two lines:</p>
+<pre><code>lists.example.org {
+    reverse_proxy 127.0.0.1:8080
+}</code></pre>
+<p class="measure">Parley uses <code>PARLEY_BASE_URL</code> to build every link it emails, so it must be the public HTTPS address people will see.</p>
+</section>
+
+<section aria-labelledby="first-list">
+<h2 id="first-list">4. Create your first list</h2>
+<p class="measure">The command line makes the first list and its owner. Use the address people will email, and the owner&rsquo;s own email:</p>
+<pre><code>docker exec parley /parley setup club "The Club" club@lists.example.org you@example.org</code></pre>
+<p class="measure">Then open <code>https://lists.example.org/signin</code>, enter that address and follow the emailed link. If the email arrives, sending works.</p>
+</section>
+
+<section aria-labelledby="configure">
+<h2 id="configure">5. Configure it in the admin</h2>
+<ol class="plain measure">
+<li><strong>Settings:</strong> write the privacy notice, choose how people join (invite-only is the safe start), and set who can post and what happens to posts from non-members (they are discarded by default; you can hold them for a moderator instead).</li>
+<li><strong>Email setup:</strong> the check reads your DNS and tells you what is missing. Fix anything it flags.</li>
+<li><strong>Members and Import:</strong> add people yourself, or import a CSV and have each person confirm.</li>
+<li><strong>Setup:</strong> optionally add your logo, colour and homepage wording.</li>
+<li><strong>Send a test post</strong> from a member address to your list address and watch it arrive.</li>
+</ol>
+<p class="measure">A command line remains for scripting and for when you cannot sign in: <code>parley list set</code>, <code>parley member add</code> and friends. The <a href="https://github.com/grantstephens/parley#running-a-list" rel="noopener">README</a> lists them all.</p>
+</section>
+
+<section aria-labelledby="signup-form">
+<h2 id="signup-form">Add a sign-up form to your website</h2>
+<p class="measure">Paste this into any static page. It works without JavaScript. The <code>website</code> field is a honeypot that real visitors never fill in, so keep it hidden.</p>
+<pre><code>&lt;form method="post" action="https://lists.example.org/lists/club/subscribe"&gt;
+  &lt;label&gt;Email &lt;input type="email" name="email" required&gt;&lt;/label&gt;
+  &lt;label&gt;Name (optional) &lt;input type="text" name="name"&gt;&lt;/label&gt;
+  &lt;label&gt;&lt;input type="checkbox" name="consent" value="1" required&gt;
+    I agree to receive this list's email and have read how my address is used.&lt;/label&gt;
+  &lt;input type="text" name="website" tabindex="-1" autocomplete="off" hidden&gt;
+  &lt;button type="submit"&gt;Join&lt;/button&gt;
+&lt;/form&gt;</code></pre>
+<p class="measure">The visitor lands on a &ldquo;check your email&rdquo; page, whether or not the address is already a member, and nothing is stored until they confirm. The list must be set to open or approval joining, and needs a privacy notice.</p>
+</section>
+
+<section aria-labelledby="config">
+<h2 id="config">Configuration reference</h2>
+<p class="measure">Everything is an environment variable.</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th scope="col">Variable</th><th scope="col">Meaning</th></tr></thead>
+<tbody>
+<tr><td><code>PARLEY_BASE_URL</code></td><td>Public HTTPS address of the service. Required.</td></tr>
+<tr><td><code>RESEND_API_KEY</code></td><td>Your Resend API key. Required.</td></tr>
+<tr><td><code>RESEND_WEBHOOK_SECRET</code></td><td>The <code>whsec_&hellip;</code> signing secret of your Resend webhook. Required.</td></tr>
+<tr><td><code>PARLEY_LINK_KEY</code></td><td>Signs the unsubscribe, manage and confirm links. Base64, at least 32 bytes. Required. Keep it.</td></tr>
+<tr><td><code>PARLEY_LINK_KEY_PREVIOUS</code></td><td>The old key while rotating. It verifies old links but never signs new ones.</td></tr>
+<tr><td><code>PARLEY_TRUST_PROXY_HEADER</code></td><td>The header your one trusted proxy sets to the visitor&rsquo;s address, such as <code>X-Forwarded-For</code> (Caddy) or <code>CF-Connecting-IP</code> (Cloudflare). Without it every visitor looks like the proxy, and the per-visitor limits on sign-up and sign-in links become one limit for the whole site. The server warns at start when it is missing.</td></tr>
+<tr><td><code>*_FILE</code> variants</td><td><code>RESEND_API_KEY_FILE</code>, <code>RESEND_WEBHOOK_SECRET_FILE</code>, <code>PARLEY_LINK_KEY_FILE</code> and <code>PARLEY_LINK_KEY_PREVIOUS_FILE</code> read the secret from a file, for Docker secrets.</td></tr>
+<tr><td><code>PARLEY_DB</code></td><td>SQLite path. <code>/data/parley.db</code> in the image.</td></tr>
+<tr><td><code>PARLEY_ADDR</code></td><td>Listen address. <code>0.0.0.0:8080</code> in the image.</td></tr>
+<tr><td><code>PARLEY_ACCENT</code></td><td>Optional default colour for buttons and highlights, like <code>#c8402a</code>. A colour saved in the admin wins.</td></tr>
+</tbody>
+</table>
+</div>
+<p class="measure">Never commit keys to a repository. Keep real values in your environment or in Docker secrets.</p>
+</section>
+
+<section aria-labelledby="cloudflare">
+<h2 id="cloudflare">Behind Cloudflare</h2>
+<p class="measure">If Cloudflare sits in front of your server:</p>
+<ul class="plain measure">
+<li>Exempt <code>POST /webhooks/resend</code> and <code>POST /u/*</code> from bot protection and managed challenges. Mail providers and mail clients cannot solve a challenge.</li>
+<li>Bypass the cache for <code>/c/</code>, <code>/u/</code>, <code>/m/</code>, <code>/r/</code>, <code>/a/</code>, <code>/signin</code>, <code>/me</code>, <code>/admin</code> and <code>/lists/</code>.</li>
+<li>Turn off Email Address Obfuscation and Rocket Loader for the host.</li>
+<li>Set <code>PARLEY_TRUST_PROXY_HEADER=CF-Connecting-IP</code>, and make sure the container is reachable only through Cloudflare or your proxy.</li>
+</ul>
+</section>
+
+<section aria-labelledby="operate">
+<h2 id="operate">Backups, upgrades and costs</h2>
+<h3>Backups</h3>
+<p class="measure">Everything lives in one SQLite database. Back up the <code>.db</code> file together with its <code>-wal</code> and <code>-shm</code> files, or take a consistent copy with SQLite&rsquo;s <code>.backup</code> command from the host. Keep a copy of <code>PARLEY_LINK_KEY</code> somewhere safe too. Backups cannot be edited, so if you erase a member, tell people how long backups are kept.</p>
+<h3>Upgrading</h3>
+<p class="measure">The database schema is at version 1 and nothing has shipped yet, so there are no migrations. A database made by a different schema version is refused rather than half-used. The first migration will arrive with the first real release.</p>
+<h3>Costs</h3>
+<p class="measure">Parley is free software. You pay for the server (small) and for the email provider. Every member who receives a post is one email sent, so a post to 80 members is 80 emails, and digests send one per member per period. Posts received and system emails such as sign-in links and confirmations count too. Resend&rsquo;s free plan has a small daily cap (100 emails a day when we tested), so a real list needs a paid plan. Check Resend&rsquo;s current pricing against your list size before you start.</p>
+</section>
+
+<div class="cta">
+<h2>Stuck?</h2>
+<p>Check the FAQ, or open an issue on GitHub with what you tried.</p>
+<div class="actions"><a class="btn btn-primary" href="/faq/">Read the FAQ</a><a class="btn" href="https://github.com/grantstephens/parley/issues" rel="noopener">Open an issue</a></div>
+</div>
+</div>
+
+</main>
+<footer class="site-footer"><div class="wrap">
+<div>
+<p><strong>Parley</strong> is a self-hosted discussion mailing list for small groups.</p>
+<p>Open source under the <a href="https://github.com/grantstephens/parley/blob/main/LICENSE" rel="noopener">AGPL-3.0</a>. Pre-release software: read <a href="/faq/#is-it-ready">how ready it is</a> before you rely on it.</p>
+</div>
+<div>
+<h2>Learn</h2>
+<ul>
+<li><a href="/who-its-for/">Who it&rsquo;s for</a></li>
+<li><a href="/how-it-works/">How it works</a></li>
+<li><a href="/self-hosting/">Self-hosting guide</a></li>
+<li><a href="/faq/">FAQ</a></li>
+</ul>
+</div>
+<div>
+<h2>Project</h2>
+<ul>
+<li><a href="https://github.com/grantstephens/parley" rel="noopener">Source on GitHub</a></li>
+<li><a href="https://github.com/grantstephens/parley/issues" rel="noopener">Report an issue</a></li>
+<li><a href="/llms.txt">llms.txt</a></li>
+<li><a href="/sitemap.xml">Sitemap</a></li>
+</ul>
+</div>
+</div></footer>
+</body>
+</html>

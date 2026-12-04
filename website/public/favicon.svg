@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 82 56">
+<style>.p{fill:#1b1d21}@media(prefers-color-scheme:dark){.p{fill:#e9ebef}}</style>
+<path d="M2 27.64 L42 15.28 L42 40 Z" fill="#c8402a"/>
+<path class="p" d="M42 15.28 h7 v34.16 h-7 Z"/>
+<path class="p" fill-rule="evenodd" d="M61 15.28 a12.36 12.36 0 1 0 0 24.72 a12.36 12.36 0 1 0 0 -24.72 Z M61.6 22.9 a5.2 5.2 0 1 0 0 10.4 a5.2 5.2 0 1 0 0 -10.4 Z"/>
+</svg>

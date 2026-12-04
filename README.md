@@ -94,6 +94,10 @@ The visitor is sent to a "check your email" page, whether or not the address is 
 
 Behind Cloudflare, exempt `POST /webhooks/resend` and `POST /u/*` from bot protection and managed challenges (mail providers and mail clients cannot solve a challenge), bypass the cache for `/c/`, `/u/`, `/m/`, `/r/`, `/a/`, `/signin`, `/me`, `/admin` and `/lists/`, and turn off Email Address Obfuscation and Rocket Loader for the host.
 
+## Website
+
+The public site at <https://parley.hub13.xyz> (what it is, who it is for, a self-hosting guide, FAQ) is static HTML in [`website/`](website/), ready for Cloudflare Pages. See [`website/README.md`](website/README.md) for how to deploy and edit it.
+
 ## Develop
 
 ```

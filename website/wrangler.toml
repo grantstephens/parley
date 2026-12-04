@@ -1,0 +1,5 @@
+# Cloudflare Pages project for parley.hub13.xyz. Everything in public/ is the
+# finished site: there is no build step.
+name = "parley-site"
+pages_build_output_dir = "./public"
+compatibility_date = "2026-12-01"
