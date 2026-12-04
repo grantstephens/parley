@@ -160,6 +160,10 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .choice input:checked + span .hint { color: inherit; opacity: 0.85; }
 .choice input:focus-visible + span { box-shadow: var(--ring), 0 0 0 1px var(--accent-ink); }
 .field-top { margin-top: 1.25rem; }
+.choice-btn { display: flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 44px; padding: 0.625rem 0.875rem; border: 1px solid var(--field-border); border-radius: var(--r-md); background: var(--card); color: var(--ink); font: inherit; font-size: 0.9375rem; font-weight: 650; cursor: pointer; transition: border-color 0.15s var(--ease), background 0.15s var(--ease); }
+.choice-btn:hover { border-color: var(--muted); background: var(--sunken); }
+.choice-btn[aria-pressed="true"] { border-color: var(--accent-ink); background: var(--accent-soft); color: var(--accent-soft-ink); box-shadow: 0 0 0 1px var(--accent-ink); }
+.rows.cols td { vertical-align: top; }
 .swatch { display: inline-block; width: 1.125rem; height: 1.125rem; margin-right: 0.5rem; border-radius: 999px; vertical-align: -0.2em; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.18); }
 .sw-0 { background: #c8402a; } .sw-1 { background: #1d5fd1; } .sw-2 { background: #2f7d4f; } .sw-3 { background: #7a3e9d; }
 .sw-4 { background: #b45309; } .sw-5 { background: #0f766e; } .sw-6 { background: #be185d; } .sw-7 { background: #475569; }
@@ -235,6 +239,15 @@ fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .page-head .lede { margin: 0.25rem 0 0; flex-basis: 100%; }
 .narrow { max-width: 46rem; margin: 0 auto; }
 .page h2 { margin: 2rem 0 0.75rem; }
+
+/* ---- settings: jump bar and group headings ---- */
+.jump ul { display: flex; flex-wrap: wrap; gap: 0.375rem; margin: 0 0 1.5rem; padding: 0; list-style: none; }
+.jump a { display: inline-block; padding: 0.25rem 0.75rem; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--muted); font-size: 0.8125rem; font-weight: 650; text-decoration: none; }
+.jump a:hover { border-color: var(--accent-ink); color: var(--accent-ink); }
+h2.group { margin: 2.25rem 0 0.25rem; padding-top: 0.5rem; font-size: 1.25rem; }
+.page h2.group:first-of-type { margin-top: 0.5rem; }
+.group-lede { margin: 0 0 1.25rem; font-size: 0.9375rem; }
+html { scroll-padding-top: 6rem; }
 
 /* ---- panels: the admin's section cards ---- */
 .panel { margin: 0 0 1.25rem; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-sm); }

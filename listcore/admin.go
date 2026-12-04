@@ -33,7 +33,24 @@ type Admin struct {
 	Now     func() time.Time
 	BaseURL string
 	Log     *slog.Logger
+	// Limiter, when set, keeps one person from being mailed a confirmation
+	// more than once an hour.
+	Limiter *Limiter
 }
+
+// ImportExampleCSV is the sample file offered on the import page. It must
+// import cleanly: it is tested against ImportCSV.
+const ImportExampleCSV = "email,name,role,mode\n" +
+	"ruth@example.org,Ruth Calder,member,daily\n" +
+	"tom@example.org,Tom Brennan,moderator,all\n" +
+	"sam@example.org,Sam Reyes,,weekly\n" +
+	"priya@example.org,,,\n"
+
+// ErrResendTooSoon means a confirmation went to this person less than an hour ago.
+var ErrResendTooSoon = errors.New("listcore: a confirmation was sent to this person less than an hour ago")
+
+// ErrNotSent means the provider did not accept the confirmation email.
+var ErrNotSent = errors.New("listcore: the confirmation email could not be sent")
 
 func (a *Admin) now() time.Time {
 	if a.Now != nil {
@@ -237,6 +254,32 @@ func (a *Admin) SendReconfirmations(ctx context.Context, l List) (int, error) {
 		batch = batch[n:]
 	}
 	return sent, nil
+}
+
+// SendReconfirmation mails one person who is still waiting to confirm, a fresh
+// link each time (the earlier one keeps working until it expires). It is never
+// done in bulk: organisers remind people one at a time, and the same person at
+// most once an hour. ErrNotFound means they are not waiting to confirm.
+func (a *Admin) SendReconfirmation(ctx context.Context, l List, memberID int64) error {
+	sub, err := a.Store.SubscriberByMemberID(ctx, l.ID, memberID)
+	if err != nil {
+		return err
+	}
+	if sub.Sub.Status != StatusPendingConfirmation {
+		return ErrNotFound
+	}
+	if a.Limiter != nil && !a.Limiter.Allow(fmt.Sprintf("resend:%d:%d", l.ID, memberID), 1, time.Hour) {
+		return ErrResendTooSoon
+	}
+	msg := a.reconfirmMail(l, sub)
+	// The provider treats a repeated send ID as the same send, so each hour
+	// gets its own: that is what makes this a real second email.
+	msg.ID = fmt.Sprintf("%s-r%d", msg.ID, a.now().Unix()/3600)
+	res := a.Sender.SendBatch(ctx, []OutboundMessage{msg})
+	if len(res) != 1 || res[0].Err != nil {
+		return ErrNotSent
+	}
+	return nil
 }
 
 func (a *Admin) reconfirmMail(l List, s Subscriber) OutboundMessage {

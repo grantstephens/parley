@@ -25,6 +25,7 @@
 <td data-label="Gets email">{{.Mode}}{{if .Unverified}}<span class="sub">consent from an import</span>{{end}}</td>
 <td data-label="Actions"><div class="row-actions">
 {{if .NeedsApproval}}<form method="post" action="/admin/{{$.List.Slug}}/members/{{.ID}}/approve"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn-small btn-primary" type="submit">Approve<span class="sr"> {{or .Name .Email}}</span></button></form>{{end}}
+{{if .NeedsConfirm}}<form method="post" action="/admin/{{$.List.Slug}}/members/{{.ID}}/resend"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn-small" type="submit">{{icon "email"}}Resend confirmation<span class="sr"> to {{or .Name .Email}}</span></button></form>{{end}}
 {{if .Suppressed}}<form method="post" action="/admin/{{$.List.Slug}}/members/{{.ID}}/unsuppress"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn-small" type="submit">Try again<span class="sr"> {{or .Name .Email}}</span></button></form>{{end}}
 <details class="menu"><summary aria-label="More actions for {{or .Name .Email}}">{{icon "more"}}</summary>
 <div class="menu-panel">

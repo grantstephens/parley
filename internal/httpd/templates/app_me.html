@@ -35,18 +35,16 @@
 </section>
 
 {{if .SchemeUI}}<section class="panel">
-<div class="panel-head"><h2>Appearance</h2><p class="hint">Auto follows your device's light or dark setting.</p></div>
+<div class="panel-head"><h2>Appearance</h2><p class="hint">Auto follows your device's light or dark setting. Pick one and it applies straight away.</p></div>
 <form method="post" action="/appearance">
 <input type="hidden" name="next" value="/me">
 <div class="panel-body">
-<fieldset class="choices">
-<legend class="sr">Colour scheme</legend>
-<label class="choice"><input type="radio" name="scheme" value="auto"{{if eq .Scheme ""}} checked{{end}}><span>{{icon "auto"}} Auto</span></label>
-<label class="choice"><input type="radio" name="scheme" value="light"{{if eq .Scheme "light"}} checked{{end}}><span>{{icon "sun"}} Light</span></label>
-<label class="choice"><input type="radio" name="scheme" value="dark"{{if eq .Scheme "dark"}} checked{{end}}><span>{{icon "moon"}} Dark</span></label>
-</fieldset>
+<div class="choices" role="group" aria-label="Colour scheme">
+<button class="choice-btn" type="submit" name="scheme" value="auto" aria-pressed="{{if eq .Scheme ""}}true{{else}}false{{end}}">{{icon "auto"}} Auto</button>
+<button class="choice-btn" type="submit" name="scheme" value="light" aria-pressed="{{if eq .Scheme "light"}}true{{else}}false{{end}}">{{icon "sun"}} Light</button>
+<button class="choice-btn" type="submit" name="scheme" value="dark" aria-pressed="{{if eq .Scheme "dark"}}true{{else}}false{{end}}">{{icon "moon"}} Dark</button>
 </div>
-<div class="panel-flat"><button class="btn" type="submit">Use this</button></div>
+</div>
 </form>
 </section>{{end}}
 

@@ -99,7 +99,7 @@ func (s *site) registerApp(mux *http.ServeMux) {
 	mux.HandleFunc("POST /admin/{slug}/members/{id}/{action}", s.signedIn(s.staff(listcore.LevelModerator, s.memberAction)))
 	mux.HandleFunc("GET /admin/{slug}/members/{id}/{action}/confirm", s.signedIn(s.staff(listcore.LevelModerator, s.memberConfirm)))
 	mux.HandleFunc("GET /admin/{slug}/members/{id}/data", s.signedIn(s.staff(listcore.LevelOwner, s.memberData)))
-	mux.HandleFunc("POST /admin/{slug}/import/resend", s.signedIn(s.staff(listcore.LevelOwner, s.importResend)))
+	mux.HandleFunc("GET /admin/{slug}/import/example.csv", s.signedIn(s.staff(listcore.LevelOwner, s.importExample)))
 	mux.HandleFunc("GET /admin/{slug}/moderation", s.signedIn(s.staff(listcore.LevelModerator, s.moderationPage)))
 	mux.HandleFunc("POST /admin/{slug}/moderation/{id}/{action}", s.signedIn(s.staff(listcore.LevelModerator, s.moderationAction)))
 	mux.HandleFunc("GET /admin/{slug}/import", s.signedIn(s.staff(listcore.LevelOwner, s.importPage)))
@@ -107,7 +107,6 @@ func (s *site) registerApp(mux *http.ServeMux) {
 	mux.HandleFunc("GET /admin/{slug}/settings", s.signedIn(s.staff(listcore.LevelOwner, s.settingsPage)))
 	mux.HandleFunc("POST /admin/{slug}/settings", s.signedIn(s.staff(listcore.LevelOwner, s.settingsPost)))
 	mux.HandleFunc("GET /admin/{slug}/setup", s.signedIn(s.staff(listcore.LevelOwner, s.setupPage)))
-	mux.HandleFunc("POST /admin/{slug}/setup", s.signedIn(s.staff(listcore.LevelOwner, s.setupPost)))
 	mux.HandleFunc("POST /admin/{slug}/digest/send", s.signedIn(s.staff(listcore.LevelModerator, s.digestSend)))
 	mux.HandleFunc("GET /admin/{slug}/dns", s.signedIn(s.staff(listcore.LevelOwner, s.dnsPage)))
 }
@@ -226,7 +225,6 @@ func (s *site) adminNav(l listcore.List, me listcore.Subscriber, current string)
 		items = append(items,
 			admin("Import", "import", "import", "import"),
 			admin("Settings", "settings", "settings", "settings"),
-			admin("Setup", "setup", "setup", "setup"),
 			admin("Email setup", "dns", "dns", "email"))
 	}
 	items = append(items,
@@ -1008,6 +1006,24 @@ func (s *site) memberAction(w http.ResponseWriter, r *http.Request, p listcore.P
 		default:
 			done("Approved and told")
 		}
+	case "resend":
+		if !mayManage(me, target) {
+			fail("You can't change that person.")
+			return
+		}
+		switch err := s.App.Admin.SendReconfirmation(ctx, l, id); {
+		case errors.Is(err, listcore.ErrNotFound):
+			fail("They aren't waiting to confirm.")
+		case errors.Is(err, listcore.ErrResendTooSoon):
+			fail("A confirmation went to them less than an hour ago. Try again later.")
+		case errors.Is(err, listcore.ErrNotSent):
+			fail("The email could not be sent. Try again in a minute.")
+		case err != nil:
+			s.logf("resend", "err", err)
+			s.serverError(w)
+		default:
+			done("Confirmation email sent")
+		}
 	case "remove":
 		if !mayManage(me, target) || target.Member.ID == me.Member.ID {
 			fail("You can't remove that person.")
@@ -1227,13 +1243,22 @@ func (s *site) moderationAction(w http.ResponseWriter, r *http.Request, p listco
 // ---- admin: import ----
 
 type importView struct {
-	Max    int
-	Report *listcore.ImportReport
-	Mailed int
+	Max     int
+	Report  *listcore.ImportReport
+	Mailed  int
+	Example string
+}
+
+// importExample serves the sample CSV the import page offers.
+func (s *site) importExample(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
+	secure(w.Header(), csp)
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", `attachment; filename="parley-members-example.csv"`)
+	io.WriteString(w, listcore.ImportExampleCSV)
 }
 
 func (s *site) importPage(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
-	s.r.app(w, http.StatusOK, "admin_import", s.page(p, l, s.adminNav(l, me, "import"), importView{Max: listcore.MaxImportRows}))
+	s.r.app(w, http.StatusOK, "admin_import", s.page(p, l, s.adminNav(l, me, "import"), importView{Example: listcore.ImportExampleCSV, Max: listcore.MaxImportRows}))
 }
 
 func (s *site) importPost(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
@@ -1244,22 +1269,22 @@ func (s *site) importPost(w http.ResponseWriter, r *http.Request, p listcore.Pri
 	}
 	f, _, err := r.FormFile("file")
 	if err != nil {
-		view(http.StatusBadRequest, importView{Max: listcore.MaxImportRows}, "Choose a CSV file first.")
+		view(http.StatusBadRequest, importView{Example: listcore.ImportExampleCSV, Max: listcore.MaxImportRows}, "Choose a CSV file first.")
 		return
 	}
 	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, maxImportBytes+1))
 	if err != nil || len(data) > maxImportBytes {
-		view(http.StatusRequestEntityTooLarge, importView{Max: listcore.MaxImportRows}, "That file is too large. Split it into smaller ones.")
+		view(http.StatusRequestEntityTooLarge, importView{Example: listcore.ImportExampleCSV, Max: listcore.MaxImportRows}, "That file is too large. Split it into smaller ones.")
 		return
 	}
 	reconfirm := r.PostFormValue("reconfirm") != ""
 	rep, err := s.App.Admin.ImportCSV(r.Context(), l, strings.NewReader(string(data)), listcore.ImportOptions{Reconfirm: reconfirm})
 	if err != nil {
-		view(http.StatusBadRequest, importView{Max: listcore.MaxImportRows}, capitalise(err.Error())+".")
+		view(http.StatusBadRequest, importView{Example: listcore.ImportExampleCSV, Max: listcore.MaxImportRows}, capitalise(err.Error())+".")
 		return
 	}
-	v := importView{Max: listcore.MaxImportRows, Report: &rep}
+	v := importView{Example: listcore.ImportExampleCSV, Max: listcore.MaxImportRows, Report: &rep}
 	if reconfirm {
 		v.Mailed = s.sendReconfirmations(r.Context(), l)
 	}
@@ -1276,15 +1301,6 @@ func (s *site) sendReconfirmations(ctx context.Context, l listcore.List) int {
 		s.logf("reconfirm", "err", err)
 	}
 	return n
-}
-
-// importResend mails the people still pending again (the provider dedupes
-// those it already sent), for when the first run was cut short.
-func (s *site) importResend(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
-	v := importView{Max: listcore.MaxImportRows, Mailed: s.sendReconfirmations(r.Context(), l)}
-	pg := s.page(p, l, s.adminNav(l, me, "import"), v)
-	pg.Notice = "Done"
-	s.r.app(w, http.StatusOK, "admin_import", pg)
 }
 
 // ---- admin: settings, digests, DNS ----
@@ -1304,6 +1320,8 @@ type settingsView struct {
 	// explained.
 	SignupOn   bool
 	SignupNote string
+	// Site is the instance-wide look of the place, on the same page.
+	Site setupView
 }
 
 func pick(cur string, opts ...string) []choice {
@@ -1317,7 +1335,7 @@ func pick(cur string, opts ...string) []choice {
 // settingsView builds the page for the values shown (l) and says what the saved
 // list (saved) does, which differs after a save that was refused.
 func (s *site) settingsView(l, saved listcore.List) settingsView {
-	v := settingsView{F: l, AttachmentMB: l.MaxAttachmentBytes >> 20}
+	v := settingsView{F: l, AttachmentMB: l.MaxAttachmentBytes >> 20, Site: s.setupView()}
 	switch {
 	case listcore.OpensToPublic(saved):
 		v.SignupOn, v.SignupNote = true, "The form is on."
@@ -1468,124 +1486,114 @@ func themeForm(r *http.Request, cur listcore.Theme) (next listcore.Theme, msg st
 	return next, ""
 }
 
+// setupPage is where the Setup tab used to be: the site's look now lives on
+// the Settings page, and old links and bookmarks land there.
 func (s *site) setupPage(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
-	pg := s.page(p, l, s.adminNav(l, me, "setup"), s.setupView())
-	s.r.app(w, http.StatusOK, "admin_setup", pg)
+	s.back(w, r, "/admin/"+l.Slug+"/settings#look")
 }
 
-// setupPost saves the instance-wide settings. Each part acts only when the
-// form carries its fields, so a partial post changes nothing.
-func (s *site) setupPost(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
-	bad := func(msg string) {
-		pg := s.page(p, l, s.adminNav(l, me, "setup"), s.setupView())
-		pg.Err = msg
-		s.r.app(w, http.StatusBadRequest, "admin_setup", pg)
+// siteChanges is the instance-wide part of the Settings form (the site's look,
+// homepage, logo, favicon and analytics), parsed and checked but not yet saved.
+// Each part is present only when the form carried its fields, so a partial post
+// changes nothing it did not mention.
+type siteChanges struct {
+	cur, next           listcore.Theme
+	home                listcore.Home
+	setHome             bool
+	logo, favicon       listcore.BrandAsset
+	logoAct, faviconAct brandAction
+	track               listcore.Tracking
+	setTracking         bool
+}
+
+// parseSite reads and validates the site part of the form. A non-empty message
+// means something was refused and nothing should be saved.
+func (s *site) parseSite(r *http.Request) (siteChanges, string) {
+	var ch siteChanges
+	ch.cur = s.theme(r.Context())
+	var msg string
+	if ch.next, msg = themeForm(r, ch.cur); msg != "" {
+		return ch, msg
 	}
-	if !s.form(w, r) {
-		return
-	}
-	cur := s.theme(r.Context())
-	next, themeMsg := themeForm(r, cur)
-	if themeMsg != "" {
-		bad(themeMsg)
-		return
-	}
-	var home listcore.Home
-	setHome := r.PostForm.Has("home_title")
-	if setHome {
-		var okHome bool
-		if home, okHome = homeForm(r); !okHome {
-			bad("The homepage text is too long: title 100, description 300, heading 150, intro 2000 characters at most.")
-			return
+	if ch.setHome = r.PostForm.Has("home_title"); ch.setHome {
+		var ok bool
+		if ch.home, ok = homeForm(r); !ok {
+			return ch, "The homepage text is too long: title 100, description 300, heading 150, intro 2000 characters at most."
 		}
 	}
-	logo, logoAct, err := formBrand(r, "logo", maxLogoDim)
-	if err != nil {
-		bad("The logo must be a PNG, JPEG, GIF, WebP or SVG image of at most 2 MB.")
-		return
+	var err error
+	if ch.logo, ch.logoAct, err = formBrand(r, "logo", maxLogoDim); err != nil {
+		return ch, "The logo must be a PNG, JPEG, GIF, WebP or SVG image of at most 2 MB."
 	}
-	favicon, faviconAct, err := formBrand(r, "favicon", maxFaviconDim)
-	if err != nil {
-		bad("The favicon must be a PNG, JPEG, GIF, WebP or SVG image of at most 2 MB.")
-		return
+	if ch.favicon, ch.faviconAct, err = formBrand(r, "favicon", maxFaviconDim); err != nil {
+		return ch, "The favicon must be a PNG, JPEG, GIF, WebP or SVG image of at most 2 MB."
 	}
-	var track listcore.Tracking
-	setTracking := r.PostForm.Has("tracking_url")
-	if setTracking {
+	if ch.setTracking = r.PostForm.Has("tracking_url"); ch.setTracking {
 		if u := strings.TrimSpace(r.PostFormValue("tracking_url")); u != "" {
 			if trackingHost(u) == "" {
-				bad("The analytics script must be a full https:// address, like https://umami.example.org/script.js.")
-				return
+				return ch, "The analytics script must be a full https:// address, like https://umami.example.org/script.js."
 			}
-			track.ScriptURL = u
-			track.WebsiteID = strings.TrimSpace(r.PostFormValue("tracking_id"))
-			if len(track.WebsiteID) > 100 {
-				bad("The analytics website id is too long (100 characters at most).")
-				return
+			ch.track.ScriptURL = u
+			ch.track.WebsiteID = strings.TrimSpace(r.PostFormValue("tracking_id"))
+			if len(ch.track.WebsiteID) > 100 {
+				return ch, "The analytics website id is too long (100 characters at most)."
 			}
 		}
 	}
-	if next != cur {
+	return ch, ""
+}
+
+// applySite saves what parseSite accepted.
+func (s *site) applySite(ctx context.Context, ch siteChanges) error {
+	if ch.next != ch.cur {
 		// Only what changed is written: the form always submits every field,
 		// and a save that did not touch the colour must not pin it in the
 		// database, which would silently shadow PARLEY_ACCENT.
-		stored, err := s.App.Store.Theme(r.Context())
-		if err == nil {
-			if next.Accent != cur.Accent {
-				stored.Accent = next.Accent
-			}
-			for _, f := range themeFields {
-				if f.get(next) != f.get(cur) {
-					f.set(&stored, f.get(next))
-				}
-			}
-			err = s.App.Store.SetTheme(r.Context(), stored)
-		}
+		stored, err := s.App.Store.Theme(ctx)
 		if err != nil {
-			s.logf("theme", "err", err)
-			s.serverError(w)
-			return
+			return err
+		}
+		if ch.next.Accent != ch.cur.Accent {
+			stored.Accent = ch.next.Accent
+		}
+		for _, f := range themeFields {
+			if f.get(ch.next) != f.get(ch.cur) {
+				f.set(&stored, f.get(ch.next))
+			}
+		}
+		if err := s.App.Store.SetTheme(ctx, stored); err != nil {
+			return err
 		}
 	}
-	if setHome {
-		if err := s.App.Store.SetHome(r.Context(), home); err != nil {
-			s.logf("home", "err", err)
-			s.serverError(w)
-			return
+	if ch.setHome {
+		if err := s.App.Store.SetHome(ctx, ch.home); err != nil {
+			return err
 		}
 	}
-	if logoAct != brandKeep {
+	if ch.logoAct != brandKeep {
 		a := listcore.BrandAsset{}
-		if logoAct == brandSet {
-			a = logo
+		if ch.logoAct == brandSet {
+			a = ch.logo
 		}
-		if err := s.App.Store.SetLogo(r.Context(), a); err != nil {
-			s.logf("logo", "err", err)
-			s.serverError(w)
-			return
+		if err := s.App.Store.SetLogo(ctx, a); err != nil {
+			return err
 		}
 	}
-	if faviconAct != brandKeep {
+	if ch.faviconAct != brandKeep {
 		a := listcore.BrandAsset{}
-		if faviconAct == brandSet {
-			a = favicon
+		if ch.faviconAct == brandSet {
+			a = ch.favicon
 		}
-		if err := s.App.Store.SetFavicon(r.Context(), a); err != nil {
-			s.logf("favicon", "err", err)
-			s.serverError(w)
-			return
+		if err := s.App.Store.SetFavicon(ctx, a); err != nil {
+			return err
 		}
 	}
-	if setTracking {
-		if err := s.App.Store.SetTracking(r.Context(), track); err != nil {
-			s.logf("tracking", "err", err)
-			s.serverError(w)
-			return
+	if ch.setTracking {
+		if err := s.App.Store.SetTracking(ctx, ch.track); err != nil {
+			return err
 		}
 	}
-	pg := s.page(p, l, s.adminNav(l, me, "setup"), s.setupView())
-	pg.Notice = "Saved"
-	s.r.app(w, http.StatusOK, "admin_setup", pg)
+	return nil
 }
 
 func atoi(r *http.Request, name string, def, min, max int) (int, bool) {
@@ -1623,24 +1631,20 @@ func homeForm(r *http.Request) (listcore.Home, bool) {
 	}
 	return h, true
 }
-func (s *site) settingsPost(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
+
+// parseList reads and validates the list part of the Settings form on top of
+// the saved list. A non-empty message means something was refused.
+func (s *site) parseList(r *http.Request, l listcore.List) (listcore.List, string) {
 	n := l
-	bad := func(msg string) {
-		pg := s.page(p, n, s.adminNav(l, me, "settings"), s.settingsView(n, l))
-		pg.Err = "Not saved. " + msg
-		s.r.app(w, http.StatusBadRequest, "admin_settings", pg)
-	}
 	if name := listcore.CleanName(r.PostFormValue("name")); name != "" {
 		n.Name = name
 	} else {
-		bad("The list needs a name.")
-		return
+		return l, "The list needs a name."
 	}
 	if r.PostForm.Has("address") {
 		addr, ok := listcore.ParseAddress(strings.TrimSpace(r.PostFormValue("address")))
 		if !ok {
-			bad("That doesn't look like an email address.")
-			return
+			return l, "That doesn't look like an email address."
 		}
 		n.Address = addr
 	}
@@ -1652,26 +1656,22 @@ func (s *site) settingsPost(w http.ResponseWriter, r *http.Request, p listcore.P
 	switch n.JoinPolicy {
 	case listcore.JoinOpen, listcore.JoinApproval, listcore.JoinInviteOnly:
 	default:
-		bad("Choose how people join.")
-		return
+		return l, "Choose how people join."
 	}
 	switch n.PostPolicy {
 	case listcore.PostAnyMember, listcore.PostApprovedPosters, listcore.PostModeratorsOnly:
 	default:
-		bad("Choose who can post.")
-		return
+		return l, "Choose who can post."
 	}
 	switch n.NonMemberPolicy {
 	case listcore.NonMemberReject, listcore.NonMemberHold, listcore.NonMemberAccept:
 	default:
-		bad("Choose what happens to posts from non-members.")
-		return
+		return l, "Choose what happens to posts from non-members."
 	}
 	switch n.RemoteImages {
 	case listcore.RemoteImagesBlock, listcore.RemoteImagesAllow:
 	default:
-		bad("Choose how to treat remote images.")
-		return
+		return l, "Choose how to treat remote images."
 	}
 	n.AllowedModes = nil
 	for _, m := range r.PostForm["allowed"] {
@@ -1681,66 +1681,88 @@ func (s *site) settingsPost(w http.ResponseWriter, r *http.Request, p listcore.P
 		}
 	}
 	if !n.Allows(n.DefaultMode) {
-		bad("The mode for new members must be one members are allowed to choose.")
-		return
+		return l, "The mode for new members must be one members are allowed to choose."
 	}
 	notice := strings.TrimSpace(strings.ReplaceAll(r.PostFormValue("privacy_notice"), "\r\n", "\n"))
 	if len(notice) > 4000 {
-		bad("The privacy notice is too long (4000 characters at most).")
-		return
+		return l, "The privacy notice is too long (4000 characters at most)."
 	}
 	if notice != strings.TrimSpace(l.PrivacyNotice) {
 		n.PrivacyNotice = notice
 		n.NoticeVersion = l.NoticeVersion + 1
 	}
 	if (n.JoinPolicy == listcore.JoinOpen || n.JoinPolicy == listcore.JoinApproval) && strings.TrimSpace(n.PrivacyNotice) == "" {
-		bad("Write a privacy notice before opening the list to sign-ups: people must see it before they confirm.")
-		return
+		return l, "Write a privacy notice before opening the list to sign-ups: people must see it before they confirm."
 	}
 	if _, err := time.LoadLocation(strings.TrimSpace(r.PostFormValue("timezone"))); err != nil || strings.TrimSpace(r.PostFormValue("timezone")) == "" {
-		bad("That isn't a timezone name. Try something like Europe/London.")
-		return
+		return l, "That isn't a timezone name. Try something like Europe/London."
 	}
 	n.Timezone = strings.TrimSpace(r.PostFormValue("timezone"))
 	var ok bool
 	if n.DigestHour, ok = atoi(r, "digest_hour", l.DigestHour, 0, 23); !ok {
-		bad("The digest hour is 0 to 23.")
-		return
+		return l, "The digest hour is 0 to 23."
 	}
 	if n.DigestWeekday, ok = atoi(r, "digest_weekday", l.DigestWeekday, 0, 6); !ok {
-		bad("Choose a day for the weekly digest.")
-		return
+		return l, "Choose a day for the weekly digest."
 	}
 	if n.HeldDays, ok = atoi(r, "held_days", l.HeldDays, 1, 365); !ok {
-		bad("Held posts are kept for 1 to 365 days.")
-		return
+		return l, "Held posts are kept for 1 to 365 days."
 	}
 	if n.ModerateFirstN, ok = atoi(r, "moderate_first_n", l.ModerateFirstN, 0, 100); !ok {
-		bad("Holding first posts: 0 to 100.")
-		return
+		return l, "Holding first posts: 0 to 100."
 	}
 	mb, ok := atoi(r, "max_attachment_mb", int(l.MaxAttachmentBytes>>20), 0, 25)
 	if !ok {
-		bad("The largest attachment is 0 to 25 MB.")
-		return
+		return l, "The largest attachment is 0 to 25 MB."
 	}
 	n.MaxAttachmentBytes = int64(mb) << 20
 	if n.MaxPostsPerSenderPerHour, ok = atoi(r, "max_per_sender", l.MaxPostsPerSenderPerHour, 1, 1000); !ok {
-		bad("Posts per member per hour: 1 to 1000.")
-		return
+		return l, "Posts per member per hour: 1 to 1000."
 	}
 	if n.MaxPostsPerListPerHour, ok = atoi(r, "max_per_list", l.MaxPostsPerListPerHour, 1, 10000); !ok {
-		bad("Posts per list per hour: 1 to 10000.")
-		return
+		return l, "Posts per list per hour: 1 to 10000."
 	}
 	n.SubjectTag = listcore.CleanTag(r.PostFormValue("subject_tag"))
 	n.ArchivePublic = r.PostFormValue("archive_public") != ""
 	n.QuoteTrimLive = r.PostFormValue("quote_trim_live") != ""
-	if err := s.App.Store.UpdateList(r.Context(), n); err != nil {
-		if strings.Contains(err.Error(), "UNIQUE") {
-			bad("Another list already uses that address.")
+	return n, ""
+}
+
+func (s *site) settingsPost(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
+	// One form saves the list's rules and the site's look together. Each half
+	// acts only when its fields are present.
+	n := l
+	bad := func(msg string) {
+		pg := s.page(p, n, s.adminNav(l, me, "settings"), s.settingsView(n, l))
+		pg.Err = "Not saved. " + msg
+		s.r.app(w, http.StatusBadRequest, "admin_settings", pg)
+	}
+	listForm := r.PostForm.Has("name")
+	if listForm {
+		var msg string
+		if n, msg = s.parseList(r, l); msg != "" {
+			n = l
+			bad(msg)
 			return
 		}
+	}
+	ch, msg := s.parseSite(r)
+	if msg != "" {
+		bad(msg)
+		return
+	}
+	if listForm {
+		if err := s.App.Store.UpdateList(r.Context(), n); err != nil {
+			if strings.Contains(err.Error(), "UNIQUE") {
+				bad("Another list already uses that address.")
+				return
+			}
+			s.logf("settings", "err", err)
+			s.serverError(w)
+			return
+		}
+	}
+	if err := s.applySite(r.Context(), ch); err != nil {
 		s.logf("settings", "err", err)
 		s.serverError(w)
 		return

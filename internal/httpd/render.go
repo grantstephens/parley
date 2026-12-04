@@ -88,7 +88,7 @@ var pageNames = []string{"home", "confirm", "confirmed", "unsub", "unsubscribed"
 const footerTemplate = "templates/footer.html"
 
 // appNames are the pages with the top bar: member area, admin and archive.
-var appNames = []string{"me", "admin_members", "admin_confirm", "admin_moderation", "admin_import", "admin_dns", "admin_settings", "admin_setup",
+var appNames = []string{"me", "admin_members", "admin_confirm", "admin_moderation", "admin_import", "admin_dns", "admin_settings",
 	"archive_index", "archive_thread"}
 
 // NavItem is one entry in the top bar. Admin entries go in the tab row under

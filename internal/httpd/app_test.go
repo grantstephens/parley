@@ -78,7 +78,7 @@ func newAppEnv(t *testing.T) *appEnv {
 		Links: func(s listcore.Subscriber) (string, string) { return "https://x/u", "https://x/m" }}
 	app := &httpd.App{
 		Auth:   &listcore.Auth{Store: st, Sender: e.fk, Signer: signer, Limiter: lim, Now: clock},
-		Admin:  &listcore.Admin{Store: st, Sender: e.fk, Signer: signer, Now: clock},
+		Admin:  &listcore.Admin{Store: st, Sender: e.fk, Signer: signer, Now: clock, Limiter: lim},
 		Mod:    &listcore.Moderator{Store: st, Sender: e.fk, Now: clock},
 		Digest: &listcore.Digester{Store: st, Sender: e.fk, Now: clock, Links: e.pipe.Links},
 		Joiner: &listcore.Joiner{Store: st, Sender: e.fk, Signer: signer, Limiter: lim, Now: clock},
@@ -317,14 +317,14 @@ func TestAdminAccessFollowsTheRole(t *testing.T) {
 	member, mod, owner := e.signIn("mem@example.org"), e.signIn("mod@example.org"), e.signIn("owner@example.org")
 	type want struct{ member, mod, owner int }
 	for path, w := range map[string]want{
-		"/admin/club/members":     {404, 200, 200},
-		"/admin/club/moderation":  {404, 200, 200},
-		"/admin/club/settings":    {404, 404, 200},
-		"/admin/club/setup":       {404, 404, 200},
-		"/admin/club/import":      {404, 404, 200},
-		"/admin/club/dns":         {404, 404, 200},
-		"/admin/club/members.csv": {404, 404, 200},
-		"/admin/nope/members":     {404, 404, 404},
+		"/admin/club/members":            {404, 200, 200},
+		"/admin/club/moderation":         {404, 200, 200},
+		"/admin/club/settings":           {404, 404, 200},
+		"/admin/club/import/example.csv": {404, 404, 200},
+		"/admin/club/import":             {404, 404, 200},
+		"/admin/club/dns":                {404, 404, 200},
+		"/admin/club/members.csv":        {404, 404, 200},
+		"/admin/nope/members":            {404, 404, 404},
 	} {
 		for who, c := range map[string]*client{"member": member, "mod": mod, "owner": owner} {
 			got := c.get(path).Code
@@ -428,7 +428,7 @@ func TestSetupUploadsConvertToWebpAndFollowTracking(t *testing.T) {
 	}
 	// Analytics: the script loads, and only its origin joins the CSP.
 	v := url.Values{"tracking_url": {"https://umami.example.org/script.js"}, "tracking_id": {"site-1"}}
-	if r := owner.act("/admin/club/setup", v); r.Code != 200 {
+	if r := owner.act("/admin/club/settings", v); r.Code != 200 {
 		t.Fatalf("tracking save: %d", r.Code)
 	}
 	page := anon.get("/signin")
@@ -442,7 +442,9 @@ func TestSetupUploadsConvertToWebpAndFollowTracking(t *testing.T) {
 	// settings, and run in an origin that holds the session.
 	for _, private := range []string{"/me", "/admin/club/members", "/admin/club/settings", "/lists/club/archive"} {
 		r := owner.get(private)
-		if strings.Contains(r.Body, "umami.example.org") || strings.Contains(r.Header.Get("Content-Security-Policy"), "umami.example.org") {
+		// (The Settings form shows the saved address in its own field; what
+		// matters is that no script is loaded and the CSP admits no origin.)
+		if strings.Contains(r.Body, "<script") || strings.Contains(r.Header.Get("Content-Security-Policy"), "umami.example.org") {
 			t.Errorf("%s loads the analytics script for a signed-in member", private)
 		}
 	}
@@ -453,17 +455,17 @@ func TestSetupUploadsConvertToWebpAndFollowTracking(t *testing.T) {
 		"https://'unsafe-inline'",      // a CSP keyword, not a host
 		"https://a;b",                  // junk in the host
 	} {
-		if r := owner.act("/admin/club/setup", url.Values{"tracking_url": {hostile}}); r.Code != 400 {
+		if r := owner.act("/admin/club/settings", url.Values{"tracking_url": {hostile}}); r.Code != 400 {
 			t.Fatalf("hostile tracking address %q accepted: %d", hostile, r.Code)
 		}
 	}
-	owner.act("/admin/club/setup", url.Values{"tracking_url": {""}})
+	owner.act("/admin/club/settings", url.Values{"tracking_url": {""}})
 	page = anon.get("/signin")
 	if strings.Contains(page.Body, "<script") || strings.Contains(page.Header.Get("Content-Security-Policy"), "script-src") {
 		t.Fatal("tracking survived being cleared")
 	}
 	// The clear checkboxes remove the logo and bring the built-in favicon back.
-	if r := owner.act("/admin/club/setup", url.Values{"logo_default": {"1"}, "favicon_default": {"1"}}); r.Code != 200 {
+	if r := owner.act("/admin/club/settings", url.Values{"logo_default": {"1"}, "favicon_default": {"1"}}); r.Code != 200 {
 		t.Fatalf("clear brands: %d", r.Code)
 	}
 	if r := anon.get("/static/logo"); r.Code != 404 {
@@ -518,7 +520,7 @@ func brandUpload(c *client, field, filename, ctype string, data []byte) resp {
 	fw, _ := w.CreatePart(hdr)
 	fw.Write(data)
 	w.Close()
-	req, _ := http.NewRequest("POST", c.e.srv.URL+"/admin/club/setup", &buf)
+	req, _ := http.NewRequest("POST", c.e.srv.URL+"/admin/club/settings", &buf)
 	req.Header.Set("Content-Type", w.FormDataContentType())
 	return c.do(req)
 }
@@ -549,7 +551,7 @@ func TestRootIsTheEditableHomepage(t *testing.T) {
 	v.Set("home_title", "Riverside Allotments")
 	v.Set("home_description", "Talk about parsnips <script>alert(1)</script>")
 	v.Set("home_heading", "Riverside Allotments list")
-	if r := owner.act("/admin/club/setup", v); r.Code != 200 {
+	if r := owner.act("/admin/club/settings", v); r.Code != 200 {
 		t.Fatalf("save homepage: %d", r.Code)
 	}
 	r = anon.get("/")
@@ -558,14 +560,14 @@ func TestRootIsTheEditableHomepage(t *testing.T) {
 	}
 	// Over the limit rejects the form and changes nothing.
 	v.Set("home_title", strings.Repeat("x", 101))
-	if r := owner.act("/admin/club/setup", v); r.Code != 400 {
+	if r := owner.act("/admin/club/settings", v); r.Code != 400 {
 		t.Fatalf("over-long title: %d", r.Code)
 	}
 	if h, _ := e.st.Home(context.Background()); h.Title != "Riverside Allotments" {
 		t.Fatalf("over-long save changed the homepage: %+v", h)
 	}
 	// A form without the homepage fields leaves it alone.
-	if r := owner.act("/admin/club/setup", base()); r.Code != 200 {
+	if r := owner.act("/admin/club/settings", base()); r.Code != 200 {
 		t.Fatalf("save without homepage fields: %d", r.Code)
 	}
 	if !strings.Contains(anon.get("/").Body, "Riverside Allotments list") {
@@ -800,7 +802,7 @@ func TestSetupSavesTheInstanceTheme(t *testing.T) {
 		t.Fatalf("a stale version must not be cached: %q", r.Header.Get("Cache-Control"))
 	}
 	// A form posted without the theme fields leaves the theme alone.
-	if r := owner.act("/admin/club/setup", url.Values{"home_title": {"Hi"}}); r.Code != 200 {
+	if r := owner.act("/admin/club/settings", url.Values{"home_title": {"Hi"}}); r.Code != 200 {
 		t.Fatalf("save without theme fields: %d", r.Code)
 	}
 	if theme() != def {
@@ -809,7 +811,7 @@ func TestSetupSavesTheInstanceTheme(t *testing.T) {
 	// A custom brand colour and the presets are saved and reach the sheet.
 	v := url.Values{"accent_preset": {"custom"}, "accent": {"#2266AA"}, "theme_radius": {"round"}, "theme_font": {"serif"},
 		"theme_header": {"brand"}, "theme_neutrals": {"neutral"}, "theme_scheme": {"auto"}}
-	if r := owner.act("/admin/club/setup", v); r.Code != 200 || !strings.Contains(r.Body, "Saved") {
+	if r := owner.act("/admin/club/settings", v); r.Code != 200 || !strings.Contains(r.Body, "Saved") {
 		t.Fatalf("save: %d %s", r.Code, r.Body)
 	}
 	body := theme()
@@ -827,7 +829,7 @@ func TestSetupSavesTheInstanceTheme(t *testing.T) {
 		t.Fatalf("the stylesheet URL did not change with the theme: %v", again)
 	}
 	// A colour with no readable button text is adapted, never refused.
-	if r := owner.act("/admin/club/setup", url.Values{"accent_preset": {"custom"}, "accent": {"#7a7a7a"}}); r.Code != 200 {
+	if r := owner.act("/admin/club/settings", url.Values{"accent_preset": {"custom"}, "accent": {"#7a7a7a"}}); r.Code != 200 {
 		t.Fatalf("grey accent: %d", r.Code)
 	}
 	// Values the form does not offer are refused, and change nothing.
@@ -839,7 +841,7 @@ func TestSetupSavesTheInstanceTheme(t *testing.T) {
 		"unknown font":   {"theme_font": {"comic"}},
 		"unknown scheme": {"theme_scheme": {"sepia"}},
 	} {
-		if r := owner.act("/admin/club/setup", bad); r.Code != 400 {
+		if r := owner.act("/admin/club/settings", bad); r.Code != 400 {
 			t.Errorf("%s accepted: %d", name, r.Code)
 		}
 	}
@@ -847,7 +849,7 @@ func TestSetupSavesTheInstanceTheme(t *testing.T) {
 		t.Fatal("a refused theme changed the stylesheet")
 	}
 	// A preset is just a colour.
-	if r := owner.act("/admin/club/setup", url.Values{"accent_preset": {"#c8402a"}}); r.Code != 200 {
+	if r := owner.act("/admin/club/settings", url.Values{"accent_preset": {"#c8402a"}}); r.Code != 200 {
 		t.Fatalf("preset: %d", r.Code)
 	}
 	if st, _ := e.st.Theme(ctx); st.Accent != "#c8402a" {
@@ -892,7 +894,7 @@ func TestVisitorsChooseLightOrDarkUnlessTheOwnerFixedIt(t *testing.T) {
 		t.Fatalf("a token page echoed its address: %s", body)
 	}
 	// Once the owner fixes the scheme, nobody chooses and the cookie is ignored.
-	if r := owner.act("/admin/club/setup", url.Values{"theme_scheme": {"dark"}}); r.Code != 200 {
+	if r := owner.act("/admin/club/settings", url.Values{"theme_scheme": {"dark"}}); r.Code != 200 {
 		t.Fatalf("fix scheme: %d", r.Code)
 	}
 	anon.post("/appearance", url.Values{"scheme": {"light"}, "next": {"/"}})
@@ -1273,7 +1275,7 @@ func TestTheMenuIsTheSameOnAdminArchiveAndAccountPages(t *testing.T) {
 	e := newAppEnv(t)
 	owner := e.signIn("owner@example.org")
 	member := e.signIn("mem@example.org")
-	tabs := []string{">Members<", ">Held posts<", ">Import<", ">Settings<", ">Setup<", ">Email setup<", ">Archive<", ">My account<"}
+	tabs := []string{">Members<", ">Held posts<", ">Import<", ">Settings<", ">Email setup<", ">Archive<", ">My account<"}
 	for page, current := range map[string]string{
 		"/admin/club/settings": "Settings", "/lists/club/archive": "Archive", "/me": "My account",
 	} {
@@ -1448,5 +1450,128 @@ func TestMembersPageNudgesAFreshInstallToFinishSetUp(t *testing.T) {
 	e.st.UpdateList(ctx, l)
 	if body := owner.get("/admin/club/members").Body; !strings.Contains(body, "subject prefix") {
 		t.Error("the nudge disappeared while the prefix still says Main list")
+	}
+}
+
+func TestImportPageOffersAnExampleAndNoBulkResend(t *testing.T) {
+	e := newAppEnv(t)
+	owner := e.signIn("owner@example.org")
+	page := owner.get("/admin/club/import").Body
+	if !strings.Contains(page, "ruth@example.org,Ruth Calder,member,daily") || !strings.Contains(page, `href="/admin/club/import/example.csv"`) {
+		t.Fatalf("the import page does not show or offer an example file: %s", page)
+	}
+	// There is no way to mail every waiting person again in one go.
+	if strings.Contains(page, "again to anyone still waiting") || strings.Contains(page, "/import/resend") {
+		t.Fatal("the import page still offers a bulk resend")
+	}
+	if r := owner.act("/admin/club/import/resend", nil); r.Code != 404 && r.Code != 405 {
+		t.Fatalf("the bulk resend route still answers: %d", r.Code)
+	}
+	r := owner.get("/admin/club/import/example.csv")
+	if r.Code != 200 || !strings.HasPrefix(r.Header.Get("Content-Type"), "text/csv") ||
+		!strings.Contains(r.Header.Get("Content-Disposition"), "attachment") || r.Body != listcore.ImportExampleCSV {
+		t.Fatalf("example download: %d %q %q", r.Code, r.Header.Get("Content-Type"), r.Header.Get("Content-Disposition"))
+	}
+}
+
+func TestMembersAreRemindedOneAtATime(t *testing.T) {
+	e := newAppEnv(t)
+	owner := e.signIn("owner@example.org")
+	ctx := context.Background()
+	for _, addr := range []string{"wait1@example.org", "wait2@example.org"} {
+		if _, _, err := e.st.ImportMember(ctx, listcore.ImportParams{ListID: e.list.ID, Email: addr, Role: listcore.RoleMember, Mode: listcore.ModeDaily,
+			Reconfirm: true, RequestedAt: time.Now(), Origin: "import", NoticeVersion: 1}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page := owner.get("/admin/club/members").Body
+	if n := strings.Count(page, "Resend confirmation"); n != 2 {
+		t.Fatalf("want a resend button for each of the 2 waiting people and nobody else, got %d: %s", n, page)
+	}
+	wait1, _ := e.st.Subscriber(ctx, e.list.ID, "wait1@example.org")
+	before := len(e.fk.Sent())
+	r := owner.act(fmt.Sprintf("/admin/club/members/%d/resend", wait1.Member.ID), nil)
+	if r.Code != 200 || !strings.Contains(r.Body, "Confirmation email sent") {
+		t.Fatalf("resend: %d %s", r.Code, r.Body)
+	}
+	sent := e.fk.Sent()
+	if len(sent)-before != 1 || sent[len(sent)-1].To.Address != "wait1@example.org" {
+		t.Fatalf("exactly that person must be mailed: %+v", sent[before:])
+	}
+	// Again straight away is refused, and says why.
+	if r := owner.act(fmt.Sprintf("/admin/club/members/%d/resend", wait1.Member.ID), nil); r.Code != 400 || !strings.Contains(r.Body, "less than an hour ago") {
+		t.Fatalf("a second resend: %d %s", r.Code, r.Body)
+	}
+	// An active member is not waiting, so there is nothing to resend.
+	mem, _ := e.st.Subscriber(ctx, e.list.ID, "mem@example.org")
+	if r := owner.act(fmt.Sprintf("/admin/club/members/%d/resend", mem.Member.ID), nil); r.Code != 400 {
+		t.Fatalf("resend to an active member: %d", r.Code)
+	}
+}
+
+func TestSetupIsPartOfSettings(t *testing.T) {
+	e := newAppEnv(t)
+	owner := e.signIn("owner@example.org")
+	r := owner.get("/admin/club/setup")
+	if r.Code != http.StatusSeeOther || r.Header.Get("Location") != "/admin/club/settings#look" {
+		t.Fatalf("the old Setup address: %d %q", r.Code, r.Header.Get("Location"))
+	}
+	page := owner.get("/admin/club/settings").Body
+	for _, want := range []string{"Who can join and post", "Brand colour", "Homepage", "Logo and favicon", "Web analytics", `enctype="multipart/form-data"`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the Settings page lacks %q", want)
+		}
+	}
+	if strings.Contains(page, ">Setup<") {
+		t.Error("a Setup tab is still in the menu")
+	}
+	// One save writes the list and the site together.
+	v := url.Values{"name": {"Merged Club"}, "join_policy": {"invite_only"}, "post_policy": {"any_member"}, "non_member_policy": {"reject"},
+		"default_mode": {"daily"}, "allowed": {"all", "daily", "weekly", "web_only"}, "timezone": {"Europe/London"}, "digest_hour": {"7"}, "digest_weekday": {"1"},
+		"held_days": {"30"}, "moderate_first_n": {"0"}, "max_attachment_mb": {"5"}, "max_per_sender": {"10"}, "max_per_list": {"30"},
+		"remote_images": {"block"}, "subject_tag": {"Club"}, "privacy_notice": {"We keep your address."},
+		"home_title": {"The Merged Club"}, "accent_preset": {"#1d5fd1"}}
+	if r := owner.act("/admin/club/settings", v); r.Code != 200 || !strings.Contains(r.Body, "Saved") {
+		t.Fatalf("combined save: %d %s", r.Code, r.Body)
+	}
+	l, _ := e.st.ListByID(context.Background(), e.list.ID)
+	home, _ := e.st.Home(context.Background())
+	th, _ := e.st.Theme(context.Background())
+	if l.Name != "Merged Club" || home.Title != "The Merged Club" || th.Accent != "#1d5fd1" {
+		t.Fatalf("the combined save missed something: %q %q %q", l.Name, home.Title, th.Accent)
+	}
+	// A bad site value stops the list half from being saved too.
+	bad := url.Values{}
+	for k, vals := range v {
+		bad[k] = vals
+	}
+	bad.Set("name", "Should Not Stick")
+	bad.Set("theme_radius", "0;}x{")
+	if r := owner.act("/admin/club/settings", bad); r.Code != 400 {
+		t.Fatalf("bad site value: %d", r.Code)
+	}
+	if l, _ := e.st.ListByID(context.Background(), e.list.ID); l.Name != "Merged Club" {
+		t.Fatalf("a refused save changed the list: %q", l.Name)
+	}
+}
+
+func TestAppearanceOnMyAccountAppliesAtOnce(t *testing.T) {
+	e := newAppEnv(t)
+	owner := e.signIn("owner@example.org")
+	page := owner.get("/me").Body
+	if strings.Contains(page, "Use this") {
+		t.Fatal("the appearance panel still has a separate confirm button")
+	}
+	for _, v := range []string{"auto", "light", "dark"} {
+		if !strings.Contains(page, `name="scheme" value="`+v+`"`) {
+			t.Errorf("no %s button", v)
+		}
+	}
+	r := owner.act("/appearance", url.Values{"scheme": {"dark"}, "next": {"/me"}})
+	if r.Code != http.StatusSeeOther || r.Header.Get("Location") != "/me" {
+		t.Fatalf("choosing dark: %d %q", r.Code, r.Header.Get("Location"))
+	}
+	if body := owner.get("/me").Body; !strings.Contains(body, `data-scheme="dark"`) || !strings.Contains(body, `value="dark" aria-pressed="true"`) {
+		t.Fatalf("the choice did not stick or is not shown as pressed: %s", body)
 	}
 }

@@ -2,7 +2,8 @@
 {{define "content"}}
 <div class="narrow">
 <div class="page-head"><h1>Import members</h1>
-<p class="lede">A CSV with an <code>email</code> column; <code>name</code>, <code>role</code> (member or moderator) and <code>mode</code> are optional. The columns of a download from this page also work. Up to {{.D.Max}} rows.</p></div>
+<p class="lede">Add many people at once from a CSV file, up to {{.D.Max}} rows. Only <code>email</code> is required.</p></div>
+
 {{if .D.Report}}
 <div class="alert alert-ok">{{icon "check-circle"}}<div>
 <p>Added {{.D.Report.Added}}, updated {{.D.Report.Updated}}, skipped {{.D.Report.Skipped}} (already on the list, left, or not receiving), {{.D.Report.Invalid}} rows had problems.{{if .D.Mailed}} {{.D.Mailed}} confirmation emails sent.{{end}}</p>
@@ -10,6 +11,22 @@
 </div></div>
 {{end}}
 <section class="panel">
+<div class="panel-head"><h2>The file</h2><p class="hint">The first row names the columns. The columns of a members download from this list also work.</p></div>
+<div class="panel-body">
+<table class="rows cols">
+<thead><tr><th>Column</th><th>What goes in it</th></tr></thead>
+<tbody>
+<tr><td class="who"><code>email</code></td><td>Required. One address per row.</td></tr>
+<tr><td class="who"><code>name</code></td><td>Optional. What other members see on their posts.</td></tr>
+<tr><td class="who"><code>role</code></td><td>Optional: <code>member</code> (the default) or <code>moderator</code>. Imports never create owners.</td></tr>
+<tr><td class="who"><code>mode</code></td><td>Optional: <code>all</code>, <code>daily</code>, <code>weekly</code> or <code>web_only</code>. Anything else, or empty, uses the list's default.</td></tr>
+</tbody></table>
+<pre class="snippet">{{.D.Example}}</pre>
+<p><a class="btn-small" href="/admin/{{.List.Slug}}/import/example.csv">{{icon "download"}}Download this example</a></p>
+</div>
+</section>
+<section class="panel">
+<div class="panel-head"><h2>Import a file</h2></div>
 <form method="post" action="/admin/{{.List.Slug}}/import" enctype="multipart/form-data">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <div class="panel-body">
@@ -19,6 +36,6 @@
 <div class="panel-flat"><button class="btn btn-primary" type="submit">{{icon "import"}}Import</button></div>
 </form>
 </section>
-<form method="post" action="/admin/{{.List.Slug}}/import/resend" class="inline-form"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn" type="submit">{{icon "refresh"}}Send the confirmation emails again to anyone still waiting</button></form>
+<p class="fine">Someone who never got their confirmation email can be sent another from the <a href="/admin/{{.List.Slug}}/members">Members page</a>, one person at a time.</p>
 </div>
 {{end}}

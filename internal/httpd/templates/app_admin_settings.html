@@ -2,9 +2,13 @@
 {{define "content"}}
 <div class="narrow">
 <div class="page-head"><h1>Settings</h1></div>
-<form method="post" action="/admin/{{.List.Slug}}/settings">
+<nav class="jump" aria-label="On this page"><ul>
+<li><a href="#list">Joining and posting</a></li><li><a href="#privacy">Privacy notice</a></li><li><a href="#delivery">Delivery</a></li><li><a href="#archive">Archive</a></li><li><a href="#limits">Limits</a></li><li><a href="#look">Look and feel</a></li><li><a href="#homepage">Homepage</a></li><li><a href="#logo">Logo</a></li><li><a href="#analytics">Analytics</a></li>
+</ul></nav>
+<form method="post" action="/admin/{{.List.Slug}}/settings" enctype="multipart/form-data">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
-<section class="panel">
+<h2 class="group" id="list-rules">This list</h2>
+<section class="panel" id="list">
 <div class="panel-head"><h2>Who can join and post</h2><p class="hint">The list's name and address, and the rules for joining and posting.</p></div>
 <div class="panel-body form-grid">
 <div class="field"><label for="name">List name</label><input id="name" name="name" type="text" maxlength="100" value="{{.D.F.Name}}"></div>
@@ -17,14 +21,14 @@
 </div>
 </section>
 
-<section class="panel">
+<section class="panel" id="privacy">
 <div class="panel-head"><h2>Privacy notice</h2><p class="hint">Shown to people before they confirm. The list can't take public sign-ups without one.</p></div>
 <div class="panel-body">
 <div class="field"><label class="sr" for="notice">Privacy notice</label><textarea aria-describedby="notice-hint" id="notice" name="privacy_notice" maxlength="4000">{{.D.F.PrivacyNotice}}</textarea><span class="hint" id="notice-hint">Version {{.D.F.NoticeVersion}}. Changing the text starts a new version.</span></div>
 </div>
 </section>
 
-<section class="panel">
+<section class="panel" id="delivery">
 <div class="panel-head"><h2>Delivery</h2><p class="hint">How members get email, and when digests go out.</p></div>
 <div class="panel-body form-grid">
 <div class="field"><label for="default">Mode for new members</label><select id="default" name="default_mode">{{range .D.DefaultModes}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></div>
@@ -37,7 +41,7 @@
 <div class="panel-body"><div class="check"><input id="trim" name="quote_trim_live" type="checkbox" value="1"{{if .D.F.QuoteTrimLive}} checked{{end}}><label for="trim">Hide quoted replies in live email too<span class="hint">Off by default: on top-posted replies the guess can hide real text. Digests and the archive always hide quotes.</span></label></div></div>
 </section>
 
-<section class="panel">
+<section class="panel" id="archive">
 <div class="panel-head"><h2>Archive and images</h2></div>
 <div class="panel-body form-grid">
 <div class="check"><input id="pub" name="archive_public" type="checkbox" value="1"{{if .D.F.ArchivePublic}} checked{{end}}><label for="pub">Public archive<span class="hint">Anyone can read it and search engines may index it. Off means members only.</span></label></div>
@@ -45,12 +49,68 @@
 </div>
 </section>
 
-<section class="panel">
+<section class="panel" id="limits">
 <div class="panel-head"><h2>Limits</h2></div>
 <div class="panel-body form-grid">
 <div class="field"><label for="att">Largest attachment (MB)</label><input id="att" name="max_attachment_mb" type="number" min="0" max="25" value="{{.D.AttachmentMB}}"></div>
 <div class="field"><label for="ps">Posts per member per hour</label><input id="ps" name="max_per_sender" type="number" min="1" max="1000" value="{{.D.F.MaxPostsPerSenderPerHour}}"></div>
 <div class="field"><label for="pl">Posts per list per hour</label><input id="pl" name="max_per_list" type="number" min="1" max="10000" value="{{.D.F.MaxPostsPerListPerHour}}"></div>
+</div>
+</section>
+
+<h2 class="group" id="look">The whole site</h2>
+<p class="lede group-lede">These shape every list on this Parley, its public homepage and all its pages. They are not per-list.</p>
+
+<section class="panel">
+<div class="panel-head"><h2>Brand colour</h2><p class="hint">Pick your brand's colour and Parley derives everything else from it: buttons, links, highlights, avatars and the dark mode. Colours are nudged where needed so text stays readable.</p></div>
+<div class="panel-body">
+<fieldset class="choices"><legend class="sr">Brand colour</legend>
+{{range .D.Site.Presets}}<label class="choice"><input type="radio" name="accent_preset" value="{{.Hex}}"{{if .Checked}} checked{{end}}><span><span class="swatch {{.Class}}"></span>{{.Name}}</span></label>
+{{end}}<label class="choice"><input type="radio" name="accent_preset" value="custom"{{if .D.Site.CustomAccent}} checked{{end}}><span>Custom colour</span></label>
+</fieldset>
+<div class="field field-top"><label for="accent">Custom colour</label><input aria-describedby="accent-hint" id="accent" name="accent" type="color" value="{{.D.Site.Accent}}"><span class="hint" id="accent-hint">Used when "Custom colour" is selected. PARLEY_ACCENT, when set, is the starting colour.</span></div>
+</div>
+</section>
+
+{{range .D.Site.ThemeGroups}}{{$g := .}}<section class="panel">
+<div class="panel-head"><h2>{{.Title}}</h2>{{if .Hint}}<p class="hint">{{.Hint}}</p>{{end}}</div>
+<div class="panel-body">
+<fieldset class="choices"><legend class="sr">{{.Title}}</legend>
+{{range .Choices}}<label class="choice"><input type="radio" name="{{$g.Name}}" value="{{.Value}}"{{if .Checked}} checked{{end}}><span>{{.Label}}{{if .Hint}}<span class="hint">{{.Hint}}</span>{{end}}</span></label>
+{{end}}</fieldset>
+</div>
+</section>
+{{end}}
+
+<section class="panel" id="homepage">
+<div class="panel-head"><h2>Homepage</h2><p class="hint">What visitors see at the root of this address, before they sign in.</p></div>
+<div class="panel-body">
+<div class="form-grid">
+<div class="field"><label for="home-title">Page title</label><input aria-describedby="home-title-hint" id="home-title" name="home_title" type="text" maxlength="100" value="{{.D.Site.Home.Title}}"><span class="hint" id="home-title-hint">Search engines show this as the page name.</span></div>
+<div class="field"><label for="home-desc">Search description</label><input aria-describedby="home-desc-hint" id="home-desc" name="home_description" type="text" maxlength="300" value="{{.D.Site.Home.Description}}"><span class="hint" id="home-desc-hint">The snippet under the page name in results. Empty fields fall back to the built-in wording.</span></div>
+</div>
+<div class="field"><label for="home-heading">Heading</label><input id="home-heading" name="home_heading" type="text" maxlength="150" value="{{.D.Site.Home.Heading}}"></div>
+<div class="field"><label for="home-intro">Intro paragraph</label><textarea id="home-intro" name="home_intro" maxlength="2000">{{.D.Site.Home.Intro}}</textarea></div>
+</div>
+</section>
+
+<section class="panel" id="logo">
+<div class="panel-head"><h2>Logo and favicon</h2></div>
+<div class="panel-body">
+<div class="form-grid">
+<div class="field"><label for="logo-file">Logo image</label><input aria-describedby="logo-hint" id="logo-file" name="logo" type="file" accept=".svg,.png,.jpg,.jpeg,.webp,.gif"><span class="hint" id="logo-hint">Shown at the top of every page, so people know whose list this is. PNG, JPEG, GIF and WebP are resized and converted to WebP; leave empty to keep the current one. In dark mode it sits on a light plate so any logo stays visible. The Parley mark in the footer stays.</span></div>
+<div class="field"><label for="favicon-file">Favicon image</label><input aria-describedby="favicon-hint" id="favicon-file" name="favicon" type="file" accept=".svg,.png,.jpg,.jpeg,.webp,.gif"><span class="hint" id="favicon-hint">The browser tab icon, resized to 64px. Leave empty to keep the current one.</span></div>
+</div>
+<div class="check"><input id="logo-default" name="logo_default" type="checkbox" value="1"><label for="logo-default">Remove the logo<span class="hint">Pages show no logo at the top.</span></label></div>
+<div class="check"><input id="favicon-default" name="favicon_default" type="checkbox" value="1"><label for="favicon-default">Use the built-in pennant favicon again<span class="hint">Clears the uploaded favicon.</span></label></div>
+</div>
+</section>
+
+<section class="panel" id="analytics">
+<div class="panel-head"><h2>Web analytics</h2></div>
+<div class="panel-body form-grid">
+<div class="field"><label for="tracking-url">Analytics script address</label><input aria-describedby="tracking-url-hint" id="tracking-url" name="tracking_url" type="url" value="{{.D.Site.Tracking.ScriptURL}}" placeholder="https://umami.example.org/script.js"><span class="hint" id="tracking-url-hint">Umami and similar cookie-free counters. The script loads only from this address, and only on public pages; Parley itself still serves no JavaScript.</span></div>
+<div class="field"><label for="tracking-id">Website id</label><input aria-describedby="tracking-id-hint" id="tracking-id" name="tracking_id" type="text" maxlength="100" value="{{.D.Site.Tracking.WebsiteID}}"><span class="hint" id="tracking-id-hint">The id your analytics host shows on the website's settings page.</span></div>
 </div>
 </section>
 <div class="savebar"><button class="btn btn-primary" type="submit">Save settings</button></div>

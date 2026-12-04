@@ -364,3 +364,61 @@ func TestTheOnlyOwnerCannotLeave(t *testing.T) {
 		t.Fatalf("a plain member: %v", err)
 	}
 }
+
+func TestTheExampleCSVImportsCleanly(t *testing.T) {
+	f := newFx(t)
+	a, _, _ := f.admin()
+	rep, err := a.ImportCSV(f.ctx, f.list, strings.NewReader(listcore.ImportExampleCSV), listcore.ImportOptions{})
+	if err != nil || rep.Added != 4 || rep.Invalid != 0 || rep.Skipped != 0 {
+		t.Fatalf("the sample file does not import cleanly: %+v %v", rep, err)
+	}
+	tom, _ := f.st.Subscriber(f.ctx, f.list.ID, "tom@example.org")
+	if tom.Sub.Role != listcore.RoleModerator || tom.Sub.Mode != listcore.ModeAll {
+		t.Errorf("the sample's role and mode columns are not read: %+v", tom.Sub)
+	}
+}
+
+func TestResendingAConfirmationIsOnePersonAtATimeAndOncePerHour(t *testing.T) {
+	f := newFx(t)
+	a, fk, _ := f.admin()
+	clock := func() time.Time { return *f.now }
+	a.Limiter = listcore.NewLimiter(clock)
+	a.Signer, _ = listcore.NewSigner(bytes.Repeat([]byte{6}, 32), nil, clock)
+	rep, err := a.ImportCSV(f.ctx, f.list, strings.NewReader("email\nwaiting@x.example\nother@x.example\n"), listcore.ImportOptions{Reconfirm: true})
+	if err != nil || len(rep.Pending) != 2 {
+		t.Fatalf("setup: %+v %v", rep, err)
+	}
+	waiting, _ := f.st.Subscriber(f.ctx, f.list.ID, "waiting@x.example")
+	if err := a.SendReconfirmation(f.ctx, f.list, waiting.Member.ID); err != nil {
+		t.Fatal(err)
+	}
+	sent := fk.Sent()
+	if len(sent) != 1 || sent[0].To.Address != "waiting@x.example" || !strings.Contains(sent[0].Text, "/r/") {
+		t.Fatalf("a resend must mail exactly that person a fresh link: %+v", sent)
+	}
+	// The same person again within the hour is refused, not silently dropped.
+	if err := a.SendReconfirmation(f.ctx, f.list, waiting.Member.ID); !errors.Is(err, listcore.ErrResendTooSoon) {
+		t.Fatalf("second resend in an hour: %v", err)
+	}
+	if len(fk.Sent()) != 1 {
+		t.Fatal("a refused resend still mailed")
+	}
+	// An hour later it is a new send, with its own ID so the provider does not dedupe it.
+	*f.now = f.now.Add(61 * time.Minute)
+	if err := a.SendReconfirmation(f.ctx, f.list, waiting.Member.ID); err != nil {
+		t.Fatal(err)
+	}
+	all := fk.Sent()
+	if len(all) != 2 || all[0].ID == all[1].ID {
+		t.Fatalf("the later send reused the earlier send ID: %+v", all)
+	}
+	// Nobody else was mailed, and someone who is not waiting cannot be resent to.
+	for _, m := range all {
+		if m.To.Address != "waiting@x.example" {
+			t.Errorf("mailed %s", m.To.Address)
+		}
+	}
+	if err := a.SendReconfirmation(f.ctx, f.list, f.bob.Member.ID); !errors.Is(err, listcore.ErrNotFound) {
+		t.Fatalf("an active member is not waiting to confirm: %v", err)
+	}
+}

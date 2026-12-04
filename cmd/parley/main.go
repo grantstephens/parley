@@ -308,7 +308,7 @@ func run(log *slog.Logger) error {
 	moderator := &listcore.Moderator{Store: st, Sender: sender, Now: clock, BaseURL: c.BaseURL, Log: log}
 	app := &httpd.App{
 		Auth: auth, Joiner: joiner, Digest: digester, Mod: moderator, Store: st, BaseURL: c.BaseURL, Log: log,
-		Admin:   &listcore.Admin{Store: st, Sender: sender, Signer: signer, Now: clock, BaseURL: c.BaseURL, Log: log},
+		Admin:   &listcore.Admin{Store: st, Sender: sender, Signer: signer, Now: clock, BaseURL: c.BaseURL, Log: log, Limiter: limiter},
 		Account: sender,
 		Setup: listcore.SetupInfo{BaseURL: c.BaseURL, TrustHeader: c.TrustHeader,
 			APIKeySet: c.APIKey != "", WebhookSecretSet: c.WebhookSecret != "",
