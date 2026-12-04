@@ -1,6 +1,6 @@
 # Parley
 
-> Parley is an open-source (AGPL-3.0), self-hosted discussion mailing list for small groups such as clubs, societies and small non-profits. Members email one address, everyone subscribed receives the message, replies go back to the group, and a web archive keeps the history. One Go program, SQLite, and Resend to carry the mail. Version 0.2: feature-complete for version 1 but not yet run live with real inboxes.
+> Parley is an open-source (AGPL-3.0), self-hosted discussion mailing list for small groups such as clubs, societies and small non-profits. Members email one address, everyone subscribed receives the message, replies go back to the group, and a web archive keeps the history. One Go program, SQLite, and Resend to carry the mail. Version 0.3: feature-complete for version 1 but not yet run live with real inboxes.
 
 ## Learn
 
