@@ -258,3 +258,24 @@ func TestConcurrentConfirmsLeaveOneRow(t *testing.T) {
 		t.Fatalf("members = %d", n)
 	}
 }
+
+func TestRejoiningDoesNotRestoreAStaffRole(t *testing.T) {
+	e := newEnv(t)
+	sub := e.member(t, "mod@x.example")
+	if err := e.s.SetRole(e.ctx, e.list.ID, sub.Member.ID, listcore.RoleModerator); err != nil {
+		t.Fatal(err)
+	}
+	yes := true
+	e.s.SetCanPost(e.ctx, e.list.ID, sub.Member.ID, &yes)
+	if err := e.s.Unsubscribe(e.ctx, e.list.ID, sub.Member.ID, listcore.ReasonAdmin); err != nil {
+		t.Fatal(err)
+	}
+	e.confirm(t, "mod@x.example", "", *e.now, listcore.JoinOpen)
+	got, err := e.s.SubscriberByMemberID(e.ctx, e.list.ID, sub.Member.ID)
+	if err != nil || !got.Sub.Active {
+		t.Fatalf("not rejoined: %+v %v", got.Sub, err)
+	}
+	if got.Sub.Role != listcore.RoleMember || got.Sub.CanPost != nil {
+		t.Errorf("a removed moderator came back as %v (can_post %v)", got.Sub.Role, got.Sub.CanPost)
+	}
+}

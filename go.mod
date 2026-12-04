@@ -1,6 +1,6 @@
 module github.com/grantstephens/parley
 
-go 1.27.1
+go 1.27.4
 
 require (
 	github.com/HugoSmits86/nativewebp v1.3.0

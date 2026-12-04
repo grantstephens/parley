@@ -89,6 +89,7 @@ func BuildDigest(in DigestInput) OutboundMessage {
 		if strings.TrimSpace(body) == "" && m.HTML != "" {
 			body = PlainFromHTML(m.HTML)
 		}
+		body = ScrubLinks(body)
 		b.WriteString(strings.TrimRight(TrimQuotes(body), "\n") + "\n")
 		for _, a := range m.Attachments {
 			fmt.Fprintf(&b, "\nAttachment: %s (%s)", SafeFilename(a.Filename), humanSize(a.Size))
@@ -152,7 +153,7 @@ func digestHTML(in DigestInput, kind string, label func(StoredMessage) string) s
 		if strings.TrimSpace(body) == "" && m.HTML != "" {
 			body = PlainFromHTML(m.HTML)
 		}
-		b.WriteString(PlainToHTML(TrimQuotes(body)))
+		b.WriteString(PlainToHTML(TrimQuotes(ScrubLinks(body))))
 		for _, a := range m.Attachments {
 			fmt.Fprintf(&b, "<p>Attachment: %s (%s)</p>", esc(SafeFilename(a.Filename)), esc(humanSize(a.Size)))
 		}

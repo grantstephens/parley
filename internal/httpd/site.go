@@ -442,7 +442,7 @@ func darken(hex string, f float64) string {
 // plain 500 for real faults.
 func (s *site) fail(w http.ResponseWriter, err error, what string) {
 	if errors.Is(err, listcore.ErrInvalidLink) {
-		s.r.page(w, http.StatusNotFound, "invalid", Page{})
+		s.r.page(w, http.StatusNotFound, "invalid", Page{NoTracking: true})
 		return
 	}
 	s.logf(what, "err", err)
@@ -533,7 +533,7 @@ func (s *site) unsubPage(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err, "unsubscribe view")
 		return
 	}
-	s.r.page(w, http.StatusOK, "unsub", Page{List: v.List, Email: v.Email, NoTracking: true})
+	s.r.page(w, http.StatusOK, "unsub", Page{List: v.List, Email: listcore.MaskEmail(v.Email), NoTracking: true})
 }
 
 // unsub is both the button on the page and the mail client's one-click POST
@@ -574,7 +574,7 @@ func (s *site) unsub(w http.ResponseWriter, r *http.Request) {
 
 func (s *site) manageData(v listcore.ManageView, saved, noTracking bool) Page {
 	unsub := s.J.Signer.Sign(listcore.Claims{Purpose: listcore.PurposeUnsub, ListID: v.List.ID, MemberID: v.Member.ID})
-	pg := Page{List: v.List, Email: v.Member.Email, Name: v.Member.DisplayName,
+	pg := Page{List: v.List, Email: listcore.MaskEmail(v.Member.Email), Name: v.Member.DisplayName,
 		ShowAddress: v.Member.ShowAddress, Unsub: "/u/" + unsub, Saved: saved, Mode: string(v.Mode), NoTracking: noTracking}
 	for _, m := range []listcore.DeliveryMode{listcore.ModeAll, listcore.ModeDaily, listcore.ModeWeekly, listcore.ModeWebOnly} {
 		if v.List.Allows(m) || m == v.Mode {

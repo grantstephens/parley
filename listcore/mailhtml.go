@@ -66,20 +66,25 @@ func PlainToHTML(text string) string { return plainToHTMLLabelled(text, nil) }
 
 func plainToHTMLLabelled(text string, labels map[string]string) string {
 	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
-	return "<div>" + renderLines(strings.Split(strings.TrimRight(text, "\n"), "\n"), labels) + "</div>"
+	return "<div>" + renderLines(strings.Split(strings.TrimRight(text, "\n"), "\n"), labels, 0) + "</div>"
 }
 
-func renderLines(lines []string, labels map[string]string) string {
+// maxQuoteDepth bounds the nesting of quote blocks. Deeper ">" markers are
+// shown as plain text: unbounded nesting is quadratic work and deep recursion
+// for a single line of ">" characters.
+const maxQuoteDepth = 6
+
+func renderLines(lines []string, labels map[string]string, depth int) string {
 	var b strings.Builder
 	for i := 0; i < len(lines); {
-		if isQuoted(lines[i]) {
+		if depth < maxQuoteDepth && isQuoted(lines[i]) {
 			j := i
 			var inner []string
 			for j < len(lines) && isQuoted(lines[j]) {
 				inner = append(inner, unquote(lines[j]))
 				j++
 			}
-			b.WriteString(`<blockquote style="` + quoteStyle + `">` + renderLines(inner, labels) + `</blockquote>`)
+			b.WriteString(`<blockquote style="` + quoteStyle + `">` + renderLines(inner, labels, depth+1) + `</blockquote>`)
 			i = j
 			continue
 		}

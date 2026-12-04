@@ -416,3 +416,11 @@ func TestDecodeInboundRequiresValidSignature(t *testing.T) {
 		t.Fatal("a non-inbound event decoded as mail")
 	}
 }
+
+func TestDecodeFromThatDiffersFromTheAuthenticatedOneIsAmbiguous(t *testing.T) {
+	email := fixture(t, "received-forged-auth-results.json")
+	email["from"] = "someone-else@elsewhere.example"
+	if !newInbound(t, email).mustDecode()[0].AmbiguousFrom {
+		t.Fatal("a header From that is not the provider's From must be ambiguous")
+	}
+}

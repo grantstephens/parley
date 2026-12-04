@@ -282,6 +282,10 @@ func (s *site) signinSent(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *site) signinPost(w http.ResponseWriter, r *http.Request) {
+	if !sameOrigin(r) {
+		s.expired(w)
+		return
+	}
 	if !s.form(w, r) {
 		return
 	}
@@ -736,6 +740,7 @@ func (s *site) archiveThread(w http.ResponseWriter, r *http.Request) {
 		if strings.TrimSpace(body) == "" && m.HTML != "" {
 			body = listcore.PlainFromHTML(m.HTML)
 		}
+		body = listcore.ScrubLinks(body)
 		mv := msgView{ID: m.ID, Who: s.who(r.Context(), m, p != nil), When: m.ReceivedAt.In(loc).Format("Mon 2 Jan 2006, 15:04"), Segments: listcore.SplitQuotes(body)}
 		for _, a := range m.Attachments {
 			mv.Files = append(mv.Files, fileView{ID: a.ID, MessageID: m.ID, Name: listcore.SafeFilename(a.Filename), Size: humanBytes(a.Size)})

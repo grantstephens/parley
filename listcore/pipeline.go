@@ -207,6 +207,7 @@ func (p *Pipeline) Ingest(ctx context.Context, in InboundMessage) (IngestResult,
 	if strings.TrimSpace(text) == "" && html != "" {
 		text = PlainFromHTML(html)
 	}
+	text, html = ScrubLinks(text), ScrubLinks(html)
 
 	// Thread: In-Reply-To, then References nearest-first.
 	var parentID int64

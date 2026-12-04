@@ -211,6 +211,10 @@ func (r *renderer) app(w http.ResponseWriter, status int, name string, d AppPage
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	// Only a public page for a signed-out visitor may carry the analytics
+	// beacon: everything else shows private content (members, threads,
+	// settings), which a third-party script must never see.
+	d.NoTracking = d.NoTracking || d.Member != nil || !d.Index
 	tg, policy := r.instanceValue()
 	d.ThemeURL = r.themeURL()
 	d.Brand = r.brandLogo()

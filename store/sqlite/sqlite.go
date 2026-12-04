@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -40,7 +41,7 @@ func Open(path string, now func() time.Time) (*Store, error) {
 	if now == nil {
 		now = time.Now
 	}
-	dsn := "file:" + path + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_txlock=immediate"
+	dsn := "file:" + path + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=secure_delete(1)&_txlock=immediate"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
@@ -49,6 +50,9 @@ func Open(path string, now func() time.Time) (*Store, error) {
 		db.Close()
 		return nil, err
 	}
+	// The database holds every member's address and every post: keep it (and the
+	// -wal/-shm files SQLite derives from its mode) to the service account.
+	_ = os.Chmod(path, 0o600)
 	return &Store{db: db, now: now}, nil
 }
 
@@ -682,8 +686,11 @@ func (s *Store) ConfirmJoin(ctx context.Context, c listcore.ConfirmParams) (list
 			newStatus, active, out = listcore.StatusPendingApproval, 0, listcore.JoinPendingApproval
 		}
 		if exists {
+			// Rejoining is a fresh membership: an owner or moderator who was
+			// removed (or left) must not get the role back through the public form.
 			_, err = tx.ExecContext(ctx, `UPDATE subscriptions SET status=?, active=?, requested_at=?, confirmed_at=?,
-				unsubscribed_at=NULL, approved_at=NULL, method='web_form', source_origin=?, notice_version=?, unsubscribe_reason=''
+				unsubscribed_at=NULL, approved_at=NULL, method='web_form', source_origin=?, notice_version=?, unsubscribe_reason='',
+				role='member', can_post=NULL
 				WHERE list_id=? AND member_id=?`,
 				newStatus, active, c.RequestedAt.Unix(), now, c.Origin, c.NoticeVersion, c.ListID, memberID)
 			return err

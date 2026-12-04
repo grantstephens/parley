@@ -125,7 +125,7 @@ func (d *Decoder) FromEvent(ctx context.Context, ev Event) ([]listcore.InboundMe
 	if e.Raw == nil || e.Raw.DownloadURL == "" {
 		return nil, errors.New("resend: received email has no raw message to read headers from")
 	}
-	hdr, err := d.rawHeaders(ctx, e.Raw.DownloadURL)
+	hdr, malformed, err := d.rawHeaders(ctx, e.Raw.DownloadURL)
 	if err != nil {
 		return nil, err
 	}
@@ -153,6 +153,15 @@ func (d *Decoder) FromEvent(ctx context.Context, ev Event) ([]listcore.InboundMe
 		base.EnvelopeFrom = strings.Trim(strings.TrimSpace(rp[0]), "<>")
 	}
 	base.From, base.AmbiguousFrom = parseFrom(hdr["From"], e.From)
+	// A malformed header block can hide a second From line from us that the
+	// provider's authentication check saw; and a From that differs from the
+	// provider's own parse was not the one that was authenticated.
+	if malformed {
+		base.AmbiguousFrom = true
+	}
+	if pa, err := mail.ParseAddress(e.From); err == nil && !strings.EqualFold(pa.Address, base.From.Address) {
+		base.AmbiguousFrom = true
+	}
 	if base.EnvelopeFrom == "" {
 		// Resend does not expose the SMTP envelope sender. An empty one reads
 		// as a null-sender bounce downstream, so use the header From; true
@@ -231,17 +240,18 @@ func (d *Decoder) attachments(ctx context.Context, emailID string, e receivedEma
 
 // rawHeaders streams a raw message and parses only its header block (at most
 // 1 MiB), so a 25 MB attachment is never pulled just to read From.
-func (d *Decoder) rawHeaders(ctx context.Context, raw string) (textproto.MIMEHeader, error) {
+func (d *Decoder) rawHeaders(ctx context.Context, raw string) (h textproto.MIMEHeader, malformed bool, err error) {
 	body, closeFn, err := d.open(ctx, raw)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer closeFn()
-	h, err := textproto.NewReader(bufio.NewReader(io.LimitReader(body, 1<<20))).ReadMIMEHeader()
+	h, err = textproto.NewReader(bufio.NewReader(io.LimitReader(body, 1<<20))).ReadMIMEHeader()
 	if len(h) == 0 && err != nil {
-		return nil, fmt.Errorf("resend: unreadable raw message: %w", err)
+		return nil, false, fmt.Errorf("resend: unreadable raw message: %w", err)
 	}
-	return h, nil
+	// ReadMIMEHeader returns what it read before a bad line, with an error.
+	return h, err != nil, nil
 }
 
 // download fetches a signed CDN URL. It sends no credentials: the URL carries
@@ -274,6 +284,11 @@ func (d *Decoder) open(ctx context.Context, raw string) (io.Reader, func(), erro
 	req.Header.Set("User-Agent", d.c.UserAgent)
 	resp, err := d.dl.Do(req)
 	if err != nil {
+		// The URL carries its own signature; it must not reach the logs.
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			return nil, nil, fmt.Errorf("resend: download failed: %w", ue.Err)
+		}
 		return nil, nil, err
 	}
 	if resp.StatusCode != http.StatusOK {

@@ -438,6 +438,14 @@ func TestSetupUploadsConvertToWebpAndFollowTracking(t *testing.T) {
 	if c := page.Header.Get("Content-Security-Policy"); !strings.Contains(c, "script-src umami.example.org") || !strings.Contains(c, "connect-src umami.example.org") {
 		t.Fatalf("csp without the tracking origin: %s", c)
 	}
+	// Private pages never carry the beacon: it would see members, threads and
+	// settings, and run in an origin that holds the session.
+	for _, private := range []string{"/me", "/admin/club/members", "/admin/club/settings", "/lists/club/archive"} {
+		r := owner.get(private)
+		if strings.Contains(r.Body, "umami.example.org") || strings.Contains(r.Header.Get("Content-Security-Policy"), "umami.example.org") {
+			t.Errorf("%s loads the analytics script for a signed-in member", private)
+		}
+	}
 	// A script address that could smuggle a CSP source is refused.
 	for _, hostile := range []string{
 		"http://insecure.example/x.js", // not https

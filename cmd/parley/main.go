@@ -325,7 +325,8 @@ func run(log *slog.Logger) error {
 	mux.Handle("/healthz", httpd.Healthz())
 	mux.Handle("/webhooks/resend", httpd.NewWebhookHandler(v, resend.NewDecoder(rc, v), p, log))
 	mux.Handle("/", site)
-	srv := &http.Server{Addr: c.Addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second}
+	srv := &http.Server{Addr: c.Addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
+		IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -366,6 +367,9 @@ func run(log *slog.Logger) error {
 		defer cancel()
 		srv.Shutdown(shutdown)
 	}()
+	if u, err := url.Parse(c.BaseURL); err == nil && u.Scheme != "https" && u.Hostname() != "localhost" && !net.ParseIP(u.Hostname()).IsLoopback() {
+		log.Warn("PARLEY_BASE_URL is not https: cookies lose their Secure flag and sign-in links travel in clear", "base_url", c.BaseURL)
+	}
 	log.Info("listening", "addr", c.Addr, "version", version)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err

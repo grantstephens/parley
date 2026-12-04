@@ -81,7 +81,7 @@ func (m *Moderator) Block(ctx context.Context, listID, messageID int64) error {
 	}
 	// A post whose sender was not verified may be a forgery in a real member's
 	// name; blocking its From address would silence that member.
-	if msg.HoldReason == "auth_failed" || msg.HoldReason == "ambiguous_from" {
+	if msg.HoldReason == "auth_failed" || msg.HoldReason == "ambiguous_from" || !msg.Aligned {
 		return ErrCannotBlock
 	}
 	if err := m.Store.DenySender(ctx, listID, msg.FromEmail); err != nil {

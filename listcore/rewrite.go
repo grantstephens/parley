@@ -136,6 +136,7 @@ func BuildOutbound(in RewriteInput) OutboundMessage {
 	if strings.TrimSpace(bodyText) == "" && bodyHTML != "" {
 		bodyText = PlainFromHTML(bodyHTML)
 	}
+	bodyText, bodyHTML = ScrubLinks(bodyText), ScrubLinks(bodyHTML)
 
 	// Optional live trimming works on the text: the original HTML would still
 	// carry the quotes, so it is dropped and rebuilt from the trimmed text.
