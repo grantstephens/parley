@@ -1256,6 +1256,11 @@ type settingsView struct {
 	AttachmentMB                                                           int64
 	Joins, Posts, NonMembers, DefaultModes, AllowedModes, Weekdays, Images []choice
 	Snippet                                                                string
+	// SignupOn and SignupNote say whether the saved list takes public sign-ups,
+	// and if not why, so a form that shows the "not taking sign-ups" page is
+	// explained.
+	SignupOn   bool
+	SignupNote string
 }
 
 func pick(cur string, opts ...string) []choice {
@@ -1266,8 +1271,18 @@ func pick(cur string, opts ...string) []choice {
 	return out
 }
 
-func (s *site) settingsView(l listcore.List) settingsView {
+// settingsView builds the page for the values shown (l) and says what the saved
+// list (saved) does, which differs after a save that was refused.
+func (s *site) settingsView(l, saved listcore.List) settingsView {
 	v := settingsView{F: l, AttachmentMB: l.MaxAttachmentBytes >> 20}
+	switch {
+	case listcore.OpensToPublic(saved):
+		v.SignupOn, v.SignupNote = true, "The form is on."
+	case saved.JoinPolicy != listcore.JoinOpen && saved.JoinPolicy != listcore.JoinApproval:
+		v.SignupNote = "The form is off: joining is set to invite only, so visitors see \"This list isn't taking sign-ups\". Choose \"Anyone can ask\" or \"Anyone can join\" under Joining and save."
+	default:
+		v.SignupNote = "The form is off: the list has no privacy notice, so visitors see \"This list isn't taking sign-ups\". Write one under Privacy notice and save."
+	}
 	v.Joins = pick(string(l.JoinPolicy), "invite_only", "Invite only: the sign-up form is off", "approval", "Anyone can ask; an organiser approves", "open", "Anyone can join after confirming their email")
 	v.Posts = pick(string(l.PostPolicy), "any_member", "Any member", "approved_posters", "Only members you've allowed", "moderators_only", "Only moderators and owners (announcements)")
 	v.NonMembers = pick(string(l.NonMemberPolicy), "reject", "Rejected", "hold", "Held for a moderator", "accept", "Accepted if the sender is verified")
@@ -1289,7 +1304,7 @@ func (s *site) settingsView(l listcore.List) settingsView {
 }
 
 func (s *site) settingsPage(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
-	pg := s.page(p, l, s.adminNav(l, me, "settings"), s.settingsView(l))
+	pg := s.page(p, l, s.adminNav(l, me, "settings"), s.settingsView(l, l))
 	s.r.app(w, http.StatusOK, "admin_settings", pg)
 }
 
@@ -1493,8 +1508,8 @@ func homeForm(r *http.Request) (listcore.Home, bool) {
 func (s *site) settingsPost(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
 	n := l
 	bad := func(msg string) {
-		pg := s.page(p, n, s.adminNav(l, me, "settings"), s.settingsView(n))
-		pg.Err = msg
+		pg := s.page(p, n, s.adminNav(l, me, "settings"), s.settingsView(n, l))
+		pg.Err = "Not saved. " + msg
 		s.r.app(w, http.StatusBadRequest, "admin_settings", pg)
 	}
 	if name := listcore.CleanName(r.PostFormValue("name")); name != "" {
@@ -1612,7 +1627,7 @@ func (s *site) settingsPost(w http.ResponseWriter, r *http.Request, p listcore.P
 		s.serverError(w)
 		return
 	}
-	pg := s.page(p, n, s.adminNav(n, me, "settings"), s.settingsView(n))
+	pg := s.page(p, n, s.adminNav(n, me, "settings"), s.settingsView(n, n))
 	pg.Notice = "Saved"
 	s.r.app(w, http.StatusOK, "admin_settings", pg)
 }

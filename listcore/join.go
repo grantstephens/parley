@@ -108,7 +108,9 @@ func (j *Joiner) warn(msg string, args ...any) {
 	}
 }
 
-func opensToPublic(l List) bool {
+// OpensToPublic reports whether the list takes sign-ups from the public form:
+// it must be open or approval-based, and show a privacy notice.
+func OpensToPublic(l List) bool {
 	return (l.JoinPolicy == JoinOpen || l.JoinPolicy == JoinApproval) && strings.TrimSpace(l.PrivacyNotice) != ""
 }
 
@@ -153,7 +155,7 @@ func parseAddress(s string) (string, bool) {
 // JoinCheckEmail, whether or not a mail was sent.
 func (j *Joiner) RequestJoin(ctx context.Context, r JoinRequest) JoinResult {
 	l, err := j.Store.ListBySlug(ctx, r.Slug)
-	if err != nil || !opensToPublic(l) {
+	if err != nil || !OpensToPublic(l) {
 		return JoinClosed
 	}
 	ipOK := j.Limiter.Allow("ip:"+r.ClientIP, perIPPerHour, time.Hour)
@@ -241,7 +243,7 @@ func (j *Joiner) checkConfirm(ctx context.Context, token string) (Claims, List, 
 		return c, List{}, ErrInvalidLink
 	}
 	l, err := j.Store.ListByID(ctx, c.ListID)
-	if err != nil || !opensToPublic(l) {
+	if err != nil || !OpensToPublic(l) {
 		return c, l, ErrInvalidLink
 	}
 	if sup, err := j.Store.IsSuppressed(ctx, c.Email); err != nil || sup {

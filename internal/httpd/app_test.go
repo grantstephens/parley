@@ -735,6 +735,14 @@ func TestSettingsValidateAndBumpTheNoticeVersion(t *testing.T) {
 	if l.JoinPolicy != listcore.JoinInviteOnly || l.NoticeVersion != 1 {
 		t.Fatalf("a rejected form changed the list: %+v", l)
 	}
+	// A refused save must say so, and the sign-up note must describe what is
+	// saved (invite only), not what the form was showing (open).
+	refused := base()
+	refused.Set("join_policy", "open")
+	refused.Set("privacy_notice", "")
+	if r := owner.act("/admin/club/settings", refused); !strings.Contains(r.Body, "Not saved. Write a privacy notice") || !strings.Contains(r.Body, "joining is set to invite only") {
+		t.Errorf("refused save is not explained: %s", r.Body)
+	}
 	v := base()
 	v.Set("join_policy", "open")
 	v.Set("privacy_notice", "A new, better notice.")
@@ -743,6 +751,9 @@ func TestSettingsValidateAndBumpTheNoticeVersion(t *testing.T) {
 	v.Set("digest_hour", "18")
 	if r := owner.act("/admin/club/settings", v); r.Code != 200 || !strings.Contains(r.Body, "Saved") {
 		t.Fatalf("%d", r.Code)
+	}
+	if body := owner.get("/admin/club/settings").Body; !strings.Contains(body, "The form is on.") {
+		t.Errorf("an open list with a notice should say its form is on")
 	}
 	l, _ = e.st.ListByID(ctx, e.list.ID)
 	if l.JoinPolicy != listcore.JoinOpen || l.NoticeVersion != 2 || !l.ArchivePublic || l.ModerateFirstN != 2 || l.DigestHour != 18 {
