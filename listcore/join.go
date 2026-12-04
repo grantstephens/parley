@@ -222,7 +222,7 @@ func (j *Joiner) confirmationMail(l List, email, token string, iat time.Time) Ou
 	var b strings.Builder
 	fmt.Fprintf(&b, "Someone, hopefully you, asked to join %s with this address.\n\n", flatten(l.Name))
 	fmt.Fprintf(&b, "To confirm, open this link and press the Confirm button:\n\n%s\n\n", link)
-	b.WriteString("The link works for 48 hours. If it wasn't you, ignore this email and nothing happens.\n\n-- \nsent with parley: " + ProductURL + "\n")
+	b.WriteString("The link works for 48 hours. If it wasn't you, ignore this email and nothing happens.\n\n-- \nPowered by parley: " + ProductURL + "\n")
 	return OutboundMessage{
 		ID:        id,
 		To:        mail.Address{Address: email},

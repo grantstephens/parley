@@ -149,7 +149,7 @@ func TestBuildOutboundHasPlainAlternative(t *testing.T) {
 	}
 	in.Msg.Text, in.Msg.HTML = "just text", ""
 	out = BuildOutbound(in)
-	if out.HTML != "" || !strings.Contains(out.Text, "just text") {
+	if !strings.Contains(out.HTML, "just text") || !strings.Contains(out.Text, "just text") {
 		t.Errorf("plain-only: text=%q html=%q", out.Text, out.HTML)
 	}
 	for _, s := range []string{out.Text, BuildOutbound(func() RewriteInput { i := in; i.Msg.HTML = "<p>x</p>"; return i }()).HTML} {
@@ -224,7 +224,7 @@ func TestDisplayLabelRejectsLookalikes(t *testing.T) {
 	}
 }
 
-func TestLiveQuoteTrimmingIsOffByDefaultAndPlainTextOnlyWhenOn(t *testing.T) {
+func TestLiveQuoteTrimmingIsOffByDefaultAndTrimsTheHTMLToo(t *testing.T) {
 	l := NewList("a", "A", "a@lists.example.org")
 	msg := StoredMessage{ID: 1, OurMessageID: "<x@lists.example.org>", Subject: "s",
 		Text: "Yes.\n\nOn Mon, Sam wrote:\n> old words\n", HTML: "<p>Yes.</p><blockquote>old words</blockquote>"}
@@ -236,7 +236,8 @@ func TestLiveQuoteTrimmingIsOffByDefaultAndPlainTextOnlyWhenOn(t *testing.T) {
 	l.QuoteTrimLive = true
 	in.List = l
 	out = BuildOutbound(in)
-	if strings.Contains(out.Text, "old words") || !strings.Contains(out.Text, "Yes.") || out.HTML != "" {
+	if strings.Contains(out.Text, "old words") || !strings.Contains(out.Text, "Yes.") ||
+		strings.Contains(out.HTML, "old words") || !strings.Contains(out.HTML, "Yes.") {
 		t.Fatalf("trimmed: %q html=%q", out.Text, out.HTML)
 	}
 }

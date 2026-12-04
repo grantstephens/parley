@@ -2,7 +2,6 @@ package listcore
 
 import (
 	"fmt"
-	"html"
 	"net/mail"
 	"strings"
 	"unicode"
@@ -138,30 +137,28 @@ func BuildOutbound(in RewriteInput) OutboundMessage {
 		bodyText = PlainFromHTML(bodyHTML)
 	}
 
-	// Optional live trimming is plain text only: the HTML part would still
-	// carry the quotes, so it is dropped when the list asks for trimmed mail.
+	// Optional live trimming works on the text: the original HTML would still
+	// carry the quotes, so it is dropped and rebuilt from the trimmed text.
 	if l.QuoteTrimLive {
 		bodyText = TrimQuotes(bodyText)
 		bodyHTML = ""
 	}
 
-	// Footers.
-	var tf strings.Builder
-	tf.WriteString("\n\n-- \n" + flatten(l.Name) + "\n")
-	if in.Sender.ShowAddress {
-		tf.WriteString("Posted by " + label + " <" + in.Sender.Email + ">\n")
+	// Every message goes out as text and as HTML, so the footer can show link
+	// text ("Unsubscribe") instead of the long signed address. A post that
+	// arrived as plain text, or was trimmed to plain text, gets its HTML made
+	// from the text.
+	if bodyHTML == "" {
+		bodyHTML = PlainToHTML(bodyText)
 	}
-	tf.WriteString("Manage your subscription: " + in.ManageURL + "\n")
-	tf.WriteString("Unsubscribe: " + in.UnsubscribeURL + "\n")
-	tf.WriteString("sent with parley: " + ProductURL + "\n")
-
-	var hf strings.Builder
-	hf.WriteString("<hr><p>" + html.EscapeString(flatten(l.Name)) + "<br>")
+	names := []string{flatten(l.Name)}
 	if in.Sender.ShowAddress {
-		hf.WriteString("Posted by " + html.EscapeString(label) + " &lt;" + html.EscapeString(in.Sender.Email) + "&gt;<br>")
+		names = append(names, "Posted by "+label+" <"+in.Sender.Email+">")
 	}
-	hf.WriteString(`<a href="` + html.EscapeString(in.ManageURL) + `" rel="noopener noreferrer nofollow">Manage your subscription</a> · `)
-	hf.WriteString(`<a href="` + html.EscapeString(in.UnsubscribeURL) + `" rel="noopener noreferrer nofollow">Unsubscribe</a> · <a href="` + ProductURL + `" rel="noopener noreferrer nofollow">parley</a></p>`)
+	footText, footHTML := mailFooter(names, []footerLink{
+		{"Manage your subscription", in.ManageURL},
+		{"Unsubscribe", in.UnsubscribeURL},
+	})
 
 	out := OutboundMessage{
 		ID:          fmt.Sprintf("%d-%d", msg.ID, in.To.Member.ID),
@@ -170,7 +167,7 @@ func BuildOutbound(in RewriteInput) OutboundMessage {
 		ReplyTo:     mail.Address{Address: l.Address},
 		Subject:     applyTag(msg.Subject, l.SubjectTag),
 		MessageID:   msg.OurMessageID,
-		Text:        strings.TrimRight(bodyText, "\n") + tf.String(),
+		Text:        strings.TrimRight(bodyText, "\n") + footText,
 		Attachments: msg.Attachments,
 		Inline:      msg.Inline,
 		Headers: []Header{
@@ -191,9 +188,7 @@ func BuildOutbound(in RewriteInput) OutboundMessage {
 			}
 		}
 	}
-	if bodyHTML != "" {
-		out.HTML = bodyHTML + hf.String()
-	}
+	out.HTML = bodyHTML + footHTML
 	if in.ParentOurID != "" {
 		out.InReplyTo = in.ParentOurID
 		out.References = append(append([]string{}, in.AncestorOurIDs...), in.ParentOurID)

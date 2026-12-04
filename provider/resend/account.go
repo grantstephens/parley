@@ -17,9 +17,11 @@ var _ listcore.AccountChecker = (*Sender)(nil)
 func (s *Sender) CheckAccount(ctx context.Context) listcore.AccountStatus {
 	var out struct {
 		Data []struct {
-			Name         string `json:"name"`
-			Status       string `json:"status"`
-			Capabilities struct {
+			Name          string `json:"name"`
+			Status        string `json:"status"`
+			OpenTracking  *bool  `json:"open_tracking"`
+			ClickTracking *bool  `json:"click_tracking"`
+			Capabilities  struct {
 				Sending   string `json:"sending"`
 				Receiving string `json:"receiving"`
 			} `json:"capabilities"`
@@ -40,7 +42,8 @@ func (s *Sender) CheckAccount(ctx context.Context) listcore.AccountStatus {
 	}
 	st := listcore.AccountStatus{}
 	for _, d := range out.Data {
-		st.Domains = append(st.Domains, listcore.DomainInfo{Name: d.Name, Status: d.Status, Sending: d.Capabilities.Sending, Receiving: d.Capabilities.Receiving})
+		st.Domains = append(st.Domains, listcore.DomainInfo{Name: d.Name, Status: d.Status, Sending: d.Capabilities.Sending, Receiving: d.Capabilities.Receiving,
+			OpenTracking: d.OpenTracking, ClickTracking: d.ClickTracking})
 	}
 	return st
 }

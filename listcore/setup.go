@@ -23,6 +23,8 @@ type SetupInfo struct {
 type DomainInfo struct {
 	Name, Status       string
 	Sending, Receiving string
+	// OpenTracking and ClickTracking are nil when the provider did not say.
+	OpenTracking, ClickTracking *bool
 }
 
 // AccountStatus is what the provider says about the account behind the API
@@ -180,7 +182,26 @@ func domainItems(domain string, domains []DomainInfo) []DNSItem {
 		recv.Status, recv.Detail = DNSWarn, "Resend did not say whether receiving is on"
 		recv.Fix = "Check in Resend that receiving is turned on for " + domain + "."
 	}
-	return []DNSItem{send, recv}
+	items := []DNSItem{send, recv}
+	if found.OpenTracking != nil || found.ClickTracking != nil {
+		open, click := found.OpenTracking != nil && *found.OpenTracking, found.ClickTracking != nil && *found.ClickTracking
+		tr := DNSItem{Name: "Open and click tracking"}
+		switch {
+		case open && click:
+			tr.Status, tr.Detail = DNSWarn, "both are on for "+domain
+		case open:
+			tr.Status, tr.Detail = DNSWarn, "open tracking is on for "+domain
+		case click:
+			tr.Status, tr.Detail = DNSWarn, "click tracking is on for "+domain
+		default:
+			tr.Status, tr.Detail = DNSOK, "off for "+domain
+		}
+		if tr.Status == DNSWarn {
+			tr.Fix = "Parley's email is HTML, so Resend would add a tracking pixel and rewrite links, telling Resend and anyone reading its reports when members open mail. Turn open and click tracking off for " + domain + " in its Resend settings."
+		}
+		items = append(items, tr)
+	}
+	return items
 }
 
 func isLoopback(host string) bool {

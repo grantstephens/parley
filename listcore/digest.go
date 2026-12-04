@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"html"
 	"log/slog"
 	"net/mail"
 	"strings"
@@ -99,10 +100,11 @@ func BuildDigest(in DigestInput) OutboundMessage {
 			fmt.Fprintf(&b, "\nRead the whole conversation: %s/%d\n", in.ArchiveURL, m.ID)
 		}
 	}
-	b.WriteString("\n-- \n" + flatten(l.Name) + "\n")
-	b.WriteString("Change how you get these emails: " + in.ManageURL + "\n")
-	b.WriteString("Unsubscribe: " + in.UnsubURL + "\n")
-	b.WriteString("sent with parley: " + ProductURL + "\n")
+	footText, footHTML := mailFooter([]string{flatten(l.Name)}, []footerLink{
+		{"Change how you get these emails", in.ManageURL},
+		{"Unsubscribe", in.UnsubURL},
+	})
+	b.WriteString(footText)
 
 	last := in.Msgs[len(in.Msgs)-1].Seq
 	id := fmt.Sprintf("digest-%d-%d-%d", l.ID, in.To.Member.ID, last)
@@ -114,6 +116,7 @@ func BuildDigest(in DigestInput) OutboundMessage {
 		Subject:   applyTag(fmt.Sprintf("%s: %d message%s, %s", kind, len(in.Msgs), plural(len(in.Msgs)), in.At.In(loc).Format("2 Jan")), l.SubjectTag),
 		MessageID: "<" + id + "@" + l.Domain() + ">",
 		Text:      b.String(),
+		HTML:      digestHTML(in, kind, label) + footHTML,
 		Headers: []Header{
 			{"List-Id", flatten(l.Name) + " <" + ListIDValue(l) + ">"},
 			{"List-Post", "<mailto:" + l.Address + ">"},
@@ -123,6 +126,41 @@ func BuildDigest(in DigestInput) OutboundMessage {
 			{"X-Auto-Response-Suppress", "OOF, AutoReply"},
 		},
 	}
+}
+
+// digestHTML is the HTML form of a digest: the same index and messages as the
+// text, with "Read the whole conversation" as a link.
+func digestHTML(in DigestInput, kind string, label func(StoredMessage) string) string {
+	l := in.List
+	loc := l.Location()
+	var b strings.Builder
+	esc := html.EscapeString
+	fmt.Fprintf(&b, "<p><strong>%s: %s, %s</strong><br>%d message%s</p>", esc(flatten(l.Name)), kind, in.At.In(loc).Format("2 January 2006"), len(in.Msgs), plural(len(in.Msgs)))
+	b.WriteString("<p><strong>In this digest</strong></p><ol>")
+	for _, m := range in.Msgs {
+		fmt.Fprintf(&b, "<li>%s (%s)</li>", esc(flatten(m.Subject)), esc(label(m)))
+	}
+	b.WriteString("</ol>")
+	for _, m := range in.Msgs {
+		b.WriteString(`<hr style="` + ruleStyle + `">`)
+		fmt.Fprintf(&b, "<p><strong>%s</strong><br>From: %s", esc(flatten(m.Subject)), esc(label(m)))
+		if mem, ok := in.Senders[m.SenderMemberID]; ok && mem.ShowAddress {
+			fmt.Fprintf(&b, " &lt;%s&gt;", esc(mem.Email))
+		}
+		fmt.Fprintf(&b, "<br>Date: %s</p>", esc(m.ReceivedAt.In(loc).Format("Mon 2 Jan 2006, 15:04")))
+		body := m.Text
+		if strings.TrimSpace(body) == "" && m.HTML != "" {
+			body = PlainFromHTML(m.HTML)
+		}
+		b.WriteString(PlainToHTML(TrimQuotes(body)))
+		for _, a := range m.Attachments {
+			fmt.Fprintf(&b, "<p>Attachment: %s (%s)</p>", esc(SafeFilename(a.Filename)), esc(humanSize(a.Size)))
+		}
+		if in.ArchiveURL != "" {
+			fmt.Fprintf(&b, `<p><a href="%s/%d"%s>Read the whole conversation</a></p>`, esc(in.ArchiveURL), m.ID, linkRel)
+		}
+	}
+	return b.String()
 }
 
 func plural(n int) string {

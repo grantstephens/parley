@@ -24,7 +24,7 @@
 <div class="field"><label for="dow">Weekly digest day</label><select id="dow" name="digest_weekday">{{range .D.Weekdays}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></div>
 <div class="field"><label for="tag">Subject prefix</label><input aria-describedby="tag-hint" id="tag" name="subject_tag" type="text" maxlength="40" value="{{.D.F.SubjectTag}}"><span class="hint" id="tag-hint">Goes in square brackets at the front of every subject, so Club gives [Club]. Leave it empty for no prefix.</span></div>
 </div>
-<div class="check"><input id="trim" name="quote_trim_live" type="checkbox" value="1"{{if .D.F.QuoteTrimLive}} checked{{end}}><label for="trim">Hide quoted replies in live email too<span class="hint">Off by default: on top-posted replies the guess can hide real text. Sends plain text only. Digests and the archive always hide quotes.</span></label></div>
+<div class="check"><input id="trim" name="quote_trim_live" type="checkbox" value="1"{{if .D.F.QuoteTrimLive}} checked{{end}}><label for="trim">Hide quoted replies in live email too<span class="hint">Off by default: on top-posted replies the guess can hide real text. Digests and the archive always hide quotes.</span></label></div>
 <h2>Archive and images</h2>
 <div class="form-grid">
 <div class="check"><input id="pub" name="archive_public" type="checkbox" value="1"{{if .D.F.ArchivePublic}} checked{{end}}><label for="pub">Public archive<span class="hint">Anyone can read it and search engines may index it. Off means members only.</span></label></div>

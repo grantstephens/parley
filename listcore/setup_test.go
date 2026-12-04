@@ -70,6 +70,8 @@ func TestSetupSaysWhatIsWrong(t *testing.T) {
 		{"domain missing", func(*listcore.SetupInfo) {}, &listcore.AccountStatus{Domains: []listcore.DomainInfo{{Name: "other.org", Status: "verified"}}}, now, "Domain in Resend", listcore.DNSFail, "no domain named lists.example.org"},
 		{"only the parent is added", func(*listcore.SetupInfo) {}, &listcore.AccountStatus{Domains: []listcore.DomainInfo{{Name: "example.org", Status: "verified"}}}, now, "Domain in Resend", listcore.DNSFail, "it does have example.org"},
 		{"domain pending", func(*listcore.SetupInfo) {}, &listcore.AccountStatus{Domains: []listcore.DomainInfo{{Name: "lists.example.org", Status: "pending", Receiving: "enabled"}}}, now, "Sending domain", listcore.DNSWarn, "pending"},
+		{"open tracking on", func(*listcore.SetupInfo) {}, &listcore.AccountStatus{Domains: []listcore.DomainInfo{{Name: "lists.example.org", Status: "verified", Sending: "enabled", Receiving: "enabled", OpenTracking: boolp(true), ClickTracking: boolp(false)}}}, now, "Open and click tracking", listcore.DNSWarn, "open tracking is on"},
+		{"tracking off", func(*listcore.SetupInfo) {}, &listcore.AccountStatus{Domains: []listcore.DomainInfo{{Name: "lists.example.org", Status: "verified", Sending: "enabled", Receiving: "enabled", OpenTracking: boolp(false), ClickTracking: boolp(false)}}}, now, "Open and click tracking", listcore.DNSOK, "off for"},
 		{"receiving off", func(*listcore.SetupInfo) {}, &listcore.AccountStatus{Domains: []listcore.DomainInfo{{Name: "lists.example.org", Status: "verified", Sending: "enabled", Receiving: "disabled"}}}, now, "Receiving mail", listcore.DNSFail, "receiving is off"},
 	}
 	for _, c := range cases {
@@ -98,3 +100,5 @@ func TestSetupMissingRequiredSettingsAreFailures(t *testing.T) {
 		}
 	}
 }
+
+func boolp(b bool) *bool { return &b }

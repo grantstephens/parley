@@ -18,7 +18,7 @@ Read this first if you are a Claude session (or a person) picking the project up
 4. **No first-run web wizard**: `parley setup` creates the first list and owner. **No email commands** (`+join`, `+digest-*`): not built.
 5. **Owner and moderator sign-in links are bound to the requesting browser** (cookie hash in the token); member links are not, because people open mail on another device. Consequence: a member sign-in is open to "login CSRF" (an attacker lures them into signing in as the attacker); judged low risk, no data is entered on that session that matters.
 6. **Sessions**: 256-bit random id, only its SHA-256 stored, 14 days, `HttpOnly`, `SameSite=Lax`, `__Host-` prefixed over HTTPS; every POST needs the session CSRF token and a same-origin request.
-7. **Live quote trimming** (per list, off by default) sends plain text only, because the HTML part would still carry the quotes.
+7. **Live quote trimming** (per list, off by default) trims the text and rebuilds the HTML part from it, because the original HTML would still carry the quotes. Every list post and digest goes out as text plus HTML, so footer links show as link text; the text part keeps the full addresses.
 8. **Erasure** is org-wide and available to a list's owner for anyone with a row on that list; an owner must be demoted first. A suppressed address stays in `suppressions` after erasure (needed to keep not mailing it).
 9. **Reconfirmation of imported members** uses a separate status (`pending_confirmation`) and `/r/{token}` links (14 days).
 10. **Held-post notices** go to every active owner and moderator, at most hourly per list.

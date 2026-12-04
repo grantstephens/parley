@@ -173,7 +173,7 @@ func (a *Auth) loginMail(from List, to, token, nonce string, bound bool) Outboun
 	if bound {
 		b.WriteString(" Open it in the same browser you asked from.")
 	}
-	b.WriteString("\nIf it wasn't you, ignore this email and nothing happens.\n\n-- \nsent with parley: " + ProductURL + "\n")
+	b.WriteString("\nIf it wasn't you, ignore this email and nothing happens.\n\n-- \nPowered by parley: " + ProductURL + "\n")
 	return OutboundMessage{
 		ID:        id,
 		To:        mail.Address{Address: to},
@@ -348,7 +348,7 @@ func (a *Auth) RequestAlternate(ctx context.Context, p Principal, address string
 		ID: id, To: mail.Address{Address: email}, From: mail.Address{Name: flatten(from.Name), Address: from.Address},
 		Subject: "Confirm this address for " + flatten(from.Name), MessageID: "<" + id + "@" + from.Domain() + ">",
 		Text: "A member asked to add this address as another one they post from.\n\nTo confirm it is yours, open this link and press Confirm:\n\n" +
-			link + "\n\nThe link works for 48 hours. If it isn't yours, ignore this email and nothing happens.\n\n-- \nsent with parley: " + ProductURL + "\n",
+			link + "\n\nThe link works for 48 hours. If it isn't yours, ignore this email and nothing happens.\n\n-- \nPowered by parley: " + ProductURL + "\n",
 		Headers: []Header{{Name: "Auto-Submitted", Value: "auto-generated"}},
 	}
 	res := a.Sender.SendBatch(ctx, []OutboundMessage{msg})

@@ -187,7 +187,7 @@ func (m *Moderator) noticeMail(l List, to Member, n int, now time.Time) Outbound
 	link := strings.TrimRight(m.BaseURL, "/") + "/admin/" + l.Slug + "/moderation"
 	var b strings.Builder
 	fmt.Fprintf(&b, "%d post%s waiting for a moderator on %s.\n\nReview %s: %s\n\n", n, plural(n), flatten(l.Name), pronoun(n), link)
-	b.WriteString("You get at most one of these an hour. Nobody has been told their post is held.\n\n-- \nsent with parley: " + ProductURL + "\n")
+	b.WriteString("You get at most one of these an hour. Nobody has been told their post is held.\n\n-- \nPowered by parley: " + ProductURL + "\n")
 	return OutboundMessage{
 		ID:        id,
 		To:        mail.Address{Address: to.Email},
