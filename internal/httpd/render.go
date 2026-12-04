@@ -60,7 +60,14 @@ type Page struct {
 	ThemeURL string
 	// Canonical is the homepage's own public address, when known.
 	Canonical string
+	// Brand is the owner's uploaded logo for the top of the page; nil when
+	// there is none.
+	Brand *Brand
 }
+
+// Brand is the instance's own logo, shown at the top of every page. The
+// Parley mark in the footer is separate and fixed.
+type Brand struct{ Alt string }
 
 type renderer struct {
 	pages, apps map[string]*template.Template
@@ -69,6 +76,8 @@ type renderer struct {
 	instance func() (*listcore.Tracking, string)
 	// theme returns the accent stylesheet URL, or "" for the built-in colour.
 	theme func() string
+	// brand returns the owner's logo, or nil when none is uploaded.
+	brand func() *Brand
 }
 
 var pageNames = []string{"home", "confirm", "confirmed", "unsub", "unsubscribed", "manage", "checkemail", "closed", "invalid", "formerror",
@@ -100,8 +109,9 @@ type AppPage struct {
 	// NoTracking keeps the analytics script (and its CSP origin) off pages
 	// whose URL is a bearer token: the beacon must not receive the token.
 	NoTracking bool
-	// ThemeURL: see Page.
+	// ThemeURL and Brand: see Page.
 	ThemeURL string
+	Brand    *Brand
 }
 
 func newRenderer() (*renderer, error) {
@@ -153,6 +163,7 @@ func (r *renderer) page(w http.ResponseWriter, status int, name string, d Page) 
 	}
 	tg, policy := r.instanceValue()
 	d.ThemeURL = r.themeURL()
+	d.Brand = r.brandLogo()
 	switch {
 	case d.NoTracking:
 		// The page's URL is a bearer token: no beacon, no third-party origin.
@@ -193,6 +204,14 @@ func (r *renderer) themeURL() string {
 	return r.theme()
 }
 
+// brandLogo is the owner's logo to show at the top, if one is uploaded.
+func (r *renderer) brandLogo() *Brand {
+	if r.brand == nil {
+		return nil
+	}
+	return r.brand()
+}
+
 // app renders a page with the top bar, buffered like page.
 func (r *renderer) app(w http.ResponseWriter, status int, name string, d AppPage) {
 	t, ok := r.apps[name]
@@ -205,6 +224,7 @@ func (r *renderer) app(w http.ResponseWriter, status int, name string, d AppPage
 	}
 	tg, policy := r.instanceValue()
 	d.ThemeURL = r.themeURL()
+	d.Brand = r.brandLogo()
 	switch {
 	case d.NoTracking:
 		// The page's URL is a bearer token: no beacon, no third-party origin.

@@ -47,6 +47,7 @@ func NewSite(s Site) (http.Handler, error) {
 	h := &site{Site: s, r: r}
 	r.instance = h.instanceLook
 	r.theme = h.themeLink
+	r.brand = h.brandLook
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /robots.txt", h.robots)
 	mux.HandleFunc("GET /sitemap.xml", h.sitemap)
@@ -61,6 +62,7 @@ func NewSite(s Site) (http.Handler, error) {
 	mux.HandleFunc("POST /m/{token}", h.manage)
 	mux.HandleFunc("GET /static/site.css", h.css)
 	mux.HandleFunc("GET /static/theme.css", h.theme)
+	mux.HandleFunc("GET /static/parley-mark.svg", h.parleyMark)
 	mux.HandleFunc("GET /static/logo", h.logo)
 	mux.HandleFunc("GET /static/favicon", h.favicon)
 	if h.App != nil {
@@ -251,13 +253,45 @@ const faviconSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 82 56">
 <path class="p" fill-rule="evenodd" d="M61 15.28 a12.36 12.36 0 1 0 0 24.72 a12.36 12.36 0 1 0 0 -24.72 Z M61.6 22.9 a5.2 5.2 0 1 0 0 10.4 a5.2 5.2 0 1 0 0 -10.4 Z"/>
 </svg>`
 
-// logoSVG is the built-in pennant on its own, the small footer mark. %[1]s is
-// the accent colour.
-const logoSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 53 32"><path d="M0.2 16 L52 0 L52 32 Z" fill="%[1]s"/></svg>`
+// markSVG is Parley's own pennant, the footer's "powered by" mark. It is the
+// product's, not the instance's: it never changes with the owner's accent or
+// uploads, which brand the top of the page instead.
+const markSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 53 32"><path d="M0.2 16 L52 0 L52 32 Z" fill="` + defaultAccent + `"/></svg>`
 
-// brandImage serves an uploaded asset, or a built-in pennant SVG when none
-// has been uploaded. The response carries the page CSP: an uploaded SVG can
-// contain anything, but scripts never run, even on direct navigation.
+func (s *site) parleyMark(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "image/svg+xml")
+	w.Header().Set("Content-Security-Policy", csp)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	io.WriteString(w, markSVG)
+}
+
+// brandLook is the owner's logo for the top of every page, nil when none has
+// been uploaded. The alt text is the homepage title: the name of the place.
+func (s *site) brandLook() *Brand {
+	if s.App == nil || s.App.Store == nil {
+		return nil
+	}
+	ctx := context.Background()
+	has, err := s.App.Store.HasLogo(ctx)
+	if err != nil {
+		s.logf("brand", "err", err)
+		return nil
+	}
+	if !has {
+		return nil
+	}
+	alt := s.homeText(ctx).Title
+	if alt == homeDefaults.Title {
+		alt = "Home"
+	}
+	return &Brand{Alt: alt}
+}
+
+// brandImage serves an uploaded asset, or the built-in SVG fallback when there
+// is one and nothing has been uploaded (an empty fallback means a 404). The
+// response carries the page CSP: an uploaded SVG can contain anything, but
+// scripts never run, even on direct navigation.
 func (s *site) brandImage(w http.ResponseWriter, r *http.Request, custom func(context.Context) (listcore.BrandAsset, error), fallback string) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", csp)
@@ -268,6 +302,10 @@ func (s *site) brandImage(w http.ResponseWriter, r *http.Request, custom func(co
 			serveTagged(w, r, a.Type, a.Data)
 			return
 		}
+	}
+	if fallback == "" {
+		http.NotFound(w, r)
+		return
 	}
 	accent := s.accent(r.Context())
 	if accent == "" {
@@ -309,14 +347,14 @@ func (s *site) themeLink() string {
 	return "/static/theme.css?v=" + themeVersion(accent)
 }
 
-// logo serves the uploaded logo or the built-in pennant with the effective
-// accent colour; it follows theme changes, so it is never cached.
+// logo serves the owner's uploaded logo; with none uploaded there is no logo
+// (the footer's Parley mark is a separate, fixed asset).
 func (s *site) logo(w http.ResponseWriter, r *http.Request) {
 	if s.App == nil || s.App.Store == nil {
-		s.brandImage(w, r, nil, logoSVG)
+		http.NotFound(w, r)
 		return
 	}
-	s.brandImage(w, r, s.App.Store.Logo, logoSVG)
+	s.brandImage(w, r, s.App.Store.Logo, "")
 }
 
 // favicon serves the uploaded favicon or the built-in monogram.

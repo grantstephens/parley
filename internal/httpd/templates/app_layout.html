@@ -12,6 +12,7 @@
 </head>
 <body>
 <header class="topbar">
+{{if .Brand}}<a class="brand" href="/"><img src="/static/logo" alt="{{.Brand.Alt}}"></a>{{end}}
 <nav aria-label="Main">
 <ul class="nav">
 {{range .Nav}}<li><a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a></li>
@@ -27,7 +28,7 @@
 {{if .Err}}<p class="problem" role="alert">Problem: {{.Err}}</p>{{end}}
 {{template "content" .}}
 </main>
-<footer>Powered by <a href="{{productURL}}" rel="noopener noreferrer"><img class="logo" src="/static/logo" alt="">parley</a> (<a href="{{.Source}}" rel="noopener noreferrer">open source, AGPL-3.0</a>)</footer>
+<footer>Powered by <a href="{{productURL}}" rel="noopener noreferrer"><img class="logo" src="/static/parley-mark.svg" alt="">parley</a> (<a href="{{.Source}}" rel="noopener noreferrer">open source, AGPL-3.0</a>)</footer>
 {{if .Tracking.ScriptURL}}<script defer src="{{.Tracking.ScriptURL}}"{{if .Tracking.WebsiteID}} data-website-id="{{.Tracking.WebsiteID}}"{{end}}></script>{{end}}
 </body>
 </html>{{end}}

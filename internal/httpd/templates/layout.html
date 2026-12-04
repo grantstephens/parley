@@ -17,12 +17,13 @@
 </head>
 <body>
 <main>
+{{if .Brand}}<div class="masthead"><a href="/"><img src="/static/logo" alt="{{.Brand.Alt}}"></a></div>{{end}}
 <div class="card">
 {{if .List.Name}}<span class="pill pill-list">{{.List.Name}}</span>{{end}}
 {{template "content" .}}
 </div>
 </main>
-<footer>Powered by <a href="{{productURL}}" rel="noopener noreferrer"><img class="logo" src="/static/logo" alt="">parley</a> (<a href="{{.Source}}" rel="noopener noreferrer">open source, AGPL-3.0</a>)</footer>
+<footer>Powered by <a href="{{productURL}}" rel="noopener noreferrer"><img class="logo" src="/static/parley-mark.svg" alt="">parley</a> (<a href="{{.Source}}" rel="noopener noreferrer">open source, AGPL-3.0</a>)</footer>
 {{if .Tracking.ScriptURL}}<script defer src="{{.Tracking.ScriptURL}}"{{if .Tracking.WebsiteID}} data-website-id="{{.Tracking.WebsiteID}}"{{end}}></script>{{end}}
 </body>
 </html>{{end}}

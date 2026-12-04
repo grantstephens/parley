@@ -138,9 +138,12 @@ type Store interface {
 	Home(ctx context.Context) (Home, error)
 	SetHome(ctx context.Context, h Home) error
 
-	// Logo and Favicon are the admin-uploaded brand images (zero Type when
-	// unset); the setters save them, empty Data clears back to the built-ins.
+	// Logo is the admin-uploaded brand image shown at the top of every page
+	// (zero Type when unset, and then pages show none); Favicon is the browser
+	// tab icon (unset: the built-in monogram). The setters save them, empty
+	// Data clears. HasLogo is the cheap check pages make on every render.
 	Logo(ctx context.Context) (BrandAsset, error)
+	HasLogo(ctx context.Context) (bool, error)
 	SetLogo(ctx context.Context, a BrandAsset) error
 	Favicon(ctx context.Context) (BrandAsset, error)
 	SetFavicon(ctx context.Context, a BrandAsset) error

@@ -18,10 +18,10 @@
 <div class="field"><label for="home-intro">Intro paragraph</label><textarea id="home-intro" name="home_intro" maxlength="2000">{{.D.Home.Intro}}</textarea></div>
 <h2>Logo and favicon</h2>
 <div class="form-grid">
-<div class="field"><label for="logo">Logo image</label><input aria-describedby="logo-hint" id="logo" name="logo" type="file" accept=".svg,.png,.jpg,.jpeg,.webp,.gif"><span class="hint" id="logo-hint">Shown small in the footer of every page. PNG, JPEG, GIF and WebP are resized and converted to WebP; leave empty to keep the current one.</span></div>
+<div class="field"><label for="logo">Logo image</label><input aria-describedby="logo-hint" id="logo" name="logo" type="file" accept=".svg,.png,.jpg,.jpeg,.webp,.gif"><span class="hint" id="logo-hint">Shown at the top of every page, so people know whose list this is. PNG, JPEG, GIF and WebP are resized and converted to WebP; leave empty to keep the current one. The Parley mark in the footer stays.</span></div>
 <div class="field"><label for="favicon">Favicon image</label><input aria-describedby="favicon-hint" id="favicon" name="favicon" type="file" accept=".svg,.png,.jpg,.jpeg,.webp,.gif"><span class="hint" id="favicon-hint">The browser tab icon, resized to 64px. Leave empty to keep the current one.</span></div>
 </div>
-<div class="check"><input id="logo-default" name="logo_default" type="checkbox" value="1"><label for="logo-default">Use the built-in pennant logo again<span class="hint">Clears the uploaded logo.</span></label></div>
+<div class="check"><input id="logo-default" name="logo_default" type="checkbox" value="1"><label for="logo-default">Remove the logo<span class="hint">Pages show no logo at the top.</span></label></div>
 <div class="check"><input id="favicon-default" name="favicon_default" type="checkbox" value="1"><label for="favicon-default">Use the built-in pennant favicon again<span class="hint">Clears the uploaded favicon.</span></label></div>
 <h2>Web analytics</h2>
 <div class="form-grid">

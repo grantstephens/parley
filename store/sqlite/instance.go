@@ -110,10 +110,19 @@ func (s *Store) setBrandAsset(ctx context.Context, key string, a listcore.BrandA
 	return err
 }
 
-// Logo returns the uploaded logo, unset (zero) when the built-in pennant is
-// in use.
+// Logo returns the uploaded logo, unset (zero) when none was uploaded.
 func (s *Store) Logo(ctx context.Context) (listcore.BrandAsset, error) {
 	return s.brandAsset(ctx, assetKeys["logo"])
+}
+
+// HasLogo reports whether a logo is uploaded without loading the image.
+func (s *Store) HasLogo(ctx context.Context) (bool, error) {
+	var n int
+	err := s.db.QueryRowContext(ctx, `SELECT length(value) FROM instance WHERE key = ?`, assetKeys["logo"]).Scan(&n)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return n > 0, err
 }
 
 // SetLogo saves the uploaded logo; empty Data clears it.

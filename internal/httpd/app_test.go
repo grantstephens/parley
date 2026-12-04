@@ -344,9 +344,16 @@ func TestSetupUploadsConvertToWebpAndFollowTracking(t *testing.T) {
 	e := newAppEnv(t)
 	owner := e.signIn("owner@example.org")
 	anon := e.client()
-	// Built-ins first: the pennant, in the accent colour.
-	if r := anon.get("/static/logo"); !strings.Contains(r.Body, `viewBox="0 0 53 32"`) || !strings.Contains(r.Body, `fill="#c8402a"`) {
-		t.Fatalf("default logo: %d %s", r.Code, r.Body)
+	// Nothing uploaded: no logo at the top of any page. The footer's Parley
+	// mark is a separate, fixed asset.
+	if r := anon.get("/static/logo"); r.Code != 404 {
+		t.Fatalf("a logo exists before any upload: %d", r.Code)
+	}
+	if page := anon.get("/signin"); strings.Contains(page.Body, `class="masthead"`) || !strings.Contains(page.Body, `src="/static/parley-mark.svg"`) {
+		t.Fatalf("no-logo page: %s", page.Body)
+	}
+	if r := anon.get("/static/parley-mark.svg"); !strings.Contains(r.Body, `viewBox="0 0 53 32"`) || !strings.Contains(r.Body, `fill="#c8402a"`) {
+		t.Fatalf("parley mark: %d %s", r.Code, r.Body)
 	}
 	// An oversized PNG becomes a resized, lossless WebP logo.
 	var raw bytes.Buffer
@@ -355,6 +362,13 @@ func TestSetupUploadsConvertToWebpAndFollowTracking(t *testing.T) {
 	}
 	if r := brandUpload(owner, "logo", "big.png", "image/png", raw.Bytes()); r.Code != 200 || !strings.Contains(r.Body, "Saved") {
 		t.Fatalf("logo upload: %d %s", r.Code, r.Body)
+	}
+	// The owner's logo brands the top of public pages and of the app.
+	if page := anon.get("/signin"); !strings.Contains(page.Body, `<div class="masthead"><a href="/"><img src="/static/logo"`) {
+		t.Fatalf("public pages do not show the uploaded logo: %s", page.Body)
+	}
+	if page := owner.get("/me"); !strings.Contains(page.Body, `<a class="brand" href="/"><img src="/static/logo"`) {
+		t.Fatalf("the top bar does not show the uploaded logo: %s", page.Body)
 	}
 	got := anon.get("/static/logo")
 	if ct := got.Header.Get("Content-Type"); ct != "image/webp" {
@@ -438,12 +452,18 @@ func TestSetupUploadsConvertToWebpAndFollowTracking(t *testing.T) {
 	if strings.Contains(page.Body, "<script") || strings.Contains(page.Header.Get("Content-Security-Policy"), "script-src") {
 		t.Fatal("tracking survived being cleared")
 	}
-	// The clear checkboxes bring the built-in pennants back.
+	// The clear checkboxes remove the logo and bring the built-in favicon back.
 	if r := owner.act("/admin/club/setup", url.Values{"logo_default": {"1"}, "favicon_default": {"1"}}); r.Code != 200 {
 		t.Fatalf("clear brands: %d", r.Code)
 	}
-	if r := anon.get("/static/logo"); !strings.Contains(r.Body, `viewBox="0 0 53 32"`) {
-		t.Fatalf("pennant logo did not return: %s", r.Body)
+	if r := anon.get("/static/logo"); r.Code != 404 {
+		t.Fatalf("logo survived being removed: %d", r.Code)
+	}
+	if page := anon.get("/signin"); strings.Contains(page.Body, `class="masthead"`) {
+		t.Fatal("pages still show a removed logo")
+	}
+	if r := anon.get("/static/favicon"); !strings.Contains(r.Body, `viewBox="0 0 82 56"`) {
+		t.Fatalf("built-in favicon did not return: %s", r.Body)
 	}
 }
 

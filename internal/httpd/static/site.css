@@ -199,11 +199,16 @@ footer {
 /* ---- app: admin, member area and archive. Same tokens, more grid. ---- */
 .topbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; padding: 0.75rem 1.5rem; border-bottom: 1px solid var(--line); background: var(--card); }
 .logo { display: inline-block; height: 0.75em; width: auto; margin-right: 0.3em; vertical-align: -0.05em; opacity: 0.85; }
+.brand { display: block; flex: none; }
+.brand img { display: block; height: 32px; width: auto; max-width: 12rem; }
+.masthead { max-width: 32rem; margin: 1.5rem auto 0; text-align: center; }
+.masthead img { height: 56px; width: auto; max-width: 100%; }
+.masthead + .card { margin-top: 1rem; }
 .nav { display: flex; flex-wrap: wrap; gap: 0.25rem; margin: 0; padding: 0; list-style: none; }
 .nav a, .nav button { display: inline-block; min-height: 32px; padding: 0.25rem 0.875rem; border: 0; border-radius: 6px; background: transparent; color: var(--ink); font: inherit; font-size: 0.875rem; font-weight: 600; text-decoration: none; cursor: pointer; }
 .nav a:hover, .nav button:hover { background: var(--paper); color: var(--ink); }
 .nav a[aria-current="page"] { background: var(--ink); color: var(--card); }
-.topbar nav { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+.topbar nav { display: flex; flex: 1 1 24rem; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
 .nav-end { margin-left: auto; }
 
 .page { max-width: 64rem; margin: 2rem auto; padding: 0 1.5rem; font-size: 0.9375rem; }
