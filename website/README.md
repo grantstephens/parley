@@ -78,9 +78,9 @@ Pages are ordinary HTML files; edit them directly. A few things to keep in step:
 - **The content security policy** in `_headers` allows only the site's own images
   and stylesheet. Do not add inline `style=` attributes or scripts; they would be
   blocked.
-- **The status wording is deliberate.** Parley is at v0.1 and has not carried
-  real mail yet. Keep the version 0.1 notes honest until that changes. The
-  self-hosting guide pins a release image (`ghcr.io/grantstephens/parley:0.1.0`):
+- **The status wording is deliberate.** Parley is at v0.2 and has not carried
+  real mail yet. Keep the version 0.2 notes honest until that changes. The
+  self-hosting guide pins a release image (`ghcr.io/grantstephens/parley:0.2.0`):
   bump that version in `self-hosting/index.html` when you cut a newer release.
 
 ## Screenshots
