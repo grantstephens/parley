@@ -810,7 +810,12 @@ type memberRow struct {
 	ShowEmail bool
 }
 
+// todoItem is one thing an organiser has not done yet after setting up.
+type todoItem struct{ Text, Href string }
+
 type membersView struct {
+	// Todo nudges away from the placeholders a fresh installation starts with.
+	Todo    []todoItem
 	Rows    []memberRow
 	Active  int
 	IsOwner bool
@@ -833,6 +838,12 @@ func (s *site) renderMembers(w http.ResponseWriter, r *http.Request, p listcore.
 	}
 	v := membersView{IsOwner: me.Sub.Role == listcore.RoleOwner, Roles: []string{"member", "moderator", "owner"},
 		ShowAddresses: r.URL.Query().Get("addresses") == "1"}
+	if me.Sub.Role == listcore.RoleOwner && (l.Name == listcore.DefaultListName || l.SubjectTag == listcore.DefaultListName) {
+		v.Todo = append(v.Todo, todoItem{"Give your list its own name and subject prefix. They still say “" + listcore.DefaultListName + "”, and members will see that.", "/admin/" + l.Slug + "/settings"})
+	}
+	if me.Member.DisplayName == "" {
+		v.Todo = append(v.Todo, todoItem{"Add your name, so your posts don't show as “A member”.", "/me"})
+	}
 	var attention, rest []memberRow
 	for _, x := range subs {
 		row := memberRow{ID: x.Member.ID, Name: x.Member.DisplayName, Email: x.Member.Email, Role: string(x.Sub.Role), Mode: modeLabel(x.Sub.Mode),
@@ -1492,6 +1503,14 @@ func (s *site) settingsPost(w http.ResponseWriter, r *http.Request, p listcore.P
 		bad("The list needs a name.")
 		return
 	}
+	if r.PostForm.Has("address") {
+		addr, ok := listcore.ParseAddress(strings.TrimSpace(r.PostFormValue("address")))
+		if !ok {
+			bad("That doesn't look like an email address.")
+			return
+		}
+		n.Address = addr
+	}
 	n.JoinPolicy = listcore.JoinPolicy(r.PostFormValue("join_policy"))
 	n.PostPolicy = listcore.PostPolicy(r.PostFormValue("post_policy"))
 	n.NonMemberPolicy = listcore.NonMemberPolicy(r.PostFormValue("non_member_policy"))
@@ -1585,6 +1604,10 @@ func (s *site) settingsPost(w http.ResponseWriter, r *http.Request, p listcore.P
 	n.ArchivePublic = r.PostFormValue("archive_public") != ""
 	n.QuoteTrimLive = r.PostFormValue("quote_trim_live") != ""
 	if err := s.App.Store.UpdateList(r.Context(), n); err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") {
+			bad("Another list already uses that address.")
+			return
+		}
 		s.logf("settings", "err", err)
 		s.serverError(w)
 		return

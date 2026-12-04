@@ -26,19 +26,19 @@ func bootstrapEnv(t *testing.T) (*sqlite.Store, *bytes.Buffer, *slog.Logger) {
 func TestAFreshInstallGetsItsListAndOwner(t *testing.T) {
 	st, _, log := bootstrapEnv(t)
 	ctx := context.Background()
-	c := config{ListName: "main", ListPrefix: "allotment list", ListAddress: "list@lists.example.org", OwnerEmail: "boss@example.org", OwnerName: "Bea Boss"}
+	c := config{ListAddress: "list@lists.example.org", OwnerEmail: "boss@example.org"}
 	if err := bootstrapList(ctx, st, c, log); err != nil {
 		t.Fatal(err)
 	}
 	l, err := st.ListBySlug(ctx, defaultSlug)
-	if err != nil || l.Name != "main" || l.SubjectTag != "allotment list" || l.Address != "list@lists.example.org" {
+	if err != nil || l.Name != listcore.DefaultListName || l.SubjectTag != listcore.DefaultListName || l.Address != "list@lists.example.org" {
 		t.Fatalf("%+v %v", l, err)
 	}
 	if l.JoinPolicy != listcore.JoinInviteOnly {
 		t.Errorf("a new list must start closed, got %s", l.JoinPolicy)
 	}
 	s, err := st.Subscriber(ctx, l.ID, "boss@example.org")
-	if err != nil || s.Sub.Role != listcore.RoleOwner || s.Member.DisplayName != "Bea Boss" || !s.Sub.Active {
+	if err != nil || s.Sub.Role != listcore.RoleOwner || !s.Sub.Active {
 		t.Fatalf("owner: %+v %v", s, err)
 	}
 }
@@ -49,7 +49,7 @@ func TestBootstrapLeavesAnExistingInstallationAlone(t *testing.T) {
 	if _, err := st.CreateList(ctx, listcore.NewList("club", "The Club", "club@lists.example.org")); err != nil {
 		t.Fatal(err)
 	}
-	c := config{ListName: "Other", ListAddress: "list@lists.example.org", OwnerEmail: "boss@example.org"}
+	c := config{ListAddress: "list@lists.example.org", OwnerEmail: "boss@example.org"}
 	for i := 0; i < 2; i++ { // and a restart
 		if err := bootstrapList(ctx, st, c, log); err != nil {
 			t.Fatal(err)
@@ -64,7 +64,7 @@ func TestBootstrapLeavesAnExistingInstallationAlone(t *testing.T) {
 func TestBootstrapWithoutAnOwnerSaysHowToAddOne(t *testing.T) {
 	st, logs, log := bootstrapEnv(t)
 	ctx := context.Background()
-	if err := bootstrapList(ctx, st, config{ListName: "L", ListAddress: "list@lists.example.org"}, log); err != nil {
+	if err := bootstrapList(ctx, st, config{ListAddress: "list@lists.example.org"}, log); err != nil {
 		t.Fatal(err)
 	}
 	if lists, _ := st.Lists(ctx); len(lists) != 1 {

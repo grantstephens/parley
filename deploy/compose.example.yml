@@ -23,9 +23,8 @@ services:
       # To rotate, move the old value to PARLEY_LINK_KEY_PREVIOUS (verify-only) and set a new one.
       PARLEY_LINK_KEY: ${PARLEY_LINK_KEY}
       # Who owns the first list. A fresh install creates its list on first start and makes this
-      # address its owner, so you can sign in at once. Optional: PARLEY_LIST_NAME, PARLEY_LIST_PREFIX
-      # (the [prefix] on subjects; defaults to the name), PARLEY_LIST_ADDRESS (default
-      # list@<your host>) and PARLEY_OWNER_NAME.
+      # address its owner, so you can sign in at once. Its name, subject prefix and address
+      # (list@<your host>) are then edited in the admin, under Settings.
       PARLEY_OWNER_EMAIL: ${PARLEY_OWNER_EMAIL}
       # PARLEY_LINK_KEY_PREVIOUS: ${PARLEY_LINK_KEY_PREVIOUS}
       # Or use Docker secrets instead of the lines above: set RESEND_API_KEY_FILE,

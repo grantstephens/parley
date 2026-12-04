@@ -1,6 +1,10 @@
 {{define "title"}}Members · {{.List.Name}}{{end}}
 {{define "content"}}
 <h1>Members <span class="count">{{.D.Active}} active of {{len .D.Rows}}</span></h1>
+{{if .D.Todo}}<section class="card-flat">
+<p><strong>To finish setting up</strong></p>
+<ul>{{range .D.Todo}}<li><a href="{{.Href}}">{{.Text}}</a></li>{{end}}</ul>
+</section>{{end}}
 <p class="fine">{{if .D.ShowAddresses}}Showing everyone's email address. <a href="/admin/{{.List.Slug}}/members">Hide addresses</a>{{else}}Email addresses are hidden unless someone needs your attention or has no name. <a href="/admin/{{.List.Slug}}/members?addresses=1">Show all addresses</a>{{end}}</p>
 <table class="rows">
 <thead><tr><th>Member</th><th>Gets email</th><th>Actions</th></tr></thead>

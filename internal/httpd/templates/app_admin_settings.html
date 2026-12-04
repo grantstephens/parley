@@ -6,6 +6,7 @@
 <h2>Who can join and post</h2>
 <div class="form-grid">
 <div class="field"><label for="name">List name</label><input id="name" name="name" type="text" maxlength="100" value="{{.D.F.Name}}"></div>
+<div class="field"><label for="address">List address</label><input aria-describedby="address-hint" id="address" name="address" type="email" maxlength="254" value="{{.D.F.Address}}"><span class="hint" id="address-hint">The address people email. Its domain has to be set up in Resend: the Email setup page checks it.</span></div>
 <div class="field"><label for="join">Joining</label><select id="join" name="join_policy">{{range .D.Joins}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></div>
 <div class="field"><label for="post">Who can post</label><select id="post" name="post_policy">{{range .D.Posts}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></div>
 <div class="field"><label for="nonmember">Posts from people who aren't members</label><select id="nonmember" name="non_member_policy">{{range .D.NonMembers}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></div>

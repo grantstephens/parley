@@ -13,8 +13,6 @@ const (
 	// not tied to any group, and reads cleanly in the addresses it ends up in:
 	// /lists/main/archive, /admin/main/members.
 	defaultSlug = "main"
-	// defaultListName is what the list is called until its owner renames it.
-	defaultListName = "Main list"
 )
 
 // bootstrapList gives a new installation its first list, so a freshly started
@@ -30,9 +28,7 @@ func bootstrapList(ctx context.Context, st adminStore, c config, log *slog.Logge
 	if len(lists) > 0 {
 		return nil
 	}
-	nl := listcore.NewList(defaultSlug, c.ListName, c.ListAddress)
-	nl.SubjectTag = c.ListPrefix
-	l, err := st.CreateList(ctx, nl)
+	l, err := st.CreateList(ctx, listcore.NewList(defaultSlug, listcore.DefaultListName, c.ListAddress))
 	if err != nil {
 		return fmt.Errorf("creating the first list: %w", err)
 	}
@@ -42,7 +38,7 @@ func bootstrapList(ctx context.Context, st adminStore, c config, log *slog.Logge
 			"fix", "set PARLEY_OWNER_EMAIL and restart, or run: parley member add "+l.Slug+" you@example.org --role owner")
 		return nil
 	}
-	if _, err := st.AddMember(ctx, l.ID, listcore.Member{Email: c.OwnerEmail, DisplayName: c.OwnerName}, listcore.RoleOwner, l.DefaultMode); err != nil {
+	if _, err := st.AddMember(ctx, l.ID, listcore.Member{Email: c.OwnerEmail}, listcore.RoleOwner, l.DefaultMode); err != nil {
 		return fmt.Errorf("adding the owner: %w", err)
 	}
 	log.Info("created the first list", "slug", l.Slug, "address", l.Address, "owner", c.OwnerEmail)

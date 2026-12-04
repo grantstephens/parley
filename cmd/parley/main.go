@@ -36,11 +36,10 @@ type config struct {
 	TrustHeader string
 	// Accent is the optional PARLEY_ACCENT theme colour, normalised to #rrggbb.
 	Accent string
-	// The first list, created on first start when the database has none:
-	// its name, the address people email, and who owns it. See bootstrapList.
-	// ListPrefix goes in square brackets at the front of its subjects; it
-	// defaults to the list's name.
-	ListName, ListPrefix, ListAddress, OwnerEmail, OwnerName string
+	// The first list is created on first start when the database has none: its
+	// address comes from PARLEY_BASE_URL's host (list@host) and its owner from
+	// PARLEY_OWNER_EMAIL. Everything else about it is edited in the admin.
+	ListAddress, OwnerEmail string
 }
 
 // accentColour normalises an optional PARLEY_ACCENT to #rrggbb, so a typo
@@ -148,26 +147,14 @@ func loadConfig(get func(string) string) (config, error) {
 	if err != nil || u.Hostname() == "" {
 		return c, errors.New("PARLEY_BASE_URL must be a web address such as https://lists.example.org")
 	}
-	if c.ListName = strings.TrimSpace(get("PARLEY_LIST_NAME")); c.ListName == "" {
-		c.ListName = defaultListName
-	}
-	if c.ListPrefix = listcore.CleanTag(get("PARLEY_LIST_PREFIX")); c.ListPrefix == "" {
-		c.ListPrefix = listcore.CleanTag(c.ListName)
-	}
-	// The list's own address defaults to list@ the host the service is on,
-	// which is where the guide tells people to point their mail.
-	if c.ListAddress = strings.TrimSpace(get("PARLEY_LIST_ADDRESS")); c.ListAddress == "" {
-		c.ListAddress = "list@" + u.Hostname()
-	}
-	if _, ok := listcore.ParseAddress(c.ListAddress); !ok {
-		return c, errors.New("PARLEY_LIST_ADDRESS is not an email address")
-	}
+	// The list's own address starts as list@ the host the service is on, which is
+	// where the guide tells people to point their mail; it is edited in Settings.
+	c.ListAddress = "list@" + u.Hostname()
 	if c.OwnerEmail = strings.TrimSpace(get("PARLEY_OWNER_EMAIL")); c.OwnerEmail != "" {
 		if _, ok := listcore.ParseAddress(c.OwnerEmail); !ok {
 			return c, errors.New("PARLEY_OWNER_EMAIL is not an email address")
 		}
 	}
-	c.OwnerName = listcore.CleanName(get("PARLEY_OWNER_NAME"))
 	return c, nil
 }
 

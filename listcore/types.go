@@ -148,6 +148,10 @@ func (l List) Domain() string {
 }
 
 // NewList returns a list with privacy-first defaults.
+// DefaultListName is what a fresh installation's first list is called until
+// its owner renames it; the admin nudges them to.
+const DefaultListName = "Main list"
+
 func NewList(slug, name, address string) List {
 	return List{
 		Slug:                     slug,

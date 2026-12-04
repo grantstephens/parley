@@ -783,11 +783,11 @@ func (s *Store) IsSuppressed(ctx context.Context, email string) (bool, error) {
 }
 
 func (s *Store) UpdateList(ctx context.Context, l listcore.List) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE lists SET name=?, post_policy=?, non_member_policy=?, join_policy=?, default_mode=?,
+	res, err := s.db.ExecContext(ctx, `UPDATE lists SET name=?, address=?, post_policy=?, non_member_policy=?, join_policy=?, default_mode=?,
 		remote_images=?, archive_public=?, subject_tag=?, privacy_notice=?, notice_version=?,
 		digest_hour=?, digest_weekday=?, timezone=?, held_days=?, moderate_first_n=?, allowed_modes=?, quote_trim_live=?,
 		max_attachment_bytes=?, max_posts_per_sender_per_hour=?, max_posts_per_list_per_hour=? WHERE id=?`,
-		l.Name, l.PostPolicy, l.NonMemberPolicy, l.JoinPolicy, l.DefaultMode, l.RemoteImages, b2i(l.ArchivePublic),
+		l.Name, l.Address, l.PostPolicy, l.NonMemberPolicy, l.JoinPolicy, l.DefaultMode, l.RemoteImages, b2i(l.ArchivePublic),
 		l.SubjectTag, l.PrivacyNotice, l.NoticeVersion,
 		l.DigestHour, l.DigestWeekday, l.Timezone, l.HeldDays, l.ModerateFirstN, modesCSV(l.AllowedModes), b2i(l.QuoteTrimLive),
 		l.MaxAttachmentBytes, l.MaxPostsPerSenderPerHour, l.MaxPostsPerListPerHour, l.ID)

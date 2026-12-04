@@ -45,11 +45,7 @@ Each release also moves the `0.2` and `latest` tags; pin a full version in produ
 | `*_FILE` variants | `RESEND_API_KEY_FILE`, `RESEND_WEBHOOK_SECRET_FILE`, `PARLEY_LINK_KEY_FILE`, `PARLEY_LINK_KEY_PREVIOUS_FILE` read the secret from a file (Docker/Portainer secrets) |
 | `PARLEY_DB` | SQLite path (`/data/parley.db` in the image) |
 | `PARLEY_ADDR` | Listen address (`0.0.0.0:8080` in the image) |
-| `PARLEY_OWNER_EMAIL` | Who owns the first list. On first start, when the database has no list, Parley creates one (slug `main`) and makes this address its owner, so you can sign in at once. Recommended; without it nobody can sign in until you add an owner |
-| `PARLEY_OWNER_NAME` | The owner's name as other members see it (otherwise they appear as "A member" until they set one) |
-| `PARLEY_LIST_NAME` | Name of the first list (default `Main list`); rename it later under **Settings** |
-| `PARLEY_LIST_PREFIX` | The subject prefix, shown in square brackets at the front of every subject (`allotment list` gives `[allotment list] Water butts`). Defaults to the list's name; change or clear it later under **Settings** |
-| `PARLEY_LIST_ADDRESS` | The address people email (default `list@` plus the host of `PARLEY_BASE_URL`). Its domain must be set up in Resend |
+| `PARLEY_OWNER_EMAIL` | Who owns the first list. On first start, when the database has no list, Parley creates one (slug `main`, called "Main list", with the address `list@` plus the host of `PARLEY_BASE_URL`) and makes this address its owner, so you can sign in at once. Recommended; without it nobody can sign in until you add an owner. The list's name, subject prefix and address are then edited under **Settings** |
 | `PARLEY_ACCENT` | Optional theme colour for buttons, links and highlights, as a hex value like `#c8402a` (the default). It is the fallback: a colour saved from the admin settings page wins, and reaches the browser as a tiny generated stylesheet, since the CSP forbids inline styles |
 
 Create a Resend webhook pointing at `https://<your host>/webhooks/resend` with the events `email.received`, `email.sent`, `email.delivered`, `email.bounced` and `email.complained`, and set the domain's MX records as Resend instructs.
@@ -58,7 +54,7 @@ Create a Resend webhook pointing at `https://<your host>/webhooks/resend` with t
 
 The web app manages **one list** per installation for now: there is no list picker and no "create a list" screen. The data model can hold several lists and the command line can create more, but that is not a supported way to run Parley yet; multiple lists will come as a feature later.
 
-A fresh installation creates its list on first start, from `PARLEY_OWNER_EMAIL` (and optionally `PARLEY_LIST_NAME`, `PARLEY_LIST_ADDRESS` and `PARLEY_OWNER_NAME`). Open `https://<your host>/signin`, enter the owner address and follow the emailed link. If you started without `PARLEY_OWNER_EMAIL`, add an owner from the command line (in the container: `docker exec parley /parley ...`):
+A fresh installation creates its list on first start, owned by `PARLEY_OWNER_EMAIL`. Open `https://<your host>/signin`, enter the owner address and follow the emailed link. The **Members** page then lists what is left to do: give the list its own name and subject prefix, check its address under **Settings**, and add your own name under **My account**. If you started without `PARLEY_OWNER_EMAIL`, add an owner from the command line (in the container: `docker exec parley /parley ...`):
 
 ```
 parley member add main you@example.org --role owner

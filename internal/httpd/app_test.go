@@ -1298,3 +1298,57 @@ func TestMembersTableHidesAddressesUntilAsked(t *testing.T) {
 		t.Error("?addresses=1 does not show everyone's address")
 	}
 }
+
+func TestSettingsEditsTheListAddressAndRefusesAClash(t *testing.T) {
+	e := newAppEnv(t)
+	owner := e.signIn("owner@example.org")
+	ctx := context.Background()
+	if _, err := e.st.CreateList(ctx, listcore.NewList("other", "Other", "taken@lists.example.org")); err != nil {
+		t.Fatal(err)
+	}
+	form := func(addr string) url.Values {
+		return url.Values{"name": {"The Club"}, "address": {addr}, "join_policy": {"invite_only"}, "post_policy": {"any_member"}, "non_member_policy": {"reject"},
+			"default_mode": {"daily"}, "allowed": {"all", "daily", "weekly", "web_only"}, "timezone": {"Europe/London"}, "digest_hour": {"7"}, "digest_weekday": {"1"},
+			"held_days": {"30"}, "moderate_first_n": {"0"}, "max_attachment_mb": {"5"}, "max_per_sender": {"10"}, "max_per_list": {"30"},
+			"remote_images": {"block"}, "subject_tag": {"[Club]"}, "privacy_notice": {"We keep your address."}}
+	}
+	if r := owner.act("/admin/club/settings", form("club@new.example.org")); r.Code != 200 || !strings.Contains(r.Body, "Saved") {
+		t.Fatalf("change address: %d", r.Code)
+	}
+	l, _ := e.st.ListBySlug(ctx, "club")
+	if l.Address != "club@new.example.org" || l.SubjectTag != "Club" {
+		t.Fatalf("saved %q / prefix %q", l.Address, l.SubjectTag)
+	}
+	if r := owner.act("/admin/club/settings", form("not an address")); r.Code != 400 {
+		t.Errorf("bad address: %d", r.Code)
+	}
+	if r := owner.act("/admin/club/settings", form("taken@lists.example.org")); r.Code != 400 || !strings.Contains(r.Body, "already uses") {
+		t.Errorf("clashing address: %d", r.Code)
+	}
+	if l, _ := e.st.ListBySlug(ctx, "club"); l.Address != "club@new.example.org" {
+		t.Errorf("a refused save changed the address to %q", l.Address)
+	}
+}
+
+func TestMembersPageNudgesAFreshInstallToFinishSetUp(t *testing.T) {
+	e := newAppEnv(t)
+	owner := e.signIn("owner@example.org")
+	ctx := context.Background()
+	if body := owner.get("/admin/club/members").Body; strings.Contains(body, "To finish setting up") && strings.Contains(body, "subject prefix") {
+		t.Error("a list that has been named is still nudged")
+	}
+	l, _ := e.st.ListBySlug(ctx, "club")
+	l.Name, l.SubjectTag = listcore.DefaultListName, listcore.DefaultListName
+	if err := e.st.UpdateList(ctx, l); err != nil {
+		t.Fatal(err)
+	}
+	body := owner.get("/admin/club/members").Body
+	if !strings.Contains(body, "To finish setting up") || !strings.Contains(body, "/admin/club/settings") {
+		t.Errorf("no nudge to name the list: %s", body)
+	}
+	l.Name = "The Club"
+	e.st.UpdateList(ctx, l)
+	if body := owner.get("/admin/club/members").Body; !strings.Contains(body, "subject prefix") {
+		t.Error("the nudge disappeared while the prefix still says Main list")
+	}
+}
