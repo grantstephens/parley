@@ -804,6 +804,10 @@ type memberRow struct {
 	Name, Email, Role, Mode                 string
 	NeedsApproval, NeedsConfirm, Suppressed bool
 	IsStaff, Left, Unverified               bool
+	// ShowEmail puts the address under the name. Addresses are hidden by
+	// default; they show for people who have no name (the address is all there
+	// is to go by) and for rows that need an organiser's attention.
+	ShowEmail bool
 }
 
 type membersView struct {
@@ -811,6 +815,9 @@ type membersView struct {
 	Active  int
 	IsOwner bool
 	Roles   []string
+	// ShowAddresses is the page-wide switch (?addresses=1): the table is
+	// plain names until an organiser asks to see everyone's address.
+	ShowAddresses bool
 }
 
 func (s *site) membersPage(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
@@ -824,7 +831,8 @@ func (s *site) renderMembers(w http.ResponseWriter, r *http.Request, p listcore.
 		s.serverError(w)
 		return
 	}
-	v := membersView{IsOwner: me.Sub.Role == listcore.RoleOwner, Roles: []string{"member", "moderator", "owner"}}
+	v := membersView{IsOwner: me.Sub.Role == listcore.RoleOwner, Roles: []string{"member", "moderator", "owner"},
+		ShowAddresses: r.URL.Query().Get("addresses") == "1"}
 	var attention, rest []memberRow
 	for _, x := range subs {
 		row := memberRow{ID: x.Member.ID, Name: x.Member.DisplayName, Email: x.Member.Email, Role: string(x.Sub.Role), Mode: modeLabel(x.Sub.Mode),
@@ -834,7 +842,9 @@ func (s *site) renderMembers(w http.ResponseWriter, r *http.Request, p listcore.
 		if x.Sub.Active {
 			v.Active++
 		}
-		if row.NeedsApproval || row.NeedsConfirm || row.Suppressed {
+		needsAttention := row.NeedsApproval || row.NeedsConfirm || row.Suppressed
+		row.ShowEmail = v.ShowAddresses || needsAttention
+		if needsAttention {
 			attention = append(attention, row)
 		} else {
 			rest = append(rest, row)

@@ -1273,3 +1273,28 @@ func TestEmailSetupPageShowsTheConnectionToResend(t *testing.T) {
 		t.Error("a working setup still shows a refusal")
 	}
 }
+
+func TestMembersTableHidesAddressesUntilAsked(t *testing.T) {
+	e := newAppEnv(t)
+	owner := e.signIn("owner@example.org")
+	// One person with a name (their address is hidden) and one without (the
+	// address is all there is to go by, so it shows).
+	if r := owner.act("/admin/club/members/add", url.Values{"email": {"nameless@example.org"}}); r.Code != 200 && r.Code != 303 {
+		t.Fatalf("add: %d", r.Code)
+	}
+	named := e.member.Member.Email
+	page := owner.get("/admin/club/members").Body
+	if strings.Contains(page, named) {
+		t.Errorf("a named member's address is on the page by default")
+	}
+	if !strings.Contains(page, "nameless@example.org") {
+		t.Error("a member with no name is not identifiable")
+	}
+	if !strings.Contains(page, "?addresses=1") {
+		t.Error("no way to show the addresses")
+	}
+	all := owner.get("/admin/club/members?addresses=1").Body
+	if !strings.Contains(all, named) || !strings.Contains(all, "Hide addresses") {
+		t.Error("?addresses=1 does not show everyone's address")
+	}
+}

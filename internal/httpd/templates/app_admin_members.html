@@ -1,12 +1,13 @@
 {{define "title"}}Members · {{.List.Name}}{{end}}
 {{define "content"}}
 <h1>Members <span class="count">{{.D.Active}} active of {{len .D.Rows}}</span></h1>
+<p class="fine">{{if .D.ShowAddresses}}Showing everyone's email address. <a href="/admin/{{.List.Slug}}/members">Hide addresses</a>{{else}}Email addresses are hidden unless someone needs your attention or has no name. <a href="/admin/{{.List.Slug}}/members?addresses=1">Show all addresses</a>{{end}}</p>
 <table class="rows">
 <thead><tr><th>Member</th><th>Gets email</th><th>Actions</th></tr></thead>
 <tbody>
 {{range .D.Rows}}
 <tr>
-<td>{{if .Name}}<span class="who">{{.Name}}</span><span class="sub">{{.Email}}</span>{{else}}<span class="who">{{.Email}}</span>{{end}}
+<td>{{if .Name}}<span class="who">{{.Name}}</span>{{if .ShowEmail}}<span class="sub">{{.Email}}</span>{{end}}{{else}}<span class="who">{{.Email}}</span>{{end}}
 {{if .NeedsApproval}}<span class="pill pill-sun">waiting for approval</span>{{end}}
 {{if .NeedsConfirm}}<span class="pill pill-sun">not yet confirmed</span>{{end}}
 {{if .Suppressed}}<span class="pill pill-bad">not receiving</span>{{end}}
