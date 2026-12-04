@@ -184,3 +184,33 @@ func TestCLIEntryPointUsesTheDatabase(t *testing.T) {
 		t.Error("unknown list succeeded")
 	}
 }
+
+func TestFirstListConfigDefaultsFromTheBaseURL(t *testing.T) {
+	base := map[string]string{"RESEND_API_KEY": "k", "RESEND_WEBHOOK_SECRET": "whsec_c2VjcmV0", "PARLEY_BASE_URL": "https://lists.example.org:8443/", "PARLEY_LINK_KEY": testLinkKey}
+	c, err := loadConfig(env(base))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.ListAddress != "list@lists.example.org" || c.ListName != defaultListName || c.OwnerEmail != "" {
+		t.Errorf("defaults: %+v", c)
+	}
+	with := func(extra map[string]string) (config, error) {
+		m := map[string]string{}
+		for k, v := range base {
+			m[k] = v
+		}
+		for k, v := range extra {
+			m[k] = v
+		}
+		return loadConfig(env(m))
+	}
+	c, err = with(map[string]string{"PARLEY_LIST_NAME": " The Club ", "PARLEY_LIST_ADDRESS": "club@lists.example.org", "PARLEY_OWNER_EMAIL": "boss@example.org", "PARLEY_OWNER_NAME": "Bea  Boss"})
+	if err != nil || c.ListName != "The Club" || c.ListAddress != "club@lists.example.org" || c.OwnerEmail != "boss@example.org" || c.OwnerName != "Bea Boss" {
+		t.Errorf("explicit: %+v %v", c, err)
+	}
+	for _, bad := range []map[string]string{{"PARLEY_OWNER_EMAIL": "not an address"}, {"PARLEY_LIST_ADDRESS": "nope"}, {"PARLEY_BASE_URL": "lists"}} {
+		if _, err := with(bad); err == nil {
+			t.Errorf("%v was accepted", bad)
+		}
+	}
+}

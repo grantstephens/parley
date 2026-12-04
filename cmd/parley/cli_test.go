@@ -220,7 +220,7 @@ func TestSetupCreatesTheListAndItsOwnerOnce(t *testing.T) {
 	if l.JoinPolicy != listcore.JoinInviteOnly {
 		t.Errorf("a new list must start closed, got %s", l.JoinPolicy)
 	}
-	if code, _, errw := f.run("setup", "club", "Other", "o@lists.example.org", "x@example.org"); code != 1 || !strings.Contains(errw, "already exists") {
+	if code, _, errw := f.run("setup", "other", "Other", "o@lists.example.org", "x@example.org"); code != 1 || !strings.Contains(errw, "already has a list (club)") {
 		t.Fatalf("second setup: %d %s", code, errw)
 	}
 	if code, _, _ := f.run("setup", "x", "X"); code != 2 {

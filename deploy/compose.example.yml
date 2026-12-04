@@ -22,6 +22,10 @@ services:
       # and KEEP IT: changing it breaks the links already sitting in members' inboxes.
       # To rotate, move the old value to PARLEY_LINK_KEY_PREVIOUS (verify-only) and set a new one.
       PARLEY_LINK_KEY: ${PARLEY_LINK_KEY}
+      # Who owns the first list. A fresh install creates its list on first start and makes this
+      # address its owner, so you can sign in at once. Optional: PARLEY_LIST_NAME, PARLEY_LIST_ADDRESS
+      # (default list@<your host>) and PARLEY_OWNER_NAME.
+      PARLEY_OWNER_EMAIL: ${PARLEY_OWNER_EMAIL}
       # PARLEY_LINK_KEY_PREVIOUS: ${PARLEY_LINK_KEY_PREVIOUS}
       # Or use Docker secrets instead of the lines above: set RESEND_API_KEY_FILE,
       # RESEND_WEBHOOK_SECRET_FILE and PARLEY_LINK_KEY_FILE to /run/secrets/<name> and

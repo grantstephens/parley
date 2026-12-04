@@ -36,6 +36,9 @@ type config struct {
 	TrustHeader string
 	// Accent is the optional PARLEY_ACCENT theme colour, normalised to #rrggbb.
 	Accent string
+	// The first list, created on first start when the database has none:
+	// its name, the address people email, and who owns it. See bootstrapList.
+	ListName, ListAddress, OwnerEmail, OwnerName string
 }
 
 // accentColour normalises an optional PARLEY_ACCENT to #rrggbb, so a typo
@@ -139,6 +142,27 @@ func loadConfig(get func(string) string) (config, error) {
 			return c, errors.New(r.name + " is required")
 		}
 	}
+	u, err := url.Parse(c.BaseURL)
+	if err != nil || u.Hostname() == "" {
+		return c, errors.New("PARLEY_BASE_URL must be a web address such as https://lists.example.org")
+	}
+	if c.ListName = strings.TrimSpace(get("PARLEY_LIST_NAME")); c.ListName == "" {
+		c.ListName = defaultListName
+	}
+	// The list's own address defaults to list@ the host the service is on,
+	// which is where the guide tells people to point their mail.
+	if c.ListAddress = strings.TrimSpace(get("PARLEY_LIST_ADDRESS")); c.ListAddress == "" {
+		c.ListAddress = "list@" + u.Hostname()
+	}
+	if _, ok := listcore.ParseAddress(c.ListAddress); !ok {
+		return c, errors.New("PARLEY_LIST_ADDRESS is not an email address")
+	}
+	if c.OwnerEmail = strings.TrimSpace(get("PARLEY_OWNER_EMAIL")); c.OwnerEmail != "" {
+		if _, ok := listcore.ParseAddress(c.OwnerEmail); !ok {
+			return c, errors.New("PARLEY_OWNER_EMAIL is not an email address")
+		}
+	}
+	c.OwnerName = listcore.CleanName(get("PARLEY_OWNER_NAME"))
 	return c, nil
 }
 
@@ -261,6 +285,9 @@ func run(log *slog.Logger) error {
 		return err
 	}
 	defer st.Close()
+	if err := bootstrapList(context.Background(), st, c, log); err != nil {
+		return err
+	}
 	v, err := resend.NewVerifier(c.WebhookSecret, nil)
 	if err != nil {
 		return err

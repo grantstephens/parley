@@ -17,6 +17,7 @@ import (
 // satisfies it.
 type adminStore interface {
 	CreateList(ctx context.Context, l listcore.List) (listcore.List, error)
+	Lists(ctx context.Context) ([]listcore.List, error)
 	ListBySlug(ctx context.Context, slug string) (listcore.List, error)
 	UpdateList(ctx context.Context, l listcore.List) error
 	AddMember(ctx context.Context, listID int64, m listcore.Member, role listcore.Role, mode listcore.DeliveryMode) (listcore.Subscriber, error)
@@ -372,8 +373,10 @@ func setup(ctx context.Context, env cliEnv, args []string, out io.Writer) error 
 	if _, ok := bareAddress(ownerEmail); !ok {
 		return fmt.Errorf("%q is not a plain email address", ownerEmail)
 	}
-	if _, err := env.Store.ListBySlug(ctx, slug); err == nil {
-		return fmt.Errorf("list %q already exists: nothing changed", slug)
+	if lists, err := env.Store.Lists(ctx); err != nil {
+		return err
+	} else if len(lists) > 0 {
+		return fmt.Errorf("this installation already has a list (%s): nothing changed. A fresh install creates its list on first start; to add yourself as an owner run: parley member add %s you@example.org --role owner", lists[0].Slug, lists[0].Slug)
 	}
 	l, err := env.Store.CreateList(ctx, listcore.NewList(slug, name, address))
 	if err != nil {

@@ -56,7 +56,7 @@
 <li><a href="#resend">1. Set up Resend</a></li>
 <li><a href="#run">2. Run Parley</a></li>
 <li><a href="#proxy">3. Put it behind HTTPS</a></li>
-<li><a href="#first-list">4. Create your first list</a></li>
+<li><a href="#first-list">4. Sign in</a></li>
 <li><a href="#configure">5. Configure it in the admin</a></li>
 <li><a href="#signup-form">Add a sign-up form to your website</a></li>
 <li><a href="#config">Configuration reference</a></li>
@@ -95,8 +95,11 @@
 RESEND_API_KEY=re_...
 RESEND_WEBHOOK_SECRET=whsec_...
 PARLEY_LINK_KEY=the-base64-value-from-above
-PARLEY_TRUST_PROXY_HEADER=X-Forwarded-For</code></pre>
-<p class="measure">The last line tells Parley to read each visitor&rsquo;s address from the header your reverse proxy sets (Caddy sets <code>X-Forwarded-For</code>). Without it every visitor looks like the proxy, so the hourly limits on sign-up and sign-in links become one limit for the whole site, and a handful of requests can lock everyone out. Parley uses the last address in the header, so have exactly one proxy in front of it.</p>
+PARLEY_TRUST_PROXY_HEADER=X-Forwarded-For
+PARLEY_OWNER_EMAIL=you@example.org
+PARLEY_OWNER_NAME=Your Name</code></pre>
+<p class="measure"><code>PARLEY_OWNER_EMAIL</code> is you. On its first start Parley creates your list and makes that address its owner, so there is no separate setup command. <code>PARLEY_OWNER_NAME</code> is the name members see on your posts. You can also set <code>PARLEY_LIST_NAME</code> (default &ldquo;Our list&rdquo;) and <code>PARLEY_LIST_ADDRESS</code> (default <code>list@lists.example.org</code>, from your public address) before the first start.</p>
+<p class="measure">The <code>PARLEY_TRUST_PROXY_HEADER</code> line tells Parley to read each visitor&rsquo;s address from the header your reverse proxy sets (Caddy sets <code>X-Forwarded-For</code>). Without it every visitor looks like the proxy, so the hourly limits on sign-up and sign-in links become one limit for the whole site, and a handful of requests can lock everyone out. Parley uses the last address in the header, so have exactly one proxy in front of it.</p>
 <p class="measure">Run the published image. Pin a version rather than using <code>latest</code>, so an upgrade is something you choose:</p>
 <pre><code>docker run -d --name parley --restart unless-stopped \
   -p 127.0.0.1:8080:8080 \
@@ -118,11 +121,10 @@ PARLEY_TRUST_PROXY_HEADER=X-Forwarded-For</code></pre>
 </section>
 
 <section aria-labelledby="first-list">
-<h2 id="first-list">4. Create your first list</h2>
-<p class="measure">The command line makes the first list and its owner. Use the address people will email, and the owner&rsquo;s own email:</p>
-<pre><code>docker exec parley /parley setup club "The Club" club@lists.example.org you@example.org --owner-name "Your Name"</code></pre>
-<p class="measure">The owner name is what other members see on your posts. Leave it out and you appear as &ldquo;A member&rdquo; until you set one under <em>Your details</em>.</p>
-<p class="measure">Then open <code>https://lists.example.org/signin</code>, enter that address and follow the emailed link. If the email arrives, sending works.</p>
+<h2 id="first-list">4. Sign in</h2>
+<p class="measure">Parley has already created your list: it is called &ldquo;Our list&rdquo; (or whatever you set), its address is <code>list@lists.example.org</code>, and joining is invite-only. Open <code>https://lists.example.org/signin</code>, enter your owner address and follow the emailed link. If the email arrives, sending works.</p>
+<p class="measure">The list is created once, on the first start. Changing <code>PARLEY_LIST_NAME</code> or <code>PARLEY_LIST_ADDRESS</code> afterwards has no effect; rename the list under <em>Settings</em> instead. If you started without <code>PARLEY_OWNER_EMAIL</code>, add yourself from the command line:</p>
+<pre><code>docker exec parley /parley member add main you@example.org --role owner --name "Your Name"</code></pre>
 </section>
 
 <section aria-labelledby="configure">
@@ -140,7 +142,7 @@ PARLEY_TRUST_PROXY_HEADER=X-Forwarded-For</code></pre>
 <section aria-labelledby="signup-form">
 <h2 id="signup-form">Add a sign-up form to your website</h2>
 <p class="measure">Paste this into any static page. It works without JavaScript. The <code>website</code> field is a honeypot that real visitors never fill in, so keep it hidden.</p>
-<pre><code>&lt;form method="post" action="https://lists.example.org/lists/club/subscribe"&gt;
+<pre><code>&lt;form method="post" action="https://lists.example.org/lists/main/subscribe"&gt;
   &lt;label&gt;Email &lt;input type="email" name="email" required&gt;&lt;/label&gt;
   &lt;label&gt;Name (optional) &lt;input type="text" name="name"&gt;&lt;/label&gt;
   &lt;label&gt;&lt;input type="checkbox" name="consent" value="1" required&gt;
@@ -167,6 +169,10 @@ PARLEY_TRUST_PROXY_HEADER=X-Forwarded-For</code></pre>
 <tr><td><code>*_FILE</code> variants</td><td><code>RESEND_API_KEY_FILE</code>, <code>RESEND_WEBHOOK_SECRET_FILE</code>, <code>PARLEY_LINK_KEY_FILE</code> and <code>PARLEY_LINK_KEY_PREVIOUS_FILE</code> read the secret from a file, for Docker secrets.</td></tr>
 <tr><td><code>PARLEY_DB</code></td><td>SQLite path. <code>/data/parley.db</code> in the image.</td></tr>
 <tr><td><code>PARLEY_ADDR</code></td><td>Listen address. <code>0.0.0.0:8080</code> in the image.</td></tr>
+<tr><td><code>PARLEY_OWNER_EMAIL</code></td><td>Who owns the first list. On first start, when there is no list yet, Parley creates one and makes this address its owner. Recommended.</td></tr>
+<tr><td><code>PARLEY_OWNER_NAME</code></td><td>The owner&rsquo;s name as other members see it.</td></tr>
+<tr><td><code>PARLEY_LIST_NAME</code></td><td>Name of the first list. Default &ldquo;Our list&rdquo;. Only used on first start.</td></tr>
+<tr><td><code>PARLEY_LIST_ADDRESS</code></td><td>The address people email. Default <code>list@</code> plus the host of <code>PARLEY_BASE_URL</code>. Its domain must be set up in Resend. Only used on first start.</td></tr>
 <tr><td><code>PARLEY_ACCENT</code></td><td>Optional default colour for buttons and highlights, like <code>#c8402a</code>. A colour saved in the admin wins.</td></tr>
 </tbody>
 </table>
