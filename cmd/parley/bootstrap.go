@@ -14,7 +14,7 @@ const (
 	// /lists/main/archive, /admin/main/members.
 	defaultSlug = "main"
 	// defaultListName is what the list is called until its owner renames it.
-	defaultListName = "Our list"
+	defaultListName = "Main list"
 )
 
 // bootstrapList gives a new installation its first list, so a freshly started

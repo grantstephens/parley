@@ -215,6 +215,7 @@ func run(ctx context.Context, dbPath string, out io.Writer) error {
 	l.PrivacyNotice = privacy
 	l.NoticeVersion = 1
 	l.NonMemberPolicy = listcore.NonMemberHold
+	l.SubjectTag = "Larkfield"
 	if err := st.UpdateList(ctx, l); err != nil {
 		return err
 	}

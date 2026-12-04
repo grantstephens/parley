@@ -21,7 +21,7 @@
 <div class="field"><label for="tz">Timezone for digests</label><input aria-describedby="tz-hint" id="tz" name="timezone" type="text" value="{{.D.F.Timezone}}"><span class="hint" id="tz-hint">A name such as Europe/London.</span></div>
 <div class="field"><label for="hour">Digest hour (0 to 23)</label><input id="hour" name="digest_hour" type="number" min="0" max="23" value="{{.D.F.DigestHour}}"></div>
 <div class="field"><label for="dow">Weekly digest day</label><select id="dow" name="digest_weekday">{{range .D.Weekdays}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></div>
-<div class="field"><label for="tag">Subject tag</label><input id="tag" name="subject_tag" type="text" maxlength="40" value="{{.D.F.SubjectTag}}"></div>
+<div class="field"><label for="tag">Subject tag</label><input aria-describedby="tag-hint" id="tag" name="subject_tag" type="text" maxlength="40" value="{{.D.F.SubjectTag}}"><span class="hint" id="tag-hint">Put in square brackets at the front of every subject, like [Club]. Leave it empty for none.</span></div>
 </div>
 <div class="check"><input id="trim" name="quote_trim_live" type="checkbox" value="1"{{if .D.F.QuoteTrimLive}} checked{{end}}><label for="trim">Hide quoted replies in live email too<span class="hint">Off by default: on top-posted replies the guess can hide real text. Sends plain text only. Digests and the archive always hide quotes.</span></label></div>
 <h2>Archive and images</h2>

@@ -47,7 +47,7 @@ Each release also moves the `0.2` and `latest` tags; pin a full version in produ
 | `PARLEY_ADDR` | Listen address (`0.0.0.0:8080` in the image) |
 | `PARLEY_OWNER_EMAIL` | Who owns the first list. On first start, when the database has no list, Parley creates one (slug `main`) and makes this address its owner, so you can sign in at once. Recommended; without it nobody can sign in until you add an owner |
 | `PARLEY_OWNER_NAME` | The owner's name as other members see it (otherwise they appear as "A member" until they set one) |
-| `PARLEY_LIST_NAME` | Name of the first list (default `Our list`); rename it later under **Settings** |
+| `PARLEY_LIST_NAME` | Name of the first list (default `Main list`); rename it later under **Settings** |
 | `PARLEY_LIST_ADDRESS` | The address people email (default `list@` plus the host of `PARLEY_BASE_URL`). Its domain must be set up in Resend |
 | `PARLEY_ACCENT` | Optional theme colour for buttons, links and highlights, as a hex value like `#c8402a` (the default). It is the fallback: a colour saved from the admin settings page wins, and reaches the browser as a tiny generated stylesheet, since the CSP forbids inline styles |
 

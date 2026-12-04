@@ -268,3 +268,20 @@ func TestDisplayLabelNeverUsesTheAddressOrARole(t *testing.T) {
 		t.Errorf("a real name was changed: %q", got)
 	}
 }
+
+func TestANewListAddsNoSubjectPrefix(t *testing.T) {
+	l := NewList("main", "Main list", "list@lists.example.org")
+	if l.SubjectTag != "" {
+		t.Fatalf("a new list has the subject tag %q: subjects would be prefixed with its name", l.SubjectTag)
+	}
+	in := RewriteInput{List: l, Msg: StoredMessage{ID: 1, OurMessageID: "<x@lists.example.org>", Subject: "Re: Water butts", Text: "hi"},
+		To: Subscriber{Member: Member{ID: 2, Email: "t@x.example"}}, UnsubscribeURL: "https://x/u", ManageURL: "https://x/m"}
+	if got := BuildOutbound(in).Subject; got != "Re: Water butts" {
+		t.Errorf("subject = %q", got)
+	}
+	l.SubjectTag = "Club"
+	in.List = l
+	if got := BuildOutbound(in).Subject; got != "Re: [Club] Water butts" && got != "[Club] Re: Water butts" {
+		t.Errorf("tagged subject = %q", got)
+	}
+}
