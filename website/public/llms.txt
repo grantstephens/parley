@@ -1,12 +1,13 @@
 # Parley
 
-> Parley is an open-source (AGPL-3.0), self-hosted discussion mailing list for small groups such as clubs, societies and small non-profits. Members email one address, everyone subscribed receives the message, replies go back to the group, and a web archive keeps the history. One Go program, SQLite, and Resend to carry the mail. Pre-release: feature-complete for version 1 but not yet run live with real inboxes.
+> Parley is an open-source (AGPL-3.0), self-hosted discussion mailing list for small groups such as clubs, societies and small non-profits. Members email one address, everyone subscribed receives the message, replies go back to the group, and a web archive keeps the history. One Go program, SQLite, and Resend to carry the mail. Version 0.1: feature-complete for version 1 but not yet run live with real inboxes.
 
 ## Learn
 
 - [Who Parley is for](https://parley.hub13.xyz/who-its-for/): the groups it suits, the ones it does not, and how it compares to groups.io, Google Groups and Mailman.
 - [How it works](https://parley.hub13.xyz/how-it-works/): how a post is checked, held or delivered, privacy defaults, delivery modes, joining and data protection.
 - [Self-hosting guide](https://parley.hub13.xyz/self-hosting/): what you need, Resend and DNS setup, running the Docker container, the first list, the sign-up form, configuration and backups.
+- [Hosting and pricing](https://parley.hub13.xyz/pricing/): free to self-host, or have us run it; hosted pricing follows email volume (Resend's price plus a small fee), no setup fee, quotes by email.
 - [FAQ](https://parley.hub13.xyz/faq/): cost, readiness, privacy, licence and limits.
 
 ## Project

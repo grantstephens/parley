@@ -12,6 +12,7 @@ website/
     who-its-for/     who it suits, and who it does not
     how-it-works/    how a post is checked, held and delivered
     self-hosting/    setup guide, configuration reference, backups, costs
+    pricing/         self-hosting is free; hosted by us is priced by email volume
     faq/             questions and answers (also feeds FAQ structured data)
     404.html
     style.css        the only stylesheet (system fonts, light and dark)
@@ -60,8 +61,12 @@ npx wrangler pages dev website/public
 
 Pages are ordinary HTML files; edit them directly. A few things to keep in step:
 
-- **Navigation and footer** are repeated in every page. Change them in all six
-  HTML files (`index.html`, the four section pages and `404.html`).
+- **Pricing.** `pricing/index.html` states no prices: hosted pricing is a quote
+  based on email volume (Resend's price plus a small fee), by email to
+  hello@hub13.xyz. When fixed prices exist, add them there, in the FAQ
+  (`#hosting`), on the home page and in `llms.txt`.
+- **Navigation and footer** are repeated in every page. Change them in all seven
+  HTML files (`index.html`, the five section pages and `404.html`).
 - **The stylesheet link carries a hash**, `style.css?v=...`, so browsers cache it
   for a year and still pick up changes. After editing `style.css`, replace the
   `?v=` value in each page (any new string works; the first eight characters of
@@ -73,17 +78,17 @@ Pages are ordinary HTML files; edit them directly. A few things to keep in step:
 - **The content security policy** in `_headers` allows only the site's own images
   and stylesheet. Do not add inline `style=` attributes or scripts; they would be
   blocked.
-- **The status wording is deliberate.** Parley is pre-release and has not carried
-  real mail yet. Keep the "pre-release" notes honest until that changes. The
+- **The status wording is deliberate.** Parley is at v0.1 and has not carried
+  real mail yet. Keep the version 0.1 notes honest until that changes. The
   self-hosting guide pins a release image (`ghcr.io/grantstephens/parley:0.1.0`):
   bump that version in `self-hosting/index.html` when you cut a newer release.
 
 ## Screenshots
 
 The screenshots in `public/img/` are real pages from a demonstration list for an
-invented allotment society (Larkfield Allotment Society, example.org style
-addresses). No real people or addresses appear. To retake one, run Parley with a
-demonstration database, open the page in a browser at 1200 pixels wide and save a
+invented allotment society (Larkfield Allotment Society, `.example` addresses). No
+real people or addresses appear. To retake one, build the same data with
+`go run ./cmd/demoseed -db demo.db` (from the repository root), run Parley on it, open the page in a browser at 1200 pixels wide and save a
 WebP at 1.5x scale; phone shots are 390 wide at 2x. Keep every image's `width` and
 `height` attributes in the HTML equal to the file's real pixel size.
 

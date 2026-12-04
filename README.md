@@ -2,7 +2,7 @@
 
 A self-hostable discussion mailing list for small non-profit groups: members email a list address, everyone subscribed receives it, replies go back to the group. One Go binary, SQLite, and a transactional email provider (Resend) carrying the mail.
 
-> **Status: pre-release, feature-complete for v1 and not yet run live.** Everything in the spec is built: mail pipeline, joining, sign-in, admin, moderation, digests, archive, bounce suppression and a DNS check. It has had no live run against real inboxes: see [`docs/superpowers/plans/m2a-live-run.md`](docs/superpowers/plans/m2a-live-run.md) before trusting it with a real list.
+> **Status: v0.1, feature-complete for v1 and not yet run live.** Everything in the spec is built: mail pipeline, joining, sign-in, admin, moderation, digests, archive, bounce suppression and a DNS check. It has had no live run against real inboxes: see [`docs/superpowers/plans/m2a-live-run.md`](docs/superpowers/plans/m2a-live-run.md) before trusting it with a real list.
 
 ## What it does today
 
@@ -95,6 +95,16 @@ The visitor is sent to a "check your email" page, whether or not the address is 
 ### Cloudflare
 
 Behind Cloudflare, exempt `POST /webhooks/resend` and `POST /u/*` from bot protection and managed challenges (mail providers and mail clients cannot solve a challenge), bypass the cache for `/c/`, `/u/`, `/m/`, `/r/`, `/a/`, `/signin`, `/me`, `/admin` and `/lists/`, and turn off Email Address Obfuscation and Rocket Loader for the host.
+
+## Try it with demo data
+
+`cmd/demoseed` builds a demonstration database: a made-up allotment society with 13 members, a few weeks of threaded posts, two held posts and a logo, all through the real pipeline. Every name and address is fictional.
+
+```
+go run ./cmd/demoseed -db demo.db
+```
+
+It prints the command to run Parley on that database and a cookie to paste into the browser console to be signed in as the owner (a demo list cannot send the usual emailed sign-in link). Nothing in it sends real mail. The same data produced the screenshots on the website.
 
 ## Website
 
