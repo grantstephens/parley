@@ -74,8 +74,9 @@ Pages are ordinary HTML files; edit them directly. A few things to keep in step:
   and stylesheet. Do not add inline `style=` attributes or scripts; they would be
   blocked.
 - **The status wording is deliberate.** Parley is pre-release and has not carried
-  real mail yet. Keep the "pre-release" notes honest until that changes, and update
-  the self-hosting guide when the first release image is published to GHCR.
+  real mail yet. Keep the "pre-release" notes honest until that changes. The
+  self-hosting guide pins a release image (`ghcr.io/grantstephens/parley:0.1.0`):
+  bump that version in `self-hosting/index.html` when you cut a newer release.
 
 ## Screenshots
 

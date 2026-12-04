@@ -7,8 +7,8 @@ A self-hostable discussion mailing list for small non-profit groups: members ema
 ## What it does today
 
 - Receives mail through Resend's signed (Svix) webhooks and checks the sender really is who they claim to be before relaying anything.
-- Holds unauthorised posts for moderation instead of bouncing them (no backscatter).
-- Rewrites every message so nothing about the poster leaks unless they chose to show it: `From: "Name via List"`, sanitised HTML, stripped image metadata, list headers, threading against each recipient's own copy.
+- Holds posts it cannot vouch for (a member whose sender fails the check, a post over the rate limits, a blocked attachment type) for moderation instead of bouncing them, so a forged sender never gets backscatter. Posts from people who are not members are discarded by default; each list can instead hold them for a moderator, or accept them when the sender is verified.
+- Rewrites every message so nothing about the poster leaks unless they chose to show it: `From: "Name via List"`, sanitised HTML, stripped metadata on images embedded in the message, list headers, threading against each recipient's own copy. A member with no name appears as "A member", never as their address or part of it, and names that present as a role (Moderator, Admin, Owner and similar) are refused.
 - Delivers through a durable outbox with one idempotency key per recipient, so a crash or retry cannot double-send.
 - Suppresses delivery to addresses that hard-bounce or complain.
 - **A public homepage on the root of the deployment** (the subdomain you host it on): one indexable page saying what the place is, with the title, search description, heading and intro editable in admin settings. Every other public page stays `noindex`.
@@ -24,11 +24,13 @@ Privacy-first defaults throughout: addresses hidden, remote images blocked, memb
 
 ## Run it
 
-The image is published to GitHub Container Registry from tagged releases:
+The image is published to GitHub Container Registry when a version tag is pushed (the first is `v0.1.0`):
 
 ```
-ghcr.io/grantstephens/parley:<version>
+docker pull ghcr.io/grantstephens/parley:0.1.0
 ```
+
+Each release also moves the `0.1` and `latest` tags; pin a full version in production. The step-by-step guide, from an empty server to a working list, is at <https://parley.hub13.xyz/self-hosting/>.
 
 [`deploy/compose.example.yml`](deploy/compose.example.yml) is an example stack for Portainer or `docker compose`, for a single instance behind a reverse proxy and Cloudflare. Configuration is by environment variable:
 

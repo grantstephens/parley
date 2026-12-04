@@ -95,17 +95,14 @@ RESEND_WEBHOOK_SECRET=whsec_...
 PARLEY_LINK_KEY=the-base64-value-from-above
 PARLEY_TRUST_PROXY_HEADER=X-Forwarded-For</code></pre>
 <p class="measure">The last line tells Parley to read each visitor&rsquo;s address from the header your reverse proxy sets (Caddy sets <code>X-Forwarded-For</code>). Without it every visitor looks like the proxy, so the hourly limits on sign-up and sign-in links become one limit for the whole site, and a handful of requests can lock everyone out. Parley uses the last address in the header, so have exactly one proxy in front of it.</p>
-<p class="measure">Parley does not have a published release image yet, so build it from the source. You need Docker and Git:</p>
-<pre><code>git clone https://github.com/grantstephens/parley
-cd parley
-docker build -t parley:local .
-
-docker run -d --name parley --restart unless-stopped \
+<p class="measure">Run the published image. Pin a version rather than using <code>latest</code>, so an upgrade is something you choose:</p>
+<pre><code>docker run -d --name parley --restart unless-stopped \
   -p 127.0.0.1:8080:8080 \
   -v parley-data:/data \
   --env-file parley.env \
-  parley:local</code></pre>
-<p class="measure">Released versions are published to GitHub Container Registry as <code>ghcr.io/grantstephens/parley:&lt;version&gt;</code> when a version tag is pushed; once one exists you can pull that instead of building. The image runs as an unprivileged user in a minimal base image, with the database in <code>/data</code>.</p>
+  ghcr.io/grantstephens/parley:0.1.0</code></pre>
+<p class="measure">The image is built for <code>amd64</code> and <code>arm64</code> and published to GitHub Container Registry for each release (see the <a href="https://github.com/grantstephens/parley/releases" rel="noopener">releases</a>). It runs as an unprivileged user in a minimal base image with no shell, keeps the database in <code>/data</code>, and checks its own health. <code>-p 127.0.0.1:8080:8080</code> exposes it only to the machine, so your reverse proxy is the one way in.</p>
+<p class="measure">Prefer to build it yourself? Clone <a href="https://github.com/grantstephens/parley" rel="noopener">the repository</a> and run <code>docker build -t parley:local .</code>, then use <code>parley:local</code> in place of the image name.</p>
 <p class="measure">Check it is alive: <code>curl -i http://127.0.0.1:8080/healthz</code> should return <code>200 OK</code>. The repository also has a <a href="https://github.com/grantstephens/parley/blob/main/deploy/compose.example.yml" rel="noopener">Docker Compose example</a> with a hardened setup for Portainer or <code>docker compose</code>.</p>
 </section>
 
@@ -121,7 +118,8 @@ docker run -d --name parley --restart unless-stopped \
 <section aria-labelledby="first-list">
 <h2 id="first-list">4. Create your first list</h2>
 <p class="measure">The command line makes the first list and its owner. Use the address people will email, and the owner&rsquo;s own email:</p>
-<pre><code>docker exec parley /parley setup club "The Club" club@lists.example.org you@example.org</code></pre>
+<pre><code>docker exec parley /parley setup club "The Club" club@lists.example.org you@example.org --owner-name "Your Name"</code></pre>
+<p class="measure">The owner name is what other members see on your posts. Leave it out and you appear as &ldquo;A member&rdquo; until you set one under <em>Your details</em>.</p>
 <p class="measure">Then open <code>https://lists.example.org/signin</code>, enter that address and follow the emailed link. If the email arrives, sending works.</p>
 </section>
 
@@ -190,7 +188,7 @@ docker run -d --name parley --restart unless-stopped \
 <h3>Backups</h3>
 <p class="measure">Everything lives in one SQLite database. Back up the <code>.db</code> file together with its <code>-wal</code> and <code>-shm</code> files, or take a consistent copy with SQLite&rsquo;s <code>.backup</code> command from the host. Keep a copy of <code>PARLEY_LINK_KEY</code> somewhere safe too. Backups cannot be edited, so if you erase a member, tell people how long backups are kept.</p>
 <h3>Upgrading</h3>
-<p class="measure">The database schema is at version 1 and nothing has shipped yet, so there are no migrations. A database made by a different schema version is refused rather than half-used. The first migration will arrive with the first real release.</p>
+<p class="measure">To move to a newer release, back up the database, pull the new image, then stop and recreate the container with the new version tag. The database schema is at version 1 and there are no migrations yet. A database made by a different schema version is refused rather than half-used, and a release that needs a migration will say so in its notes.</p>
 <h3>Costs</h3>
 <p class="measure">Parley is free software. You pay for the server (small) and for the email provider. Every member who receives a post is one email sent, so a post to 80 members is 80 emails, and digests send one per member per period. Posts received and system emails such as sign-in links and confirmations count too. Resend&rsquo;s free plan has a small daily cap (100 emails a day when we tested), so a real list needs a paid plan. Check Resend&rsquo;s current pricing against your list size before you start.</p>
 </section>
