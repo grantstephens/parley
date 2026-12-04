@@ -121,9 +121,9 @@ PARLEY_OWNER_EMAIL=you@example.org</code></pre>
 
 <section aria-labelledby="first-list">
 <h2 id="first-list">4. Sign in</h2>
-<p class="measure">Parley has already created your list. For now it is called &ldquo;Main list&rdquo;, its address is <code>list@lists.example.org</code> (from your public address), and joining is invite-only. Open <code>https://lists.example.org/signin</code>, enter your owner address and follow the emailed link. If the email arrives, sending works.</p>
+<p class="measure">Parley has already created your list. For now it is called &ldquo;Parley&rdquo;, its address is <code>list@lists.example.org</code> (from your public address), and joining is invite-only. Open <code>https://lists.example.org/signin</code>, enter your owner address and follow the emailed link. If the email arrives, sending works.</p>
 <p class="measure">The <em>Members</em> page then lists what is left to do: give the list its own name and <em>subject prefix</em> (the word in square brackets at the front of every subject, such as <code>[allotment list]</code>), check the list address, all under <em>Settings</em>, and add your own name under <em>My account</em> so your posts do not show as &ldquo;A member&rdquo;. If you started without <code>PARLEY_OWNER_EMAIL</code>, add yourself from the command line:</p>
-<pre><code>docker exec parley /parley member add main you@example.org --role owner --name "Your Name"</code></pre>
+<pre><code>docker exec parley /parley member add parley you@example.org --role owner --name "Your Name"</code></pre>
 </section>
 
 <section aria-labelledby="configure">
@@ -141,7 +141,7 @@ PARLEY_OWNER_EMAIL=you@example.org</code></pre>
 <section aria-labelledby="signup-form">
 <h2 id="signup-form">Add a sign-up form to your website</h2>
 <p class="measure">Paste this into any static page. It works without JavaScript. The <code>website</code> field is a honeypot that real visitors never fill in, so keep it hidden.</p>
-<pre><code>&lt;form method="post" action="https://lists.example.org/lists/main/subscribe"&gt;
+<pre><code>&lt;form method="post" action="https://lists.example.org/lists/parley/subscribe"&gt;
   &lt;label&gt;Email &lt;input type="email" name="email" required&gt;&lt;/label&gt;
   &lt;label&gt;Name (optional) &lt;input type="text" name="name"&gt;&lt;/label&gt;
   &lt;label&gt;&lt;input type="checkbox" name="consent" value="1" required&gt;
@@ -168,7 +168,7 @@ PARLEY_OWNER_EMAIL=you@example.org</code></pre>
 <tr><td><code>*_FILE</code> variants</td><td><code>RESEND_API_KEY_FILE</code>, <code>RESEND_WEBHOOK_SECRET_FILE</code>, <code>PARLEY_LINK_KEY_FILE</code> and <code>PARLEY_LINK_KEY_PREVIOUS_FILE</code> read the secret from a file, for Docker secrets.</td></tr>
 <tr><td><code>PARLEY_DB</code></td><td>SQLite path. <code>/data/parley.db</code> in the image.</td></tr>
 <tr><td><code>PARLEY_ADDR</code></td><td>Listen address. <code>0.0.0.0:8080</code> in the image.</td></tr>
-<tr><td><code>PARLEY_OWNER_EMAIL</code></td><td>Who owns the first list. On first start, when there is no list yet, Parley creates one (called &ldquo;Main list&rdquo;, at <code>list@</code> plus the host of <code>PARLEY_BASE_URL</code>) and makes this address its owner. Recommended. The list&rsquo;s name, subject prefix and address are edited under Settings.</td></tr>
+<tr><td><code>PARLEY_OWNER_EMAIL</code></td><td>Who owns the first list. On first start, when there is no list yet, Parley creates one (called &ldquo;Parley&rdquo;, at <code>list@</code> plus the host of <code>PARLEY_BASE_URL</code>) and makes this address its owner. Recommended. The list&rsquo;s name, subject prefix and address are edited under Settings.</td></tr>
 <tr><td><code>PARLEY_ACCENT</code></td><td>Optional default colour for buttons and highlights, like <code>#c8402a</code>. A colour saved in the admin wins.</td></tr>
 </tbody>
 </table>

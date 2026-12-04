@@ -230,3 +230,18 @@ func TestSetupCreatesTheListAndItsOwnerOnce(t *testing.T) {
 		t.Fatalf("%d %s", code, errw)
 	}
 }
+
+func TestSetupAndListCreateMakeTheSlugFromTheNameWhenNoneIsGiven(t *testing.T) {
+	f := newCfx(t, false)
+	f.ok("setup", "The Allotment Club", "list@lists.example.org", "boss@example.org")
+	ctx := context.Background()
+	l, err := f.st.ListBySlug(ctx, "the-allotment-club")
+	if err != nil || l.Name != "The Allotment Club" {
+		t.Fatalf("setup without a slug: %+v %v", l, err)
+	}
+	// A second list by the same route, with its own address.
+	f.ok("list", "create", "Choir", "choir@lists.example.org")
+	if c, err := f.st.ListBySlug(ctx, "choir"); err != nil || c.Name != "Choir" {
+		t.Fatalf("list create without a slug: %+v %v", c, err)
+	}
+}

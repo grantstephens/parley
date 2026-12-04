@@ -8,13 +8,6 @@ import (
 	"github.com/grantstephens/parley/listcore"
 )
 
-const (
-	// defaultSlug names the list a fresh installation starts with. It is short,
-	// not tied to any group, and reads cleanly in the addresses it ends up in:
-	// /lists/main/archive, /admin/main/members.
-	defaultSlug = "main"
-)
-
 // bootstrapList gives a new installation its first list, so a freshly started
 // container works without running a setup command. It does nothing when the
 // database already has a list, so restarts and existing installations are
@@ -28,7 +21,7 @@ func bootstrapList(ctx context.Context, st adminStore, c config, log *slog.Logge
 	if len(lists) > 0 {
 		return nil
 	}
-	l, err := st.CreateList(ctx, listcore.NewList(defaultSlug, listcore.DefaultListName, c.ListAddress))
+	l, err := st.CreateList(ctx, listcore.NewList("", "", c.ListAddress))
 	if err != nil {
 		return fmt.Errorf("creating the first list: %w", err)
 	}

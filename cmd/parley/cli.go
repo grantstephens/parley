@@ -36,8 +36,9 @@ type cliEnv struct {
 }
 
 const cliUsage = `usage:
-  parley setup <slug> <name> <address> <owner-email> [--owner-name NAME]   first list and its owner
-  parley list create <slug> <name> <address> [--join open|approval|invite]
+  parley setup [<slug>] <name> <address> <owner-email> [--owner-name NAME]   first list and its owner
+  parley list create [<slug>] <name> <address> [--join open|approval|invite]
+      (without a <slug> it is made from the name: "The Club" gives the-club)
   parley list set <slug> [--join open|approval|invite] [--notice-file path]
   parley list show <slug>
   parley member add <slug> <email> [--name NAME] [--role member|moderator|owner]
@@ -154,14 +155,18 @@ func listCreate(ctx context.Context, env cliEnv, args []string, out io.Writer) e
 	if err != nil {
 		return usagef("%v", err)
 	}
-	if len(pos) != 3 {
-		return usagef("list create needs <slug> <name> <address>")
+	if len(pos) != 2 && len(pos) != 3 {
+		return usagef("list create needs [<slug>] <name> <address>")
 	}
-	addr, ok := bareAddress(pos[2])
+	slug, rest := "", pos
+	if len(pos) == 3 {
+		slug, rest = pos[0], pos[1:]
+	}
+	addr, ok := bareAddress(rest[1])
 	if !ok {
-		return usagef("%q is not an email address", pos[2])
+		return usagef("%q is not an email address", rest[1])
 	}
-	l := listcore.NewList(pos[0], pos[1], addr)
+	l := listcore.NewList(slug, rest[0], addr)
 	if v, ok := fl["join"]; ok {
 		if l.JoinPolicy, err = parseJoin(v); err != nil {
 			return usagef("%v", err)
@@ -363,10 +368,14 @@ func setup(ctx context.Context, env cliEnv, args []string, out io.Writer) error 
 	if err != nil {
 		return usagef("%v", err)
 	}
-	if len(pos) != 4 {
-		return usagef("setup needs <slug> <name> <address> <owner-email>")
+	if len(pos) != 3 && len(pos) != 4 {
+		return usagef("setup needs [<slug>] <name> <address> <owner-email>")
 	}
-	slug, name, address, ownerEmail := pos[0], pos[1], pos[2], pos[3]
+	slug := ""
+	if len(pos) == 4 {
+		slug, pos = pos[0], pos[1:]
+	}
+	name, address, ownerEmail := pos[0], pos[1], pos[2]
 	if _, ok := bareAddress(address); !ok {
 		return fmt.Errorf("%q is not a plain email address", address)
 	}

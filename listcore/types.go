@@ -148,11 +148,49 @@ func (l List) Domain() string {
 }
 
 // NewList returns a list with privacy-first defaults.
-// DefaultListName is what a fresh installation's first list is called until
-// its owner renames it; the admin nudges them to.
-const DefaultListName = "Main list"
+// DefaultListName is what a list is called when nobody has named it: a fresh
+// installation's first list, until its owner renames it (the admin nudges them
+// to).
+const DefaultListName = "Parley"
 
+// Slugify turns a name into a slug: the short lowercase form used in a list's
+// web addresses ("Larkfield Allotment Society" becomes
+// "larkfield-allotment-society"). Anything that is not a letter or digit
+// separates words, and a name with none gives "list".
+func Slugify(name string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(name) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			if dash && b.Len() > 0 {
+				b.WriteByte('-')
+			}
+			dash = false
+			b.WriteRune(r)
+		} else {
+			dash = true
+		}
+	}
+	out := b.String()
+	if len(out) > 40 {
+		out = strings.TrimRight(out[:40], "-")
+	}
+	if out == "" {
+		return "list"
+	}
+	return out
+}
+
+// NewList makes a list with the privacy-first defaults. An empty name becomes
+// DefaultListName, and an empty slug is made from the name, so a list can be
+// created with nothing but an address.
 func NewList(slug, name, address string) List {
+	if strings.TrimSpace(name) == "" {
+		name = DefaultListName
+	}
+	if strings.TrimSpace(slug) == "" {
+		slug = Slugify(name)
+	}
 	return List{
 		Slug:                     slug,
 		Name:                     name,

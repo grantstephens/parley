@@ -30,7 +30,7 @@ func TestAFreshInstallGetsItsListAndOwner(t *testing.T) {
 	if err := bootstrapList(ctx, st, c, log); err != nil {
 		t.Fatal(err)
 	}
-	l, err := st.ListBySlug(ctx, defaultSlug)
+	l, err := st.ListBySlug(ctx, "parley")
 	if err != nil || l.Name != listcore.DefaultListName || l.SubjectTag != listcore.DefaultListName || l.Address != "list@lists.example.org" {
 		t.Fatalf("%+v %v", l, err)
 	}
@@ -70,7 +70,7 @@ func TestBootstrapWithoutAnOwnerSaysHowToAddOne(t *testing.T) {
 	if lists, _ := st.Lists(ctx); len(lists) != 1 {
 		t.Fatalf("no list was made: %v", lists)
 	}
-	if !strings.Contains(logs.String(), "PARLEY_OWNER_EMAIL") || !strings.Contains(logs.String(), "member add main") {
+	if !strings.Contains(logs.String(), "PARLEY_OWNER_EMAIL") || !strings.Contains(logs.String(), "member add parley") {
 		t.Errorf("no guidance logged: %s", logs.String())
 	}
 }
