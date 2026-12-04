@@ -219,9 +219,11 @@ func (s *site) page(p listcore.Principal, l listcore.List, nav []NavItem, d any)
 }
 
 func (s *site) adminNav(l listcore.List, me listcore.Subscriber, current string) []NavItem {
-	items := []NavItem{
-		{"Members", "/admin/" + l.Slug + "/members", current == "members"},
-		{"Held posts", "/admin/" + l.Slug + "/moderation", current == "moderation"},
+	var items []NavItem
+	if me.Sub.Role != listcore.RoleMember {
+		items = append(items,
+			NavItem{"Members", "/admin/" + l.Slug + "/members", current == "members"},
+			NavItem{"Held posts", "/admin/" + l.Slug + "/moderation", current == "moderation"})
 	}
 	if me.Sub.Role == listcore.RoleOwner {
 		items = append(items,
@@ -230,8 +232,39 @@ func (s *site) adminNav(l listcore.List, me listcore.Subscriber, current string)
 			NavItem{"Setup", "/admin/" + l.Slug + "/setup", current == "setup"},
 			NavItem{"Email setup", "/admin/" + l.Slug + "/dns", current == "dns"})
 	}
-	items = append(items, NavItem{"Archive", "/lists/" + l.Slug + "/archive", false}, NavItem{"My account", "/me", false})
+	items = append(items, NavItem{"Archive", "/lists/" + l.Slug + "/archive", current == "archive"}, NavItem{"My account", "/me", current == "me"})
 	return items
+}
+
+// signedInNav is the menu for pages that are not admin pages (the archive, My
+// account): the same one the admin pages show, so the tabs never disappear
+// when you move between them. A page tied to no list (l is the zero List) uses
+// the person's own list: the one they run, else the first they belong to.
+func (s *site) signedInNav(ctx context.Context, p listcore.Principal, l listcore.List, current string) []NavItem {
+	var sub listcore.Subscriber
+	if l.ID != 0 {
+		if got, err := s.App.Store.SubscriberByMemberID(ctx, l.ID, p.Member.ID); err == nil {
+			sub = got
+		}
+	} else {
+		ms, _ := s.App.Store.Memberships(ctx, p.Member.ID)
+		best := -1
+		for i, m := range ms {
+			switch {
+			case !m.Sub.Sub.Active:
+			case best < 0, m.Sub.Sub.Role != listcore.RoleMember && ms[best].Sub.Sub.Role == listcore.RoleMember:
+				best = i
+			}
+		}
+		if best < 0 {
+			return []NavItem{{"My account", "/me", current == "me"}}
+		}
+		l, sub = ms[best].List, ms[best].Sub
+	}
+	if !sub.Sub.Active {
+		return []NavItem{{"My account", "/me", current == "me"}}
+	}
+	return s.adminNav(l, sub, current)
 }
 
 func (s *site) back(w http.ResponseWriter, r *http.Request, to string) {
@@ -398,11 +431,7 @@ func (s *site) renderMe(w http.ResponseWriter, r *http.Request, p listcore.Princ
 }
 
 func (s *site) meNav(ctx context.Context, p listcore.Principal, current string) []NavItem {
-	items := []NavItem{{"My account", "/me", current == "me"}}
-	if staff, err := s.App.Auth.StaffLists(ctx, p); err == nil && len(staff) > 0 {
-		items = append(items, NavItem{"Admin", "/admin", false})
-	}
-	return items
+	return s.signedInNav(ctx, p, listcore.List{}, current)
 }
 
 func (s *site) memberList(w http.ResponseWriter, r *http.Request, p listcore.Principal) (listcore.List, bool) {
@@ -571,16 +600,15 @@ func (s *site) archiveAccess(w http.ResponseWriter, r *http.Request) (l listcore
 	return l, nil, false
 }
 
-func (s *site) archiveNav(l listcore.List, p *listcore.Principal) []NavItem {
-	items := []NavItem{{"Archive", "/lists/" + l.Slug + "/archive", true}}
-	if p != nil {
-		items = append(items, NavItem{"My account", "/me", false})
+func (s *site) archiveNav(ctx context.Context, l listcore.List, p *listcore.Principal) []NavItem {
+	if p == nil {
+		return []NavItem{{"Archive", "/lists/" + l.Slug + "/archive", true}}
 	}
-	return items
+	return s.signedInNav(ctx, *p, l, "archive")
 }
 
-func (s *site) archivePage(l listcore.List, p *listcore.Principal, d any, description string) AppPage {
-	pg := AppPage{List: l, Nav: s.archiveNav(l, p), Index: l.ArchivePublic, Description: description, D: d}
+func (s *site) archivePage(ctx context.Context, l listcore.List, p *listcore.Principal, d any, description string) AppPage {
+	pg := AppPage{List: l, Nav: s.archiveNav(ctx, l, p), Index: l.ArchivePublic, Description: description, D: d}
 	if p != nil {
 		m := p.Member
 		pg.Member, pg.CSRF = &m, p.Session.CSRF
@@ -650,7 +678,7 @@ func (s *site) archiveIndex(w http.ResponseWriter, r *http.Request) {
 		}
 		sort.Slice(v.Threads, func(i, j int) bool { return v.Threads[i].latest > v.Threads[j].latest })
 	}
-	pg := s.archivePage(l, p, v, "Archive of "+strings.TrimSpace(l.Name)+": read and search past discussions.")
+	pg := s.archivePage(r.Context(), l, p, v, "Archive of "+strings.TrimSpace(l.Name)+": read and search past discussions.")
 	// Search results are an unbounded set of near-duplicate pages: only the
 	// plain archive index is worth indexing.
 	pg.Index = pg.Index && q == ""
@@ -714,7 +742,7 @@ func (s *site) archiveThread(w http.ResponseWriter, r *http.Request) {
 		}
 		v.Messages = append(v.Messages, mv)
 	}
-	s.r.app(w, http.StatusOK, "archive_thread", s.archivePage(l, p, v, threadExcerpt(v)))
+	s.r.app(w, http.StatusOK, "archive_thread", s.archivePage(r.Context(), l, p, v, threadExcerpt(v)))
 }
 
 // threadExcerpt is the thread page's search snippet: the subject and the

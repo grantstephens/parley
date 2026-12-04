@@ -1209,8 +1209,37 @@ func TestAdminHomeGoesStraightToTheList(t *testing.T) {
 			t.Errorf("%s still shows the multi-list navigation", p)
 		}
 	}
-	if body := owner.get("/me").Body; !strings.Contains(body, ">Admin<") || !strings.Contains(body, "My account") {
-		t.Error("an organiser's account page lacks the Admin link")
+}
+
+func TestTheMenuIsTheSameOnAdminArchiveAndAccountPages(t *testing.T) {
+	e := newAppEnv(t)
+	owner := e.signIn("owner@example.org")
+	member := e.signIn("mem@example.org")
+	tabs := []string{">Members<", ">Held posts<", ">Import<", ">Settings<", ">Setup<", ">Email setup<", ">Archive<", ">My account<"}
+	for page, current := range map[string]string{
+		"/admin/club/settings": "Settings", "/lists/club/archive": "Archive", "/me": "My account",
+	} {
+		body := owner.get(page).Body
+		for _, tab := range tabs {
+			if !strings.Contains(body, tab) {
+				t.Errorf("%s: owner's menu lacks %s", page, tab)
+			}
+		}
+		if !strings.Contains(body, `aria-current="page">`+current+"<") {
+			t.Errorf("%s: %q is not marked as the current tab", page, current)
+		}
+	}
+	// A plain member never sees the admin tabs, on any page.
+	for _, page := range []string{"/lists/club/archive", "/me"} {
+		body := member.get(page).Body
+		if !strings.Contains(body, ">Archive<") || !strings.Contains(body, ">My account<") {
+			t.Errorf("%s: member's menu is missing Archive or My account", page)
+		}
+		for _, admin := range []string{">Members<", ">Settings<", ">Held posts<"} {
+			if strings.Contains(body, admin) {
+				t.Errorf("%s: member sees %s", page, admin)
+			}
+		}
 	}
 }
 
