@@ -42,6 +42,7 @@ type appEnv struct {
 	mod     listcore.Subscriber
 	member  listcore.Subscriber
 	counter int
+	app     *httpd.App
 }
 
 func newAppEnv(t *testing.T) *appEnv {
@@ -83,6 +84,7 @@ func newAppEnv(t *testing.T) *appEnv {
 		Joiner: &listcore.Joiner{Store: st, Sender: e.fk, Signer: signer, Limiter: lim, Now: clock},
 		Store:  st,
 	}
+	e.app = app
 	site, err := httpd.NewSite(httpd.Site{J: app.Joiner, App: app})
 	if err != nil {
 		t.Fatal(err)
@@ -1233,5 +1235,41 @@ func TestRemoveAndEraseAskForConfirmationOnTheirOwnPage(t *testing.T) {
 	// Confirming goes through.
 	if r := owner.act(base+"/remove", url.Values{"confirm": {"yes"}}); r.Code != 200 {
 		t.Fatalf("remove: %d", r.Code)
+	}
+}
+
+type stubAccount struct{ st listcore.AccountStatus }
+
+func (s stubAccount) CheckAccount(context.Context) listcore.AccountStatus { return s.st }
+
+func TestEmailSetupPageShowsTheConnectionToResend(t *testing.T) {
+	e := newAppEnv(t)
+	owner := e.signIn("owner@example.org")
+	e.app.Setup = listcore.SetupInfo{BaseURL: "https://lists.example.org", APIKeySet: true, WebhookSecretSet: true, LinkKeySet: true}
+	e.app.Account = stubAccount{listcore.AccountStatus{KeyRefused: true, Refusal: "API key is invalid"}}
+
+	page := owner.get("/admin/club/dns")
+	for _, want := range []string{"Connection to Resend", "Resend refused the key: API key is invalid", "has not called the webhook yet", "Visitor address header", "DNS records"} {
+		if !strings.Contains(page.Body, want) {
+			t.Errorf("email setup page lacks %q", want)
+		}
+	}
+	if strings.Contains(page.Body, "re_") {
+		t.Error("something key-shaped reached the page")
+	}
+
+	// Once Resend has called the webhook and accepts the key, those lines clear.
+	if err := e.st.RecordWebhook(context.Background(), time.Now().Add(-2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	e.app.Account = stubAccount{listcore.AccountStatus{Domains: []listcore.DomainInfo{{Name: e.list.Domain(), Status: "verified", Sending: "enabled", Receiving: "enabled"}}}}
+	page = owner.get("/admin/club/dns")
+	for _, want := range []string{"Resend accepted it", "2 minutes ago", "Resend receives mail for " + e.list.Domain()} {
+		if !strings.Contains(page.Body, want) {
+			t.Errorf("working setup page lacks %q", want)
+		}
+	}
+	if strings.Contains(page.Body, "refused") {
+		t.Error("a working setup still shows a refusal")
 	}
 }

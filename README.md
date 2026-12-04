@@ -15,7 +15,7 @@ A self-hostable discussion mailing list for small non-profit groups: members ema
 - **Joining from a website.** A plain HTML form posts to Parley, the visitor confirms by email (double opt-in), and every join leaves a consent record. Nothing about a person is stored until they press Confirm. Every message footer carries a signed unsubscribe link, and the mail client's one-click unsubscribe works.
 
 - **Sign-in** by emailed link (one press, single use, 15 minutes; an owner's or moderator's link also needs the browser that asked for it).
-- **Admin** (server-rendered, no JavaScript): members, approvals, roles, held-post moderation (approve, reject, block sender), settings, CSV import and export, a per-person data download and erasure, and an email-setup check that reads your DNS.
+- **Admin** (server-rendered, no JavaScript): members, approvals, roles, held-post moderation (approve, reject, block sender), settings, CSV import and export, a per-person data download and erasure, and an email-setup check that reads your DNS and asks Resend whether the API key works, the domain is verified and receiving, and the webhook has been called.
 - **Delivery modes.** Each member chooses: every message, a daily digest, a weekly digest, or web only. Digests list the threads first, hide quoted replies and link to the archive. New members start on the daily digest.
 - **Archive** with threads, search and folded quoted text. Members-only by default (`noindex`); a list can make it public. Message bodies show as plain text and attachments only ever download.
 - **Moderators are told** when posts are held, at most once an hour; held posts are deleted after 30 days (per list); nobody is bounced.
@@ -59,7 +59,7 @@ First list and owner, from the command line (in the container: `docker exec parl
 parley setup club "The Club" club@lists.example.org you@example.org
 ```
 
-Then open `https://<your host>/signin`, enter that address and follow the link. Everything else is in the admin: write the privacy notice and choose how people join under **Settings**, check your DNS under **Email setup**, add or import people under **Members** and **Import**. New lists are invite-only and need a privacy notice before they take public sign-ups.
+Then open `https://<your host>/signin`, enter that address and follow the link. Everything else is in the admin: write the privacy notice and choose how people join under **Settings**, check your DNS and your Resend connection under **Email setup**, add or import people under **Members** and **Import**. New lists are invite-only and need a privacy notice before they take public sign-ups.
 
 The command line stays for scripting and for when you can't sign in:
 

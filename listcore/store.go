@@ -133,6 +133,12 @@ type Store interface {
 	Accent(ctx context.Context) (string, error)
 	SetAccent(ctx context.Context, accent string) error
 
+	// RecordWebhook notes the last time the provider called the webhook with a
+	// valid signature; LastWebhook returns it (the zero time if never). The
+	// Email setup page uses it to show whether the webhook is wired up.
+	RecordWebhook(ctx context.Context, at time.Time) error
+	LastWebhook(ctx context.Context) (time.Time, error)
+
 	// Home is the editable text of the public homepage (empty fields mean the
 	// built-in wording); SetHome saves it.
 	Home(ctx context.Context) (Home, error)

@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"sync/atomic"
 	"time"
 
 	"github.com/grantstephens/parley/listcore"
@@ -28,10 +29,28 @@ type Webhook struct {
 	P   *listcore.Pipeline
 	Log *slog.Logger
 	Now func() time.Time
+
+	// lastNoted is when a valid call was last written down, so a burst of
+	// events costs one write a minute, not one each.
+	lastNoted atomic.Int64
 }
 
 func NewWebhookHandler(v *resend.Verifier, d *resend.Decoder, p *listcore.Pipeline, log *slog.Logger) http.Handler {
 	return &Webhook{V: v, D: d, P: p, Log: log, Now: time.Now}
+}
+
+// note records that Resend called with a valid signature, which is what proves
+// the webhook and its secret are wired up; the Email setup page reads it.
+func (h *Webhook) note(ctx context.Context) {
+	now := h.Now()
+	if last := h.lastNoted.Load(); last != 0 && now.Unix()-last < 60 {
+		return
+	}
+	if err := h.P.Store.RecordWebhook(ctx, now); err != nil {
+		h.Log.Warn("could not record webhook call", "err", err)
+		return
+	}
+	h.lastNoted.Store(now.Unix())
 }
 
 func (h *Webhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -59,6 +78,8 @@ func (h *Webhook) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
+
+	h.note(r.Context())
 
 	if ev.Type == "email.received" {
 		h.received(w, r, ev)

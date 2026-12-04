@@ -286,7 +286,11 @@ func run(log *slog.Logger) error {
 	moderator := &listcore.Moderator{Store: st, Sender: sender, Now: clock, BaseURL: c.BaseURL, Log: log}
 	app := &httpd.App{
 		Auth: auth, Joiner: joiner, Digest: digester, Mod: moderator, Store: st, BaseURL: c.BaseURL, Log: log,
-		Admin: &listcore.Admin{Store: st, Sender: sender, Signer: signer, Now: clock, BaseURL: c.BaseURL, Log: log},
+		Admin:   &listcore.Admin{Store: st, Sender: sender, Signer: signer, Now: clock, BaseURL: c.BaseURL, Log: log},
+		Account: sender,
+		Setup: listcore.SetupInfo{BaseURL: c.BaseURL, TrustHeader: c.TrustHeader,
+			APIKeySet: c.APIKey != "", WebhookSecretSet: c.WebhookSecret != "",
+			LinkKeySet: len(c.LinkKey) > 0, LinkKeyPreviousSet: len(c.LinkKeyPrevious) > 0},
 	}
 	site, err := httpd.NewSite(httpd.Site{J: joiner, TrustHeader: c.TrustHeader, Log: log, App: app, Accent: c.Accent})
 	if err != nil {

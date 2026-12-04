@@ -350,3 +350,21 @@ func TestHealthzIsOpenAndSilent(t *testing.T) {
 		t.Fatalf("POST status %d", w.Code)
 	}
 }
+
+func TestOnlyAValidlySignedCallIsRemembered(t *testing.T) {
+	e := newEnv(t)
+	bad := httptest.NewRequest("POST", "/webhooks/resend", strings.NewReader(received()))
+	bad.Header = sign("msg_bad", now, "a different body")
+	if w := httptest.NewRecorder(); func() int { e.h.ServeHTTP(w, bad); return w.Code }() != 401 {
+		t.Fatal("setup: a bad signature was not refused")
+	}
+	if got, _ := e.st.LastWebhook(context.Background()); !got.IsZero() {
+		t.Fatalf("an unsigned call was recorded: %v", got)
+	}
+	if w := e.post("msg_ok", now, received()); w.Code != 200 {
+		t.Fatalf("valid call: %d", w.Code)
+	}
+	if got, _ := e.st.LastWebhook(context.Background()); got.IsZero() {
+		t.Error("a valid call was not recorded")
+	}
+}

@@ -6,7 +6,9 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/grantstephens/parley/listcore"
 )
@@ -174,4 +176,31 @@ func (s *Store) SetTracking(ctx context.Context, t listcore.Tracking) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+const webhookKey = "last_webhook_at"
+
+// RecordWebhook saves when the provider last called the webhook validly.
+func (s *Store) RecordWebhook(ctx context.Context, at time.Time) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO instance (key, value) VALUES (?, ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, webhookKey, strconv.FormatInt(at.Unix(), 10))
+	return err
+}
+
+// LastWebhook returns when the provider last called the webhook validly, or
+// the zero time if it never has.
+func (s *Store) LastWebhook(ctx context.Context) (time.Time, error) {
+	var v string
+	err := s.db.QueryRowContext(ctx, `SELECT value FROM instance WHERE key = ?`, webhookKey).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return time.Time{}, nil
+	}
+	if err != nil {
+		return time.Time{}, err
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil {
+		return time.Time{}, nil
+	}
+	return time.Unix(n, 0), nil
 }

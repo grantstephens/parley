@@ -137,3 +137,21 @@ func TestListRoundTripsNotice(t *testing.T) {
 }
 
 var _ = time.Now
+
+func TestWebhookCallIsRemembered(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "w.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if got, err := st.LastWebhook(context.Background()); err != nil || !got.IsZero() {
+		t.Fatalf("before any call: %v %v", got, err)
+	}
+	at := time.Date(2026, 12, 4, 9, 30, 0, 0, time.UTC)
+	if err := st.RecordWebhook(context.Background(), at); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := st.LastWebhook(context.Background()); !got.Equal(at) {
+		t.Errorf("got %v, want %v", got, at)
+	}
+}

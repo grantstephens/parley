@@ -29,8 +29,13 @@ type App struct {
 	// Resolver and DNS drive the email setup check; nil Resolver uses the system's.
 	Resolver listcore.Resolver
 	DNS      listcore.DNSExpect
-	BaseURL  string
-	Log      *slog.Logger
+	// Setup says how this deployment is configured (never a secret's value),
+	// and Account, when set, asks the mail provider about the API key and
+	// domain. Both feed the connection checks on the Email setup page.
+	Setup   listcore.SetupInfo
+	Account listcore.AccountChecker
+	BaseURL string
+	Log     *slog.Logger
 }
 
 const (
@@ -1591,7 +1596,9 @@ func (s *site) digestSend(w http.ResponseWriter, r *http.Request, p listcore.Pri
 
 type dnsView struct {
 	Domain string
-	Items  []listcore.DNSItem
+	// Connection is the configuration and provider checks; Items the DNS ones.
+	Connection []listcore.DNSItem
+	Items      []listcore.DNSItem
 }
 
 func (s *site) dnsPage(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
@@ -1601,6 +1608,23 @@ func (s *site) dnsPage(w http.ResponseWriter, r *http.Request, p listcore.Princi
 	if s.App.Resolver != nil {
 		res = s.App.Resolver
 	}
-	v := dnsView{Domain: l.Domain(), Items: listcore.CheckDNS(ctx, res, l.Domain(), s.App.DNS)}
+	// Ask the provider while the DNS lookups run: each can take seconds.
+	var acct *listcore.AccountStatus
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if s.App.Account != nil {
+			a := s.App.Account.CheckAccount(ctx)
+			acct = &a
+		}
+	}()
+	items := listcore.CheckDNS(ctx, res, l.Domain(), s.App.DNS)
+	<-done
+	seen, err := s.App.Store.LastWebhook(ctx)
+	if err != nil {
+		s.logf("dns", "err", err)
+	}
+	v := dnsView{Domain: l.Domain(), Items: items,
+		Connection: listcore.CheckSetup(s.App.Setup, l.Domain(), acct, seen, time.Now())}
 	s.r.app(w, http.StatusOK, "admin_dns", s.page(p, l, s.adminNav(l, me, "dns"), v))
 }
