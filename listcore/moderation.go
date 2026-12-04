@@ -188,7 +188,7 @@ func (m *Moderator) noticeMail(l List, to Member, n int, now time.Time) Outbound
 	var b strings.Builder
 	fmt.Fprintf(&b, "%d post%s waiting for a moderator on %s.\n\nReview %s: %s\n\n", n, plural(n), flatten(l.Name), pronoun(n), link)
 	b.WriteString("You get at most one of these an hour. Nobody has been told their post is held.\n\n-- \nPowered by parley: " + ProductURL + "\n")
-	return OutboundMessage{
+	return WithHTML(OutboundMessage{
 		ID:        id,
 		To:        mail.Address{Address: to.Email},
 		From:      mail.Address{Name: flatten(l.Name), Address: l.Address},
@@ -196,7 +196,7 @@ func (m *Moderator) noticeMail(l List, to Member, n int, now time.Time) Outbound
 		MessageID: "<" + id + "@" + l.Domain() + ">",
 		Text:      b.String(),
 		Headers:   []Header{{Name: "Auto-Submitted", Value: "auto-generated"}, {Name: "X-Auto-Response-Suppress", Value: "OOF, AutoReply"}},
-	}
+	}, map[string]string{link: "Open the moderation queue"})
 }
 
 func pronoun(n int) string {

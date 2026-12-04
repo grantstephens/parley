@@ -249,11 +249,11 @@ func (a *Admin) reconfirmMail(l List, s Subscriber) OutboundMessage {
 	fmt.Fprintf(&b, "An organiser of %s added this address to the list and would like you to confirm you want to be on it.\n\n", flatten(l.Name))
 	fmt.Fprintf(&b, "Until you confirm, you will not get any list email. To confirm, open this link and press the Confirm button:\n\n%s\n\n", link)
 	b.WriteString("The link works for 14 days. If you don't want to be on the list, ignore this email and nothing more happens.\n\n-- \nPowered by parley: " + ProductURL + "\n")
-	return OutboundMessage{
+	return WithHTML(OutboundMessage{
 		ID: id, To: mail.Address{Address: s.Member.Email}, From: mail.Address{Name: flatten(l.Name), Address: l.Address},
 		Subject: "Please confirm you want to be on " + flatten(l.Name), MessageID: "<" + id + "@" + l.Domain() + ">",
 		Text: b.String(), Headers: []Header{{Name: "Auto-Submitted", Value: "auto-generated"}},
-	}
+	}, map[string]string{link: "Open the confirmation page"})
 }
 
 // ReconfirmView and Reconfirm are the page and button for an imported
@@ -409,14 +409,14 @@ func (a *Admin) Approve(ctx context.Context, l List, memberID int64) (notified b
 		return false, err
 	}
 	id := fmt.Sprintf("approved-%s-%d", l.Slug, memberID)
-	res := a.Sender.SendBatch(ctx, []OutboundMessage{{
+	res := a.Sender.SendBatch(ctx, []OutboundMessage{WithHTML(OutboundMessage{
 		ID: id, To: mail.Address{Address: sub.Member.Email}, From: mail.Address{Name: flatten(l.Name), Address: l.Address},
 		Subject: "You're in: " + flatten(l.Name), MessageID: "<" + id + "@" + l.Domain() + ">",
 		Text: "An organiser has approved your request to join " + flatten(l.Name) + ".\n\n" +
 			"You'll get the group's messages from now on. Every message has an unsubscribe link at the bottom.\n" +
 			"-- \nPowered by parley: " + ProductURL + "\n",
 		Headers: []Header{{Name: "Auto-Submitted", Value: "auto-generated"}},
-	}})
+	}, nil)})
 	return len(res) == 1 && res[0].Err == nil, nil
 }
 

@@ -71,3 +71,34 @@ func TestDigestHasHTMLWithLinkedFooterAndArchiveLinks(t *testing.T) {
 		t.Errorf("text part lost its links: %s", out.Text)
 	}
 }
+
+func TestSystemEmailsHideTheirSignedLinkBehindALabel(t *testing.T) {
+	l := NewList("a", "Perth & Kinross", "a@lists.example.org")
+	cases := []struct {
+		name  string
+		m     OutboundMessage
+		path  string
+		label string
+	}{
+		{"confirm", (&Joiner{BaseURL: "https://lists.example.org"}).confirmationMail(l, "x@y.example", "TOKEN", time.Now()), "/c/TOKEN", "Open the confirmation page"},
+		{"sign in", (&Auth{BaseURL: "https://lists.example.org"}).loginMail(l, "x@y.example", "TOKEN", "nonce", true), "/signin/TOKEN", "Open the sign-in page"},
+	}
+	for _, c := range cases {
+		link := "https://lists.example.org" + c.path
+		if !strings.Contains(c.m.Text, link) {
+			t.Errorf("%s: text part lost the link", c.name)
+		}
+		if !strings.Contains(c.m.HTML, `href="`+link+`"`) || !strings.Contains(c.m.HTML, ">"+c.label+"</a>") {
+			t.Errorf("%s: html lacks the labelled link: %s", c.name, c.m.HTML)
+		}
+		if strings.Contains(c.m.HTML, ">"+link) || strings.Contains(c.m.HTML, "TOKEN</a>") {
+			t.Errorf("%s: html shows the raw address: %s", c.name, c.m.HTML)
+		}
+		if !strings.Contains(c.m.HTML, "Powered by <a") || strings.Contains(c.m.HTML, "-- ") {
+			t.Errorf("%s: footer wrong in html: %s", c.name, c.m.HTML)
+		}
+	}
+	if !strings.Contains(cases[0].m.HTML, "Perth &amp; Kinross") {
+		t.Errorf("list name not escaped: %s", cases[0].m.HTML)
+	}
+}

@@ -174,7 +174,7 @@ func (a *Auth) loginMail(from List, to, token, nonce string, bound bool) Outboun
 		b.WriteString(" Open it in the same browser you asked from.")
 	}
 	b.WriteString("\nIf it wasn't you, ignore this email and nothing happens.\n\n-- \nPowered by parley: " + ProductURL + "\n")
-	return OutboundMessage{
+	return WithHTML(OutboundMessage{
 		ID:        id,
 		To:        mail.Address{Address: to},
 		From:      mail.Address{Name: flatten(from.Name), Address: from.Address},
@@ -182,7 +182,7 @@ func (a *Auth) loginMail(from List, to, token, nonce string, bound bool) Outboun
 		MessageID: "<" + id + "@" + from.Domain() + ">",
 		Text:      b.String(),
 		Headers:   []Header{{Name: "Auto-Submitted", Value: "auto-generated"}, {Name: "X-Auto-Response-Suppress", Value: "OOF, AutoReply"}},
-	}
+	}, map[string]string{link: "Open the sign-in page"})
 }
 
 // checkLogin verifies a sign-in token without using it up.
@@ -351,6 +351,7 @@ func (a *Auth) RequestAlternate(ctx context.Context, p Principal, address string
 			link + "\n\nThe link works for 48 hours. If it isn't yours, ignore this email and nothing happens.\n\n-- \nPowered by parley: " + ProductURL + "\n",
 		Headers: []Header{{Name: "Auto-Submitted", Value: "auto-generated"}},
 	}
+	msg = WithHTML(msg, map[string]string{link: "Open the confirmation page"})
 	res := a.Sender.SendBatch(ctx, []OutboundMessage{msg})
 	if len(res) != 1 || res[0].Err != nil {
 		return errors.New("the confirmation email could not be sent; try again later")

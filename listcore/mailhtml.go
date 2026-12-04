@@ -21,7 +21,11 @@ var urlRe = regexp.MustCompile(`https?://[^\s<>"']+`)
 
 // linkify escapes text for HTML and turns web addresses in it into links. A
 // full stop or bracket that ends the sentence is not part of the address.
-func linkify(s string) string {
+func linkify(s string) string { return linkifyLabelled(s, nil) }
+
+// linkifyLabelled is linkify, except an address with an entry in labels shows
+// that text instead of the address.
+func linkifyLabelled(s string, labels map[string]string) string {
 	var b strings.Builder
 	last := 0
 	for _, m := range urlRe.FindAllStringIndex(s, -1) {
@@ -34,7 +38,11 @@ func linkify(s string) string {
 		}
 		b.WriteString(html.EscapeString(s[last:start]))
 		u := html.EscapeString(s[start:end])
-		b.WriteString(`<a href="` + u + `"` + linkRel + `>` + u + `</a>`)
+		shown := u
+		if l, ok := labels[s[start:end]]; ok {
+			shown = html.EscapeString(l)
+		}
+		b.WriteString(`<a href="` + u + `"` + linkRel + `>` + shown + `</a>`)
 		last = end
 	}
 	b.WriteString(html.EscapeString(s[last:]))
@@ -54,12 +62,14 @@ func unquote(line string) string {
 // everything is escaped, web addresses become links, line breaks and
 // indentation are kept, and lines quoted with ">" go in a quote block. It uses
 // no scripts, images or external styles.
-func PlainToHTML(text string) string {
+func PlainToHTML(text string) string { return plainToHTMLLabelled(text, nil) }
+
+func plainToHTMLLabelled(text string, labels map[string]string) string {
 	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
-	return "<div>" + renderLines(strings.Split(strings.TrimRight(text, "\n"), "\n")) + "</div>"
+	return "<div>" + renderLines(strings.Split(strings.TrimRight(text, "\n"), "\n"), labels) + "</div>"
 }
 
-func renderLines(lines []string) string {
+func renderLines(lines []string, labels map[string]string) string {
 	var b strings.Builder
 	for i := 0; i < len(lines); {
 		if isQuoted(lines[i]) {
@@ -69,11 +79,11 @@ func renderLines(lines []string) string {
 				inner = append(inner, unquote(lines[j]))
 				j++
 			}
-			b.WriteString(`<blockquote style="` + quoteStyle + `">` + renderLines(inner) + `</blockquote>`)
+			b.WriteString(`<blockquote style="` + quoteStyle + `">` + renderLines(inner, labels) + `</blockquote>`)
 			i = j
 			continue
 		}
-		b.WriteString(indent(lines[i]))
+		b.WriteString(indent(lines[i], labels))
 		b.WriteString("<br>\n")
 		i++
 	}
@@ -81,11 +91,11 @@ func renderLines(lines []string) string {
 }
 
 // indent keeps leading spaces, which HTML would otherwise collapse.
-func indent(line string) string {
+func indent(line string, labels map[string]string) string {
 	trimmed := strings.TrimLeft(line, " \t")
 	lead := len(line) - len(trimmed)
 	pad := strings.Repeat("&nbsp;", lead)
-	return pad + linkify(trimmed)
+	return pad + linkifyLabelled(trimmed, labels)
 }
 
 // mailFooter builds the two forms of a message's footer. names are the lines
@@ -114,4 +124,18 @@ func mailFooter(names []string, links []footerLink) (text, htmlOut string) {
 	}
 	h.WriteString(`Powered by <a href="` + ProductURL + `"` + linkRel + `>parley</a></p>`)
 	return t.String(), h.String()
+}
+
+// WithHTML gives a system email (sign-in link, confirmation and so on) an HTML
+// part made from its text, so each address in links is shown as the label it
+// maps to ("Open the sign-in page") instead of the long signed address. The
+// text part is unchanged. The credit line after "-- " becomes a footer.
+func WithHTML(m OutboundMessage, links map[string]string) OutboundMessage {
+	body := m.Text
+	if i := strings.LastIndex(body, "\n-- \n"); i >= 0 {
+		body = body[:i]
+	}
+	m.HTML = plainToHTMLLabelled(body, links) +
+		`<hr style="` + ruleStyle + `"><p style="` + mutedStyle + `">Powered by <a href="` + ProductURL + `"` + linkRel + `>parley</a></p>`
+	return m
 }

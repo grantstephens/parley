@@ -225,7 +225,7 @@ func (j *Joiner) confirmationMail(l List, email, token string, iat time.Time) Ou
 	fmt.Fprintf(&b, "Someone, hopefully you, asked to join %s with this address.\n\n", flatten(l.Name))
 	fmt.Fprintf(&b, "To confirm, open this link and press the Confirm button:\n\n%s\n\n", link)
 	b.WriteString("The link works for 48 hours. If it wasn't you, ignore this email and nothing happens.\n\n-- \nPowered by parley: " + ProductURL + "\n")
-	return OutboundMessage{
+	return WithHTML(OutboundMessage{
 		ID:        id,
 		To:        mail.Address{Address: email},
 		From:      mail.Address{Name: flatten(l.Name), Address: l.Address},
@@ -233,7 +233,7 @@ func (j *Joiner) confirmationMail(l List, email, token string, iat time.Time) Ou
 		MessageID: "<" + id + "@" + l.Domain() + ">",
 		Text:      b.String(),
 		Headers:   []Header{{Name: "Auto-Submitted", Value: "auto-generated"}},
-	}
+	}, map[string]string{link: "Open the confirmation page"})
 }
 
 // checkConfirm verifies a confirm token and that joining is still allowed.

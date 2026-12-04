@@ -325,7 +325,7 @@ func memberApprove(ctx context.Context, env cliEnv, args []string, out io.Writer
 		return nil
 	}
 	id := fmt.Sprintf("approved-%s-%d", l.Slug, sub.Member.ID)
-	res := env.Sender.SendBatch(ctx, []listcore.OutboundMessage{{
+	res := env.Sender.SendBatch(ctx, []listcore.OutboundMessage{listcore.WithHTML(listcore.OutboundMessage{
 		ID:        id,
 		To:        mail.Address{Address: sub.Member.Email},
 		From:      mail.Address{Name: l.Name, Address: l.Address},
@@ -335,7 +335,7 @@ func memberApprove(ctx context.Context, env cliEnv, args []string, out io.Writer
 			"You'll get the group's messages from now on. Every message has an unsubscribe link at the bottom.\n" +
 			"-- \nPowered by parley: " + listcore.ProductURL + "\n",
 		Headers: []listcore.Header{{Name: "Auto-Submitted", Value: "auto-generated"}},
-	}})
+	}, nil)})
 	if len(res) != 1 || res[0].Err != nil {
 		fmt.Fprintln(out, "approved, but the notification email failed: tell them yourself.")
 	}
