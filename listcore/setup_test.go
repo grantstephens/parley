@@ -63,7 +63,7 @@ func TestSetupSaysWhatIsWrong(t *testing.T) {
 		{"http public address", func(i *listcore.SetupInfo) { i.BaseURL = "http://lists.example.org" }, nil, now, "Public address", listcore.DNSWarn, "not https"},
 		{"local http is fine", func(i *listcore.SetupInfo) { i.BaseURL = "http://localhost:8080" }, nil, now, "Public address", listcore.DNSOK, "local testing"},
 		{"no webhook yet", func(*listcore.SetupInfo) {}, nil, time.Time{}, "Resend webhook", listcore.DNSWarn, "has not called"},
-		{"restricted key", func(*listcore.SetupInfo) {}, &listcore.AccountStatus{KeyRestricted: true}, now, "Resend API key", listcore.DNSOK, "limited to sending"},
+		{"restricted key", func(*listcore.SetupInfo) {}, &listcore.AccountStatus{KeyRestricted: true}, now, "Resend API key", listcore.DNSWarn, "only has Sending access"},
 		{"unreachable", func(*listcore.SetupInfo) {}, &listcore.AccountStatus{Err: "timeout"}, now, "Resend API key", listcore.DNSWarn, "could not be asked"},
 		{"no proxy header", func(i *listcore.SetupInfo) { i.TrustHeader = "" }, nil, now, "Visitor address header", listcore.DNSWarn, "not set"},
 		{"rotating link key", func(i *listcore.SetupInfo) { i.LinkKeyPreviousSet = true }, nil, now, "Link signing key", listcore.DNSOK, "rotation"},

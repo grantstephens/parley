@@ -77,13 +77,38 @@
 
 <section aria-labelledby="resend">
 <h2 id="resend">1. Set up Resend</h2>
+<p class="measure">Parley sends and receives all its mail through <a href="https://resend.com" rel="noopener">Resend</a>. You need four things from it: a verified domain, receiving switched on for that domain, an API key, and a webhook. Make a Resend account first (the free plan is fine for a trial; see <a href="#operate">costs</a>), then follow these in order.</p>
+
+<h3>1. Add and verify your domain</h3>
 <ol class="plain measure">
-<li>Add your domain (or subdomain) in Resend and publish the DNS records it asks for, so Resend can <em>send</em> as you.</li>
-<li>Turn on <em>receiving</em> for the domain and add the MX records Resend gives you, so mail to your list address reaches Resend. Check that the domain has no other mail service using the same MX records.</li>
-<li>Create an API key.</li>
-<li>Create a webhook pointing at <code>https://lists.example.org/webhooks/resend</code> with the events <code>email.received</code>, <code>email.sent</code>, <code>email.delivered</code>, <code>email.bounced</code> and <code>email.complained</code>. Copy its signing secret, which starts <code>whsec_</code>.</li>
+<li>In Resend open <a href="https://resend.com/domains" rel="noopener">Domains</a> and choose <em>Add Domain</em>.</li>
+<li>Enter the host of your public address, such as <code>lists.example.org</code>. Parley&rsquo;s list address starts as <code>list@</code> followed by that host, and Resend can only send as a domain you have verified there. (You can change the list address later under <em>Settings</em>, but its domain must also be verified in Resend.)</li>
+<li>Choose a region. Any works; pick the one nearest your members.</li>
+<li>Resend now shows DNS records. Add every one of them at the company that hosts your DNS, then wait for the domain to show as <em>Verified</em>. That can take a few minutes or longer.</li>
 </ol>
-<p class="measure">The webhook will fail until Parley is running in the next step; that is fine.</p>
+
+<h3>2. Turn on receiving</h3>
+<ol class="plain measure">
+<li>Open the domain&rsquo;s page in Resend and switch on <em>Receiving</em>. A dialog shows one more DNS record: an <code>MX</code> record.</li>
+<li>Add it at your DNS host. Mail sent to your list address now goes to Resend.</li>
+<li>If that name already has MX records because it has real mailboxes, do not add Resend&rsquo;s alongside them: Resend only receives mail when its MX record has the lowest priority number, and it would take over your mailboxes. Use a subdomain for the list (<code>lists.example.org</code>) instead of your main domain.</li>
+</ol>
+
+<h3>3. Create an API key</h3>
+<ol class="plain measure">
+<li>Open <a href="https://resend.com/api-keys" rel="noopener">API Keys</a> and choose <em>Create API Key</em>.</li>
+<li>Name it (&ldquo;Parley&rdquo;) and set the permission to <strong>Full access</strong>. Parley reads the mail Resend receives as well as sending, and a Sending-access key is only allowed to send.</li>
+<li>Copy the key now: it starts <code>re_</code> and is only shown once. This is your <code>RESEND_API_KEY</code>.</li>
+</ol>
+
+<h3>4. Create the webhook</h3>
+<ol class="plain measure">
+<li>Open <a href="https://resend.com/webhooks" rel="noopener">Webhooks</a> and choose <em>Add Webhook</em>.</li>
+<li>For the endpoint enter <code>https://lists.example.org/webhooks/resend</code> (your public address plus <code>/webhooks/resend</code>).</li>
+<li>Select these events: <code>email.received</code>, <code>email.sent</code>, <code>email.delivered</code>, <code>email.bounced</code> and <code>email.complained</code>, then save.</li>
+<li>Open the webhook you just made and copy its <em>Signing secret</em>. It starts <code>whsec_</code>. This is your <code>RESEND_WEBHOOK_SECRET</code>.</li>
+</ol>
+<p class="measure">The webhook will report failures until Parley is running in the next step; that is fine, Resend retries.</p>
 </section>
 
 <section aria-labelledby="run">
@@ -97,6 +122,20 @@ RESEND_WEBHOOK_SECRET=whsec_...
 PARLEY_LINK_KEY=the-base64-value-from-above
 PARLEY_TRUST_PROXY_HEADER=X-Forwarded-For
 PARLEY_OWNER_EMAIL=you@example.org</code></pre>
+<p class="measure">Where each value comes from:</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th scope="col">Setting</th><th scope="col">Where to get it</th></tr></thead>
+<tbody>
+<tr><td><code>PARLEY_BASE_URL</code></td><td>The public HTTPS address you will give people. Its host is the domain you added in Resend (step 1).</td></tr>
+<tr><td><code>RESEND_API_KEY</code></td><td>The key you created under API Keys in Resend (step 1.3).</td></tr>
+<tr><td><code>RESEND_WEBHOOK_SECRET</code></td><td>The signing secret on your webhook&rsquo;s page in Resend (step 1.4).</td></tr>
+<tr><td><code>PARLEY_LINK_KEY</code></td><td>The value you generated with <code>openssl</code> above. Parley makes up its own; nothing to look up.</td></tr>
+<tr><td><code>PARLEY_OWNER_EMAIL</code></td><td>Your own email address, the one you will sign in with.</td></tr>
+<tr><td><code>PARLEY_TRUST_PROXY_HEADER</code></td><td>The header your reverse proxy sets to the visitor&rsquo;s address (explained below).</td></tr>
+</tbody>
+</table>
+</div>
 <p class="measure"><code>PARLEY_OWNER_EMAIL</code> is you. On its first start Parley creates your list and makes that address its owner, so there is no separate setup command. Everything else about the list (its name, subject prefix and address) you set in the admin afterwards.</p>
 <p class="measure">The <code>PARLEY_TRUST_PROXY_HEADER</code> line tells Parley to read each visitor&rsquo;s address from the header your reverse proxy sets (Caddy sets <code>X-Forwarded-For</code>). Without it every visitor looks like the proxy, so the hourly limits on sign-up and sign-in links become one limit for the whole site, and a handful of requests can lock everyone out. Parley uses the last address in the header, so have exactly one proxy in front of it.</p>
 <p class="measure">Run the published image. Pin a version rather than using <code>latest</code>, so an upgrade is something you choose:</p>
@@ -121,7 +160,7 @@ PARLEY_OWNER_EMAIL=you@example.org</code></pre>
 
 <section aria-labelledby="first-list">
 <h2 id="first-list">4. Sign in</h2>
-<p class="measure">Parley has already created your list. For now it is called &ldquo;Parley&rdquo;, its address is <code>list@lists.example.org</code> (from your public address), and joining is invite-only. Open <code>https://lists.example.org/signin</code>, enter your owner address and follow the emailed link. If the email arrives, sending works.</p>
+<p class="measure">Parley has already created your list. For now it is called &ldquo;Parley&rdquo;, its address is <code>list@lists.example.org</code> (from your public address), and joining is invite-only. Open <code>https://lists.example.org/signin</code>, enter your owner address and follow the emailed link. If the email arrives, sending works. Then open <em>Email setup</em> in the admin: it checks your DNS and asks Resend whether the key works, the domain is verified and receiving, and the webhook has been called, and says what to fix.</p>
 <p class="measure">The <em>Members</em> page then lists what is left to do: give the list its own name and <em>subject prefix</em> (the word in square brackets at the front of every subject, such as <code>[allotment list]</code>), check the list address, all under <em>Settings</em>, and add your own name under <em>My account</em> so your posts do not show as &ldquo;A member&rdquo;. If you started without <code>PARLEY_OWNER_EMAIL</code>, add yourself from the command line:</p>
 <pre><code>docker exec parley /parley member add parley you@example.org --role owner --name "Your Name"</code></pre>
 </section>

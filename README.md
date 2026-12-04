@@ -37,8 +37,8 @@ Each release also moves the `0.2` and `latest` tags; pin a full version in produ
 | Variable | Meaning |
 | --- | --- |
 | `PARLEY_BASE_URL` | Public HTTPS address of the service (required) |
-| `RESEND_API_KEY` | Resend API key (required) |
-| `RESEND_WEBHOOK_SECRET` | The `whsec_…` signing secret of your Resend webhook (required) |
+| `RESEND_API_KEY` | Resend API key (required). In Resend: **API Keys**, Create API Key, permission **Full access** (Parley reads the mail Resend receives as well as sending; a Sending-access key is not enough). Starts `re_` and is shown once |
+| `RESEND_WEBHOOK_SECRET` | The `whsec_…` signing secret of your Resend webhook (required). In Resend: **Webhooks**, open your webhook, copy its **Signing secret** |
 | `PARLEY_LINK_KEY` | Signs the unsubscribe, manage and confirm links: base64, at least 32 bytes (`openssl rand -base64 32`). Required. Keep it: changing it breaks links already in inboxes |
 | `PARLEY_LINK_KEY_PREVIOUS` | The old key while rotating; it verifies old links but never signs |
 | `PARLEY_TRUST_PROXY_HEADER` | Header your one trusted proxy sets to the visitor's address, e.g. `CF-Connecting-IP`. Without it every visitor looks like the proxy and the per-visitor sign-up limit becomes one global limit (the server warns at start) |
@@ -48,7 +48,16 @@ Each release also moves the `0.2` and `latest` tags; pin a full version in produ
 | `PARLEY_OWNER_EMAIL` | Who owns the first list. On first start, when the database has no list, Parley creates one (slug `parley`, named "Parley", with the address `list@` plus the host of `PARLEY_BASE_URL`) and makes this address its owner, so you can sign in at once. Recommended; without it nobody can sign in until you add an owner. The list's name, subject prefix and address are then edited under **Settings** |
 | `PARLEY_ACCENT` | Optional theme colour for buttons, links and highlights, as a hex value like `#c8402a` (the default). It is the fallback: a colour saved from the admin settings page wins, and reaches the browser as a tiny generated stylesheet, since the CSP forbids inline styles |
 
-Create a Resend webhook pointing at `https://<your host>/webhooks/resend` with the events `email.received`, `email.sent`, `email.delivered`, `email.bounced` and `email.complained`, and set the domain's MX records as Resend instructs.
+### Setting up Resend
+
+Parley sends and receives all mail through [Resend](https://resend.com), so it needs four things there. The step-by-step version, with the DNS details, is at <https://parley.hub13.xyz/self-hosting/>.
+
+1. **A verified domain.** **Domains**, Add Domain, using the host of `PARLEY_BASE_URL` (for `https://lists.example.org` that is `lists.example.org`: the first list's address is `list@` that host). Add the DNS records Resend shows and wait for the domain to read Verified. If you later change the list's address under **Settings**, its domain needs to be a verified Resend domain too.
+2. **Receiving turned on** for that domain: its details page has a Receiving switch, and a dialog shows the MX record to add. If the name already has MX records for real mailboxes, use a subdomain for the list instead.
+3. **An API key** with Full access (`RESEND_API_KEY`).
+4. **A webhook** pointing at `https://<your host>/webhooks/resend` with the events `email.received`, `email.sent`, `email.delivered`, `email.bounced` and `email.complained`; its signing secret is `RESEND_WEBHOOK_SECRET`.
+
+Once Parley is running, the admin's **Email setup** page checks each of these against Resend and tells you what is missing.
 
 ### Running a list
 

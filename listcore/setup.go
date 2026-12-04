@@ -83,7 +83,8 @@ func CheckSetup(info SetupInfo, domain string, acct *AccountStatus, lastWebhook,
 		key.Status, key.Detail = DNSWarn, "set, but Resend could not be asked: "+acct.Err
 		key.Fix = "Check again in a minute. If it keeps failing, check this server can reach api.resend.com."
 	case acct.KeyRestricted:
-		key.Status, key.Detail = DNSOK, "set and accepted, but limited to sending, so your domain could not be checked here"
+		key.Status, key.Detail = DNSWarn, "set and accepted, but it only has Sending access, so your domain could not be checked here"
+		key.Fix = "Parley also reads the mail Resend receives, which a sending-only key is not allowed to do. In Resend, open API Keys, create a key with Full access, set RESEND_API_KEY and restart."
 	default:
 		key.Status, key.Detail = DNSOK, "set, and Resend accepted it"
 	}
