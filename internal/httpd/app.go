@@ -572,8 +572,8 @@ func (s *site) archiveNav(l listcore.List, p *listcore.Principal) []NavItem {
 	return items
 }
 
-func (s *site) archivePage(l listcore.List, p *listcore.Principal, d any) AppPage {
-	pg := AppPage{List: l, Nav: s.archiveNav(l, p), Index: l.ArchivePublic, D: d}
+func (s *site) archivePage(l listcore.List, p *listcore.Principal, d any, description string) AppPage {
+	pg := AppPage{List: l, Nav: s.archiveNav(l, p), Index: l.ArchivePublic, Description: description, D: d}
 	if p != nil {
 		m := p.Member
 		pg.Member, pg.CSRF = &m, p.Session.CSRF
@@ -643,7 +643,11 @@ func (s *site) archiveIndex(w http.ResponseWriter, r *http.Request) {
 		}
 		sort.Slice(v.Threads, func(i, j int) bool { return v.Threads[i].latest > v.Threads[j].latest })
 	}
-	s.r.app(w, http.StatusOK, "archive_index", s.archivePage(l, p, v))
+	pg := s.archivePage(l, p, v, "Archive of "+strings.TrimSpace(l.Name)+": read and search past discussions.")
+	// Search results are an unbounded set of near-duplicate pages: only the
+	// plain archive index is worth indexing.
+	pg.Index = pg.Index && q == ""
+	s.r.app(w, http.StatusOK, "archive_index", pg)
 }
 
 func subjectOf(m listcore.StoredMessage) string {
@@ -703,9 +707,37 @@ func (s *site) archiveThread(w http.ResponseWriter, r *http.Request) {
 		}
 		v.Messages = append(v.Messages, mv)
 	}
-	s.r.app(w, http.StatusOK, "archive_thread", s.archivePage(l, p, v))
+	s.r.app(w, http.StatusOK, "archive_thread", s.archivePage(l, p, v, threadExcerpt(v)))
 }
 
+// threadExcerpt is the thread page's search snippet: the subject and the
+// first few words of the opening message, quotes folded away.
+func threadExcerpt(v threadView) string {
+	subject := strings.TrimSpace(v.Subject)
+	var body string
+	for _, m := range v.Messages {
+		for _, seg := range m.Segments {
+			if !seg.Quoted && strings.TrimSpace(seg.Text) != "" {
+				body = strings.Join(strings.Fields(seg.Text), " ")
+				break
+			}
+		}
+		if body != "" {
+			break
+		}
+	}
+	out := subject
+	if body != "" {
+		rs := []rune(body)
+		if len(rs) > 155 {
+			rs = rs[:155]
+			out += " — " + strings.TrimSpace(string(rs)) + "…"
+		} else {
+			out += " — " + body
+		}
+	}
+	return out
+}
 func humanBytes(n int64) string {
 	switch {
 	case n >= 1<<20:
@@ -1258,6 +1290,10 @@ func (s *site) setupPost(w http.ResponseWriter, r *http.Request, p listcore.Prin
 			var err error
 			if accent, err = accentHex(r.PostFormValue("accent")); err != nil {
 				bad("The theme colour must be a hex value like #c8402a.")
+				return
+			}
+			if !accentLegible(accent) {
+				bad("That colour is too mid-tone for readable button text. Pick a darker or lighter one.")
 				return
 			}
 		}

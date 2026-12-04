@@ -1,6 +1,6 @@
 {{define "title"}}Archive: {{.List.Name}}{{end}}
 {{define "content"}}
-<h1>Archive</h1>
+<h1>{{.List.Name}} archive</h1>
 <form class="search" method="get" action="/lists/{{.List.Slug}}/archive" role="search">
 <label class="sr" for="q">Search the archive</label>
 <input id="q" name="q" type="search" value="{{.D.Query}}" maxlength="200" placeholder="Search the archive">

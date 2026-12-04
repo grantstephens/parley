@@ -1,4 +1,4 @@
-{{define "title"}}Members{{end}}
+{{define "title"}}Members · {{.List.Name}}{{end}}
 {{define "content"}}
 <h1>Members <span class="count">{{.D.Active}} active of {{len .D.Rows}}</span></h1>
 <table class="rows">
@@ -12,21 +12,21 @@
 {{if .Suppressed}}<span class="pill pill-bad">not receiving</span>{{end}}
 {{if .IsStaff}}<span class="pill">{{.Role}}</span>{{end}}
 {{if .Left}}<span class="pill">left</span>{{end}}</td>
-<td>{{.Mode}}{{if .Unverified}}<span class="sub">consent from an import</span>{{end}}</td>
-<td><div class="row-actions">
-{{if .NeedsApproval}}<form method="post" action="/admin/{{$.List.Slug}}/members/{{.ID}}/approve"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn-small" type="submit">Approve</button></form>{{end}}
-{{if .Suppressed}}<form method="post" action="/admin/{{$.List.Slug}}/members/{{.ID}}/unsuppress"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn-small" type="submit">Try again</button></form>{{end}}
+<td data-label="Gets email">{{.Mode}}{{if .Unverified}}<span class="sub">consent from an import</span>{{end}}</td>
+<td data-label="Actions"><div class="row-actions">
+{{if .NeedsApproval}}<form method="post" action="/admin/{{$.List.Slug}}/members/{{.ID}}/approve"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn-small" type="submit">Approve<span class="sr"> {{.Name}}</span></button></form>{{end}}
+{{if .Suppressed}}<form method="post" action="/admin/{{$.List.Slug}}/members/{{.ID}}/unsuppress"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn-small" type="submit">Try again<span class="sr"> {{.Name}}</span></button></form>{{end}}
 {{if $.D.IsOwner}}
 <form method="post" action="/admin/{{$.List.Slug}}/members/{{.ID}}/role"><input type="hidden" name="csrf" value="{{$.CSRF}}">
-<label class="sr" for="role-{{.ID}}">Role</label>
+<label class="sr" for="role-{{.ID}}">Role for {{.Name}}</label>
 <select id="role-{{.ID}}" name="role">{{$r := .Role}}{{range $.D.Roles}}<option value="{{.}}"{{if eq . $r}} selected{{end}}>{{.}}</option>{{end}}</select>
-<button class="btn-small" type="submit">Set</button></form>
+<button class="btn-small" type="submit">Set<span class="sr"> role for {{.Name}}</span></button></form>
 {{end}}
-<a class="btn-small" href="/admin/{{$.List.Slug}}/members/{{.ID}}/data">Data</a>
-{{if not .Left}}<form method="post" action="/admin/{{$.List.Slug}}/members/{{.ID}}/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn-small" type="submit">Remove</button></form>{{end}}
+<a class="btn-small" href="/admin/{{$.List.Slug}}/members/{{.ID}}/data">Data<span class="sr"> for {{.Name}}</span></a>
+{{if not .Left}}<form method="post" action="/admin/{{$.List.Slug}}/members/{{.ID}}/remove"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn-small" type="submit">Remove<span class="sr"> {{.Name}}</span></button></form>{{end}}
 {{if $.D.IsOwner}}<form method="post" action="/admin/{{$.List.Slug}}/members/{{.ID}}/erase"><input type="hidden" name="csrf" value="{{$.CSRF}}">
-<input id="erase-{{.ID}}" name="confirm" type="checkbox" value="yes"><label for="erase-{{.ID}}">sure</label>
-<button class="btn-small" type="submit">Erase</button></form>{{end}}
+<input id="erase-{{.ID}}" name="confirm" type="checkbox" value="yes"><label for="erase-{{.ID}}">sure<span class="sr"> to erase {{.Name}}</span></label>
+<button class="btn-small" type="submit">Erase<span class="sr"> {{.Name}}</span></button></form>{{end}}
 </div></td>
 </tr>
 {{end}}

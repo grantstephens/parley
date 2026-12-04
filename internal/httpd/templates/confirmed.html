@@ -1,4 +1,4 @@
-{{define "title"}}{{if eq .State "pending"}}Waiting for approval{{else}}You're subscribed{{end}}{{end}}
+{{define "title"}}{{if eq .State "pending"}}Waiting for approval{{else if eq .State "already"}}You're already subscribed{{else}}You're subscribed{{end}}{{end}}
 {{define "content"}}
 {{if eq .State "pending"}}
 <h1>Thanks, you're nearly in</h1>

@@ -1,4 +1,4 @@
-{{define "title"}}Import members{{end}}
+{{define "title"}}Import members · {{.List.Name}}{{end}}
 {{define "content"}}
 <h1>Import members</h1>
 <p>A CSV with an <code>email</code> column; <code>name</code>, <code>role</code> (member or moderator) and <code>mode</code> are optional. The columns of a download from this page also work. Up to {{.D.Max}} rows.</p>

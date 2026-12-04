@@ -1,4 +1,4 @@
-{{define "title"}}Email setup check{{end}}
+{{define "title"}}Email setup check · {{.List.Name}}{{end}}
 {{define "content"}}
 <h1>Email setup check <span class="count">{{.D.Domain}}</span></h1>
 <p class="fine">What is published in DNS right now. This can't see what your mail provider accepts, only what is there, and DNS changes can take a while to spread.</p>
@@ -7,8 +7,8 @@
 <tbody>
 {{range .D.Items}}<tr>
 <td class="who">{{.Name}}</td>
-<td><span class="status-{{.Status}}">{{if eq .Status "ok"}}OK{{else if eq .Status "warn"}}Check{{else}}Missing or wrong{{end}}</span><span class="sub">{{.Detail}}</span></td>
-<td>{{.Fix}}</td>
+<td data-label="Result"><span class="status-{{.Status}}">{{if eq .Status "ok"}}OK{{else if eq .Status "warn"}}Check{{else}}Missing or wrong{{end}}</span><span class="sub">{{.Detail}}</span></td>
+<td data-label="What to do">{{.Fix}}</td>
 </tr>{{end}}
 </tbody></table>
 {{end}}

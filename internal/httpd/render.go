@@ -55,6 +55,11 @@ type Page struct {
 	// NoTracking keeps the analytics script (and its CSP origin) off pages
 	// whose URL is a bearer token: the beacon must not receive the token.
 	NoTracking bool
+	// ThemeURL is the accent override stylesheet; empty when the owner has
+	// not changed the colour, so no page waits on a request for nothing.
+	ThemeURL string
+	// Canonical is the homepage's own public address, when known.
+	Canonical string
 }
 
 type renderer struct {
@@ -62,6 +67,8 @@ type renderer struct {
 	// instance, when set, reads the analytics setting once per render and
 	// returns it with the CSP that admits exactly its origin.
 	instance func() (*listcore.Tracking, string)
+	// theme returns the accent stylesheet URL, or "" for the built-in colour.
+	theme func() string
 }
 
 var pageNames = []string{"home", "confirm", "confirmed", "unsub", "unsubscribed", "manage", "checkemail", "closed", "invalid", "formerror",
@@ -82,9 +89,10 @@ type AppPage struct {
 	Member      *listcore.Member
 	CSRF        string
 	List        listcore.List
-	Nav         []NavItem
 	Index       bool // a public archive may be indexed
+	Description string
 	Notice, Err string
+	Nav         []NavItem
 	Source      string
 	D           any
 	// Tracking is the optional analytics; a zero value renders no script.
@@ -92,6 +100,8 @@ type AppPage struct {
 	// NoTracking keeps the analytics script (and its CSP origin) off pages
 	// whose URL is a bearer token: the beacon must not receive the token.
 	NoTracking bool
+	// ThemeURL: see Page.
+	ThemeURL string
 }
 
 func newRenderer() (*renderer, error) {
@@ -118,7 +128,7 @@ func newRenderer() (*renderer, error) {
 }
 
 // img-src 'self' admits only the footer logo, served from this origin.
-const csp = "default-src 'none'; img-src 'self'; style-src 'self'; form-action 'self'; frame-ancestors 'none'"
+const csp = "default-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 
 // secure sets the headers every response carries. Tokens live in URLs, so no
 // referrer is ever sent and nothing is cached. csp is this response's
@@ -142,6 +152,7 @@ func (r *renderer) page(w http.ResponseWriter, status int, name string, d Page) 
 		d.Source = SourceURL
 	}
 	tg, policy := r.instanceValue()
+	d.ThemeURL = r.themeURL()
 	switch {
 	case d.NoTracking:
 		// The page's URL is a bearer token: no beacon, no third-party origin.
@@ -174,6 +185,14 @@ func (r *renderer) instanceValue() (*listcore.Tracking, string) {
 	return r.instance()
 }
 
+// themeURL is the accent stylesheet to link, if the owner changed the colour.
+func (r *renderer) themeURL() string {
+	if r.theme == nil {
+		return ""
+	}
+	return r.theme()
+}
+
 // app renders a page with the top bar, buffered like page.
 func (r *renderer) app(w http.ResponseWriter, status int, name string, d AppPage) {
 	t, ok := r.apps[name]
@@ -185,6 +204,7 @@ func (r *renderer) app(w http.ResponseWriter, status int, name string, d AppPage
 		d.Source = SourceURL
 	}
 	tg, policy := r.instanceValue()
+	d.ThemeURL = r.themeURL()
 	switch {
 	case d.NoTracking:
 		// The page's URL is a bearer token: no beacon, no third-party origin.

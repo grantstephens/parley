@@ -10,10 +10,10 @@
 <input type="hidden" name="csrf" value="{{$.CSRF}}">
 <div class="field"><label for="mode-{{.Slug}}">How you get email</label>
 <select id="mode-{{.Slug}}" name="mode">{{$cur := .Mode}}{{range .Modes}}<option value="{{.Value}}"{{if eq .Value $cur}} selected{{end}}>{{.Label}}</option>{{end}}</select></div>
-<button class="btn-small" type="submit">Save</button>
+<button class="btn-small" type="submit">Save<span class="sr"> {{.Name}}</span></button>
 </form>
-<p>{{if .ArchiveURL}}<a href="{{.ArchiveURL}}">Read the archive</a>{{end}}</p>
-<form method="post" action="/me/lists/{{.Slug}}/leave"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn-small" type="submit">Leave this list</button></form>
+<p>{{if .ArchiveURL}}<a href="{{.ArchiveURL}}">Read the archive<span class="sr"> of {{.Name}}</span></a>{{end}}</p>
+<form method="post" action="/me/lists/{{.Slug}}/leave"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn-small" type="submit">Leave this list<span class="sr"> {{.Name}}</span></button></form>
 {{end}}
 </section>
 {{else}}<p>You aren't on any list.</p>{{end}}
@@ -31,7 +31,7 @@
 <h2>Other addresses you post from</h2>
 <p class="fine">Mail from an address we don't know is held for a moderator. Add the ones you use so your posts go straight through. We email each one to check it's yours.</p>
 <ul>{{range .D.Alts}}<li>{{.}}
-<form method="post" action="/me/alt/remove" class="row-actions"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="address" value="{{.}}"><button class="btn-small" type="submit">Remove</button></form></li>{{else}}<li>None yet.</li>{{end}}</ul>
+<form method="post" action="/me/alt/remove" class="row-actions"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="address" value="{{.}}"><button class="btn-small" type="submit">Remove<span class="sr"> {{.}}</span></button></form></li>{{else}}<li>None yet.</li>{{end}}</ul>
 <form method="post" action="/me/alt" class="inline-form">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <div class="field"><label for="alt">Add an address</label><input id="alt" name="address" type="email" maxlength="254"></div>

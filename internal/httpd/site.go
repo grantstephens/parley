@@ -2,10 +2,13 @@ package httpd
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -23,7 +26,7 @@ type Site struct {
 	// TrustHeader names the proxy-set header holding the visitor's IP.
 	TrustHeader string
 	// Accent, when set, is a hex colour that replaces the default coral in
-	// every button, link and highlight. It reaches the browser through
+	// every button and highlight. It reaches the browser through
 	// /static/theme.css, because the CSP allows no inline styles.
 	Accent string
 	Log    *slog.Logger
@@ -43,7 +46,11 @@ func NewSite(s Site) (http.Handler, error) {
 	}
 	h := &site{Site: s, r: r}
 	r.instance = h.instanceLook
+	r.theme = h.themeLink
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /robots.txt", h.robots)
+	mux.HandleFunc("GET /sitemap.xml", h.sitemap)
+	mux.HandleFunc("GET /llms.txt", h.llmsTxt)
 	mux.HandleFunc("POST /lists/{slug}/subscribe", h.subscribe)
 	mux.HandleFunc("GET /lists/{slug}/check-email", h.checkEmail)
 	mux.HandleFunc("GET /c/{token}", h.confirmPage)
@@ -106,7 +113,7 @@ func (s *site) instanceLook() (*listcore.Tracking, string) {
 		return t, csp
 	}
 	return t, "default-src 'none'; img-src 'self'; style-src 'self'; script-src " + h +
-		"; connect-src " + h + "; form-action 'self'; frame-ancestors 'none'"
+		"; connect-src " + h + "; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 }
 
 // homeDefaults is the built-in homepage wording; an owner can replace every
@@ -122,28 +129,115 @@ var homeDefaults = listcore.Home{
 // its own subdomain. Unlike every other public page it is indexable, and it
 // reveals nothing: no names, no addresses, no hint of what lists exist.
 func (s *site) root(w http.ResponseWriter, r *http.Request) {
+	h := s.homeText(r.Context())
+	pg := Page{Home: &h, Source: SourceURL}
+	if base := s.publicBase(); base != "" {
+		pg.Canonical = base + "/"
+	}
+	s.r.page(w, http.StatusOK, "home", pg)
+}
+
+// homeText is the homepage wording: the saved text over the built-ins.
+func (s *site) homeText(ctx context.Context) listcore.Home {
 	h := homeDefaults
 	if s.App == nil || s.App.Store == nil {
-		s.r.page(w, http.StatusOK, "home", Page{Home: &h, Source: SourceURL})
+		return h
+	}
+	stored, err := s.App.Store.Home(ctx)
+	if err != nil {
+		s.logf("home", "err", err)
+		return h
+	}
+	if stored.Title != "" {
+		h.Title = stored.Title
+	}
+	if stored.Description != "" {
+		h.Description = stored.Description
+	}
+	if stored.Heading != "" {
+		h.Heading = stored.Heading
+	}
+	if stored.Intro != "" {
+		h.Intro = stored.Intro
+	}
+	return h
+}
+
+// robots keeps crawlers out of the token pages, whose URLs are secrets, and
+// off the signed-in area; the homepage and public archives stay crawlable.
+func (s *site) robots(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	io.WriteString(w, "User-agent: *\n"+
+		"Disallow: /c/\nDisallow: /u/\nDisallow: /m/\nDisallow: /r/\nDisallow: /a/\n"+
+		"Disallow: /signin/\nDisallow: /me\nDisallow: /admin\n")
+	if base := s.publicBase(); base != "" {
+		io.WriteString(w, "Sitemap: "+base+"/sitemap.xml\n")
+	}
+}
+
+// sitemap lists the crawlable surfaces: the homepage and every public
+// archive. Nothing else on a Parley is for search engines.
+func (s *site) sitemap(w http.ResponseWriter, r *http.Request) {
+	base := s.publicBase()
+	if base == "" {
+		http.NotFound(w, r)
 		return
 	}
-	if stored, err := s.App.Store.Home(r.Context()); err != nil {
-		s.logf("home", "err", err)
-	} else {
-		if stored.Title != "" {
-			h.Title = stored.Title
-		}
-		if stored.Description != "" {
-			h.Description = stored.Description
-		}
-		if stored.Heading != "" {
-			h.Heading = stored.Heading
-		}
-		if stored.Intro != "" {
-			h.Intro = stored.Intro
+	locs := []string{base + "/"}
+	if s.App != nil && s.App.Store != nil {
+		if lists, err := s.App.Store.Lists(r.Context()); err == nil {
+			for _, l := range lists {
+				if l.ArchivePublic {
+					locs = append(locs, base+"/lists/"+l.Slug+"/archive")
+				}
+			}
 		}
 	}
-	s.r.page(w, http.StatusOK, "home", Page{Home: &h, Source: SourceURL})
+	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	var b strings.Builder
+	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n" +
+		`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">` + "\n")
+	for _, loc := range locs {
+		fmt.Fprintf(&b, "<url><loc>%s</loc></url>\n", xmlEscape(loc))
+	}
+	b.WriteString("</urlset>\n")
+	io.WriteString(w, b.String())
+}
+
+// llmsTxt describes the place for the AI crawlers that ask for it, in the
+// same words the owner chose for the homepage.
+func (s *site) llmsTxt(w http.ResponseWriter, r *http.Request) {
+	h := s.homeText(r.Context())
+	w.Header().Set("Content-Type", "text/markdown; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	var b strings.Builder
+	fmt.Fprintf(&b, "# %s\n\n%s\n\n", h.Title, h.Description)
+	if base := s.publicBase(); base != "" {
+		fmt.Fprintf(&b, "- [Homepage](%s): %s\n", base, h.Intro)
+		fmt.Fprintf(&b, "- [Member sign-in](%s/signin)\n", base)
+	}
+	fmt.Fprintf(&b, "- [Parley, the software behind this site](%s)\n", ProductURL)
+	io.WriteString(w, b.String())
+}
+
+// publicBase is the deployment's public address, when the app knows one.
+func (s *site) publicBase() string {
+	if s.App == nil {
+		return ""
+	}
+	return strings.TrimRight(s.App.BaseURL, "/")
+}
+
+// xmlEscape is the handful of characters a URL or name can carry that XML
+// cares about.
+func xmlEscape(s string) string {
+	r := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&#34;", "'", "&#39;")
+	return r.Replace(s)
 }
 
 // faviconSVG is the built-in pennant monogram: the p stands as the flagpole
@@ -167,13 +261,11 @@ const logoSVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 53 32"><pa
 func (s *site) brandImage(w http.ResponseWriter, r *http.Request, custom func(context.Context) (listcore.BrandAsset, error), fallback string) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", csp)
-	w.Header().Set("Cache-Control", "no-store")
 	if custom != nil {
 		if a, err := custom(r.Context()); err != nil {
 			s.logf("brand", "err", err)
 		} else if a.Type != "" && len(a.Data) > 0 {
-			w.Header().Set("Content-Type", a.Type)
-			w.Write(a.Data)
+			serveTagged(w, r, a.Type, a.Data)
 			return
 		}
 	}
@@ -181,8 +273,40 @@ func (s *site) brandImage(w http.ResponseWriter, r *http.Request, custom func(co
 	if accent == "" {
 		accent = defaultAccent
 	}
-	w.Header().Set("Content-Type", "image/svg+xml")
-	fmt.Fprintf(w, fallback, accent)
+	serveTagged(w, r, "image/svg+xml", []byte(fmt.Sprintf(fallback, accent)))
+}
+
+// serveTagged sends a body that can change at any time (the owner swaps a logo,
+// the accent moves the built-in one): the browser keeps a copy but must ask
+// first, and an unchanged answer costs a 304 instead of the bytes.
+func serveTagged(w http.ResponseWriter, r *http.Request, ctype string, body []byte) {
+	sum := sha256.Sum256(body)
+	tag := `"` + hex.EncodeToString(sum[:8]) + `"`
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("ETag", tag)
+	if r.Header.Get("If-None-Match") == tag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	w.Header().Set("Content-Type", ctype)
+	w.Write(body)
+}
+
+// themeVersion names an accent in the stylesheet URL, so changing the colour
+// changes the URL and a cached copy is never stale.
+func themeVersion(accent string) string {
+	sum := sha256.Sum256([]byte(accent))
+	return hex.EncodeToString(sum[:4])
+}
+
+// themeLink is the accent stylesheet pages link, or "" when the built-in colour
+// is in use and there is nothing to override.
+func (s *site) themeLink() string {
+	accent := s.accent(context.Background())
+	if accent == "" {
+		return ""
+	}
+	return "/static/theme.css?v=" + themeVersion(accent)
 }
 
 // logo serves the uploaded logo or the built-in pennant with the effective
@@ -215,17 +339,41 @@ func (s *site) css(w http.ResponseWriter, r *http.Request) {
 
 // theme overrides the accent colour, which an owner may change at any time in
 // the admin settings (stored in the database) or set once for the whole
-// deployment through PARLEY_ACCENT. It is only a few bytes, so no caching.
+// deployment through PARLEY_ACCENT.
 func (s *site) theme(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/css; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Cache-Control", "no-store")
 	accent := s.accent(r.Context())
+	if accent != "" && r.URL.Query().Get("v") == themeVersion(accent) {
+		// The page linked this exact colour: the URL changes with it, so the
+		// answer can be kept for good.
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	} else {
+		w.Header().Set("Cache-Control", "no-store")
+	}
 	if accent == "" {
 		return
 	}
-	fmt.Fprintf(w, ":root{--accent:%s;--accent-hover:%s}\n", accent, darken(accent, 0.88))
+	hover := darken(accent, 0.88)
+	fmt.Fprintf(w, ":root{--accent:%s;--accent-hover:%s;--on-accent:%s}\n", accent, hover, onAccent(accent, hover))
 }
+
+// onAccent picks the text colour that reads on a coloured button: white or
+// near-black, whichever is clearer against both the accent and its hover
+// shade. It never fails: the theme colours around the button pick up the
+// slack, and the save path refuses accents where neither choice passes AA.
+func onAccent(accent, hover string) string {
+	if contrastRatio(onWhite, accent) >= contrastRatio(onDark, accent) &&
+		contrastRatio(onWhite, hover) >= contrastRatio(onDark, hover) {
+		return onWhite
+	}
+	return onDark
+}
+
+const (
+	onWhite = "#ffffff"
+	onDark  = "#1b1d21"
+)
 
 // accent is the effective theme colour: the one saved from the settings page
 // wins, then PARLEY_ACCENT, then the built-in default in the stylesheet.
@@ -436,4 +584,40 @@ func (s *site) manage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.r.page(w, http.StatusOK, "manage", s.manageData(v, true, true))
+}
+
+// contrastRatio is WCAG luminance contrast between two #rrggbb colours; the
+// theme and the save path use it to keep button text readable on any accent.
+func contrastRatio(a, b string) float64 {
+	x, y := relativeLuminance(a), relativeLuminance(b)
+	if x < y {
+		x, y = y, x
+	}
+	return (x + 0.05) / (y + 0.05)
+}
+
+func relativeLuminance(hex string) float64 {
+	v, err := strconv.ParseUint(strings.TrimPrefix(hex, "#"), 16, 32)
+	if err != nil {
+		return 0
+	}
+	c := [3]float64{float64(v >> 16 & 0xff), float64(v >> 8 & 0xff), float64(v & 0xff)}
+	for i, f := range c {
+		f /= 255
+		if f <= 0.03928 {
+			c[i] = f / 12.92
+		} else {
+			c[i] = math.Pow((f+0.055)/1.055, 2.4)
+		}
+	}
+	return 0.2126*c[0] + 0.7152*c[1] + 0.0722*c[2]
+}
+
+// accentLegible reports whether some text colour reads on a coloured button
+// in this accent: the chosen on-accent must pass AA against the accent and
+// its hover shade both.
+func accentLegible(accent string) bool {
+	hover := darken(accent, 0.88)
+	on := onAccent(accent, hover)
+	return contrastRatio(on, accent) >= 4.5 && contrastRatio(on, hover) >= 4.5
 }

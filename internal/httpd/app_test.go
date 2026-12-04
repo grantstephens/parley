@@ -762,7 +762,7 @@ func TestSettingsSaveTheInstanceThemeColour(t *testing.T) {
 	if r := owner.act("/admin/club/setup", v); r.Code != 200 || !strings.Contains(r.Body, "Saved") {
 		t.Fatalf("save: %d", r.Code)
 	}
-	if body := theme(); body != ":root{--accent:#2266aa;--accent-hover:#1d5995}\n" {
+	if body := theme(); body != ":root{--accent:#2266aa;--accent-hover:#1d5995;--on-accent:#ffffff}\n" {
 		t.Fatalf("theme after save: %q", body)
 	}
 	if a, _ := e.st.Accent(ctx); a != "#2266aa" {
@@ -771,11 +771,34 @@ func TestSettingsSaveTheInstanceThemeColour(t *testing.T) {
 	if body := owner.get("/static/favicon").Body; !strings.Contains(body, `fill="#2266aa"`) {
 		t.Fatalf("favicon does not follow the accent: %s", body)
 	}
+	// Pages link the stylesheet only once there is a colour to override, under
+	// a URL that changes with the colour so it can be cached for good.
+	link := regexp.MustCompile(`href="(/static/theme\.css\?v=[0-9a-f]+)"`).FindStringSubmatch(owner.get("/signin").Body)
+	if link == nil {
+		t.Fatal("pages do not link the accent stylesheet after a colour is saved")
+	}
+	if r := owner.get(link[1]); !strings.Contains(r.Header.Get("Cache-Control"), "immutable") {
+		t.Fatalf("versioned theme is not cacheable: %q", r.Header.Get("Cache-Control"))
+	}
+	if r := owner.get("/static/theme.css?v=00000000"); r.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("a stale version must not be cached: %q", r.Header.Get("Cache-Control"))
+	}
+	// A logo that did not change costs a 304, not the bytes.
+	first := owner.get("/static/favicon")
+	req, _ := http.NewRequest("GET", e.srv.URL+"/static/favicon", nil)
+	req.Header.Set("If-None-Match", first.Header.Get("ETag"))
+	if r := owner.do(req); r.Code != http.StatusNotModified || r.Body != "" {
+		t.Fatalf("conditional favicon: %d %q", r.Code, r.Body)
+	}
+	v.Set("accent", "#7a7a7a")
+	if r := owner.act("/admin/club/setup", v); r.Code != 400 {
+		t.Fatalf("an accent with no readable button text was accepted: %d", r.Code)
+	}
 	v.Set("accent", "shiny")
 	if r := owner.act("/admin/club/setup", v); r.Code != 400 {
 		t.Fatalf("invalid accent: %d", r.Code)
 	}
-	if body := theme(); body != ":root{--accent:#2266aa;--accent-hover:#1d5995}\n" {
+	if body := theme(); body != ":root{--accent:#2266aa;--accent-hover:#1d5995;--on-accent:#ffffff}\n" {
 		t.Fatalf("invalid accent changed the theme: %q", body)
 	}
 	// The checkbox clears the saved colour.
@@ -786,6 +809,9 @@ func TestSettingsSaveTheInstanceThemeColour(t *testing.T) {
 	}
 	if body := theme(); body != "" {
 		t.Fatalf("theme after clear: %q", body)
+	}
+	if strings.Contains(owner.get("/signin").Body, "theme.css") {
+		t.Fatal("pages still link the accent stylesheet after the colour was cleared")
 	}
 	if a, _ := e.st.Accent(ctx); a != "" {
 		t.Fatalf("stored accent after clear: %q", a)
