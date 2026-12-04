@@ -1068,9 +1068,6 @@ func TestEveryAppPageIsSelfContainedAndSecure(t *testing.T) {
 		if !strings.Contains(r.Header.Get("Content-Security-Policy"), "default-src 'none'") || r.Header.Get("Cache-Control") != "no-store" {
 			t.Errorf("%s: headers %v", p, r.Header)
 		}
-		if !strings.Contains(r.Body, httpd.SourceURL) {
-			t.Errorf("%s: no source link (AGPL)", p)
-		}
 	}
 }
 

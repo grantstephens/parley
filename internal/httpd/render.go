@@ -12,9 +12,6 @@ import (
 	"github.com/grantstephens/parley/listcore"
 )
 
-// SourceURL is where the AGPL says network users must be offered the source.
-const SourceURL = "https://github.com/grantstephens/parley"
-
 // ProductURL is Parley's own homepage; the footer logo links here.
 const ProductURL = listcore.ProductURL
 
@@ -43,7 +40,6 @@ type Page struct {
 	Unsub       string
 	Saved       bool
 	ShowAddress bool
-	Source      string
 	// Mode and Modes drive the delivery choice on the manage page.
 	Mode  string
 	Modes []modeOption
@@ -102,7 +98,6 @@ type AppPage struct {
 	Description string
 	Notice, Err string
 	Nav         []NavItem
-	Source      string
 	D           any
 	// Tracking is the optional analytics; a zero value renders no script.
 	Tracking *listcore.Tracking
@@ -157,9 +152,6 @@ func (r *renderer) page(w http.ResponseWriter, status int, name string, d Page) 
 	if !ok {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
-	}
-	if d.Source == "" {
-		d.Source = SourceURL
 	}
 	tg, policy := r.instanceValue()
 	d.ThemeURL = r.themeURL()
@@ -218,9 +210,6 @@ func (r *renderer) app(w http.ResponseWriter, status int, name string, d AppPage
 	if !ok {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
-	}
-	if d.Source == "" {
-		d.Source = SourceURL
 	}
 	tg, policy := r.instanceValue()
 	d.ThemeURL = r.themeURL()

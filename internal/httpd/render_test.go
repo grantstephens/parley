@@ -16,15 +16,14 @@ import (
 // "home", because Home also marks a page as the indexable homepage.
 func sampleData(name string) Page {
 	d := Page{
-		List:   listcore.List{Name: "Riverside Allotments", Slug: "allotments"},
-		Email:  "sam@example.org",
-		Name:   "Sam",
-		Paras:  []string{"We keep your address to send list mail.", "You can leave at any time."},
-		State:  "joined",
-		Err:    "That doesn't look like an email address.",
-		Unsub:  "/u/abc",
-		Saved:  true,
-		Source: SourceURL,
+		List:  listcore.List{Name: "Riverside Allotments", Slug: "allotments"},
+		Email: "sam@example.org",
+		Name:  "Sam",
+		Paras: []string{"We keep your address to send list mail.", "You can leave at any time."},
+		State: "joined",
+		Err:   "That doesn't look like an email address.",
+		Unsub: "/u/abc",
+		Saved: true,
 	}
 	if name == "home" {
 		d.Home = &listcore.Home{Title: "Riverside list", Description: "The allotment list", Heading: "Riverside Allotments", Intro: "Talk by email."}
@@ -82,11 +81,11 @@ func TestPagesAreSelfContainedAndHaveAtMostOneCoralButton(t *testing.T) {
 			}
 		}
 		for _, u := range regexp.MustCompile(`https://[^"'\s<)]+`).FindAllString(body, -1) {
-			if u != SourceURL && u != ProductURL {
+			if u != ProductURL {
 				t.Errorf("%s links to %s", name, u)
 			}
 		}
-		for _, must := range []string{`lang="en-GB"`, `name="viewport"`, `href="/static/site.css?v=`, SourceURL, "<h1"} {
+		for _, must := range []string{`lang="en-GB"`, `name="viewport"`, `href="/static/site.css?v=`, "<h1"} {
 			if !strings.Contains(body, must) {
 				t.Errorf("%s lacks %q", name, must)
 			}

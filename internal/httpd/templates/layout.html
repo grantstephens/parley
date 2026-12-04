@@ -23,7 +23,7 @@
 {{template "content" .}}
 </div>
 </main>
-<footer>Powered by <a href="{{productURL}}" rel="noopener noreferrer"><img class="logo" src="/static/parley-mark.svg" alt="">parley</a> (<a href="{{.Source}}" rel="noopener noreferrer">open source, AGPL-3.0</a>)</footer>
+<footer>Powered by <a href="{{productURL}}" rel="noopener noreferrer"><img class="logo" src="/static/parley-mark.svg" alt="">parley</a></footer>
 {{if .Tracking.ScriptURL}}<script defer src="{{.Tracking.ScriptURL}}"{{if .Tracking.WebsiteID}} data-website-id="{{.Tracking.WebsiteID}}"{{end}}></script>{{end}}
 </body>
 </html>{{end}}

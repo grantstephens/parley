@@ -132,7 +132,7 @@ var homeDefaults = listcore.Home{
 // reveals nothing: no names, no addresses, no hint of what lists exist.
 func (s *site) root(w http.ResponseWriter, r *http.Request) {
 	h := s.homeText(r.Context())
-	pg := Page{Home: &h, Source: SourceURL}
+	pg := Page{Home: &h}
 	if base := s.publicBase(); base != "" {
 		pg.Canonical = base + "/"
 	}
