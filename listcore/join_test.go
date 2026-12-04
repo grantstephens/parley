@@ -484,3 +484,24 @@ func TestAsyncSendDoesNotMakeNewAddressesSlowerThanKnownOnes(t *testing.T) {
 		t.Fatal("the confirmation was never sent")
 	}
 }
+
+func TestManageRefusesRoleNamesAndKeepsAnEmptyNameEmpty(t *testing.T) {
+	f := newJfx(t, listcore.JoinOpen, "notice")
+	d := f.member("dave@example.org")
+	tok := f.token(listcore.PurposeManage, d.Member.ID)
+	for _, n := range []string{"Moderator", "List Admin", "M0derator"} {
+		if err := f.j.SaveProfile(f.ctx, tok, n, false); !errors.Is(err, listcore.ErrNameNotAllowed) {
+			t.Errorf("%q: err = %v", n, err)
+		}
+	}
+	if m, _ := f.st.MemberByID(f.ctx, d.Member.ID); m.DisplayName != "Dave" {
+		t.Errorf("a refused name changed the profile: %q", m.DisplayName)
+	}
+	// Clearing the name must not fall back to the address ("dave").
+	if err := f.j.SaveProfile(f.ctx, tok, "  ", false); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := f.st.MemberByID(f.ctx, d.Member.ID); m.DisplayName != "" {
+		t.Errorf("empty name became %q", m.DisplayName)
+	}
+}

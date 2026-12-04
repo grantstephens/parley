@@ -421,3 +421,16 @@ func TestManagePageOffersAndSavesTheDeliveryMode(t *testing.T) {
 		t.Fatalf("a refused mode changed the member: %v", s.Sub.Mode)
 	}
 }
+
+func TestManagePageRefusesRoleNames(t *testing.T) {
+	f := newSfx(t, listcore.JoinOpen, "")
+	d := f.member("dave@example.org")
+	path := "/m/" + f.tok(listcore.PurposeManage, d.Member.ID)
+	w := f.do("POST", path, url.Values{"name": {"Moderator"}}.Encode())
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "That name can") {
+		t.Fatalf("role name: %d %s", w.Code, w.Body.String())
+	}
+	if m, _ := f.st.MemberByID(f.ctx, d.Member.ID); m.DisplayName != "Dave" {
+		t.Errorf("a refused name was saved: %q", m.DisplayName)
+	}
+}

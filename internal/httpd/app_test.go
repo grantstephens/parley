@@ -1162,3 +1162,25 @@ func TestBlockButtonIsNotOfferedForUnverifiedSenders(t *testing.T) {
 		t.Fatalf("block offered for an unverified post:\n%s", page)
 	}
 }
+
+func TestNamesNeverFallBackToTheAddress(t *testing.T) {
+	e := newAppEnv(t)
+	owner := e.signIn("owner@example.org")
+	if r := owner.act("/me/profile", url.Values{"name": {"Moderator"}}); r.Code != http.StatusBadRequest || !strings.Contains(r.Body, "That name can") {
+		t.Fatalf("role name accepted: %d", r.Code)
+	}
+	// An organiser adds someone with no name: nothing is made up from the address.
+	if r := owner.act("/admin/club/members/add", url.Values{"email": {"jsmith@example.org"}}); r.Code != 200 && r.Code != 303 {
+		t.Fatalf("add: %d", r.Code)
+	}
+	sub, err := e.st.Subscriber(context.Background(), 1, "jsmith@example.org")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sub.Member.DisplayName != "" {
+		t.Errorf("name was made up: %q", sub.Member.DisplayName)
+	}
+	if page := owner.get("/admin/club/members"); !strings.Contains(page.Body, "jsmith@example.org") {
+		t.Error("a member with no name is not listed by address in the admin")
+	}
+}

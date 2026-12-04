@@ -189,11 +189,11 @@ func TestConfirmNeverOverwritesAName(t *testing.T) {
 	}
 }
 
-func TestNewMemberWithNoNameGetsTheLocalPart(t *testing.T) {
+func TestNewMemberWithNoNameStaysNameless(t *testing.T) {
 	e := newEnv(t)
 	_, sub := e.confirm(t, "sam.smith@example.org", "", *e.now, listcore.JoinOpen)
-	if sub.Member.DisplayName != "sam.smith" {
-		t.Errorf("name = %q", sub.Member.DisplayName)
+	if sub.Member.DisplayName != "" {
+		t.Errorf("a name was made up from the address: %q", sub.Member.DisplayName)
 	}
 }
 

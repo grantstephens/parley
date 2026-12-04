@@ -39,9 +39,43 @@ func flatten(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
+// roleWords are names a member must not present under: a post "from
+// Moderator" reads as the list or its organisers speaking.
+var roleWords = map[string]bool{
+	"owner": true, "owners": true, "moderator": true, "moderators": true, "mod": true, "mods": true,
+	"admin": true, "admins": true, "administrator": true, "administrators": true,
+	"organiser": true, "organisers": true, "organizer": true, "organizers": true,
+	"staff": true, "postmaster": true, "parley": true, "system": true,
+}
+
+// lookalikes folds the digits and the few Cyrillic/Greek letters that are
+// routinely swapped in to dodge a word match.
+var lookalikes = strings.NewReplacer(
+	"0", "o", "1", "i", "3", "e", "4", "a", "5", "s", "$", "s", "|", "l",
+	"\u0430", "a", "\u0435", "e", "\u043e", "o", "\u0440", "p", "\u0441", "c", "\u0445", "x", "\u0443", "y", "\u0456", "i", "\u0455", "s",
+	"\u03bf", "o", "\u03b1", "a", "\u03b5", "e",
+)
+
+// ReservedName reports whether a display name is, or contains as a whole
+// word, a role such as "Moderator" or "Admin". It folds case, look-alike
+// characters and spacing, so "M0derator", "List  ADMIN" and "m o d e r a t o r"
+// match while "Modesty" and "Padmini" do not. Best effort: it stops the casual
+// impersonation, not a determined one.
+func ReservedName(s string) bool {
+	s = lookalikes.Replace(strings.ToLower(flatten(s)))
+	var letters strings.Builder
+	for _, w := range strings.FieldsFunc(s, func(r rune) bool { return !unicode.IsLetter(r) }) {
+		if roleWords[w] {
+			return true
+		}
+		letters.WriteString(w)
+	}
+	return roleWords[letters.String()]
+}
+
 // DisplayLabel is the public name shown for a sender. It never falls back to
 // the email address or its local part, and anything that looks like an
-// address (or a role impersonation containing one) becomes a neutral label.
+// address, or presents as a role, becomes a neutral label.
 func DisplayLabel(m Member) string {
 	n := flatten(m.DisplayName)
 	// Fullwidth and small commercial-at look like "@" to a reader.
@@ -50,7 +84,7 @@ func DisplayLabel(m Member) string {
 		return neutralLabel
 	}
 	n = flatten(strings.NewReplacer("<", "", ">", "").Replace(n))
-	if n == "" {
+	if n == "" || ReservedName(n) {
 		return neutralLabel
 	}
 	if r := []rune(n); len(r) > 60 {

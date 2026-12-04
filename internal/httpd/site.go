@@ -598,7 +598,17 @@ func (s *site) manage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tok := r.PathValue("token")
-	if err := s.J.SaveProfile(r.Context(), tok, r.PostFormValue("name"), r.PostFormValue("show_address") != ""); err != nil {
+	if err := s.J.SaveProfile(r.Context(), tok, r.PostFormValue("name"), r.PostFormValue("show_address") != ""); errors.Is(err, listcore.ErrNameNotAllowed) {
+		if v, verr := s.J.ManageView(r.Context(), tok); verr == nil {
+			pg := s.manageData(v, false, true)
+			pg.Err = "That name can't be used. Please use your own name."
+			pg.NoTracking = true
+			s.r.page(w, http.StatusBadRequest, "manage", pg)
+			return
+		}
+		s.fail(w, err, "manage save")
+		return
+	} else if err != nil {
 		s.fail(w, err, "manage save")
 		return
 	}

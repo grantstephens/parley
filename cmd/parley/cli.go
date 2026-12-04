@@ -262,11 +262,7 @@ func memberAdd(ctx context.Context, env cliEnv, args []string, out io.Writer) er
 	if _, err := env.Store.Subscriber(ctx, l.ID, email); err == nil {
 		return fmt.Errorf("%s is already a member of %s", email, l.Slug)
 	}
-	name := fl["name"]
-	if name == "" {
-		name, _, _ = strings.Cut(email, "@")
-	}
-	if _, err := env.Store.AddMember(ctx, l.ID, listcore.Member{Email: email, DisplayName: name}, role, l.DefaultMode); err != nil {
+	if _, err := env.Store.AddMember(ctx, l.ID, listcore.Member{Email: email, DisplayName: fl["name"]}, role, l.DefaultMode); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "added %s to %s as %s\n", email, l.Slug, role)
@@ -290,7 +286,11 @@ func memberList(ctx context.Context, env cliEnv, args []string, out io.Writer) e
 		if s.Sub.Status == listcore.StatusPendingApproval {
 			state = "PENDING"
 		}
-		fmt.Fprintf(out, "%-13s %-10s %s (%s)\n", state, s.Sub.Role, s.Member.Email, s.Member.DisplayName)
+		who := s.Member.Email
+		if s.Member.DisplayName != "" {
+			who += " (" + s.Member.DisplayName + ")"
+		}
+		fmt.Fprintf(out, "%-13s %-10s %s\n", state, s.Sub.Role, who)
 	}
 	return nil
 }
@@ -380,13 +380,14 @@ func setup(ctx context.Context, env cliEnv, args []string, out io.Writer) error 
 		return err
 	}
 	ownerName := fl["owner-name"]
-	if ownerName == "" {
-		ownerName, _, _ = strings.Cut(ownerEmail, "@")
-	}
 	if _, err := env.Store.AddMember(ctx, l.ID, listcore.Member{Email: ownerEmail, DisplayName: ownerName}, listcore.RoleOwner, l.DefaultMode); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "created %s <%s> with owner %s\n\n", l.Name, l.Address, ownerEmail)
+	fmt.Fprintf(out, "created %s <%s> with owner %s\n", l.Name, l.Address, ownerEmail)
+	if ownerName == "" {
+		fmt.Fprintln(out, "No --owner-name given: until the owner sets one under Your details, other members see their posts as from \"A member\".")
+	}
+	fmt.Fprintln(out)
 	fmt.Fprintln(out, "Next:")
 	fmt.Fprintln(out, "  1. Open PARLEY_BASE_URL/signin, enter the owner address and follow the emailed link.")
 	fmt.Fprintln(out, "  2. In Settings write a privacy notice and choose how people join.")

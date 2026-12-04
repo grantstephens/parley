@@ -343,18 +343,22 @@ func (j *Joiner) ManageView(ctx context.Context, token string) (ManageView, erro
 }
 
 // SaveProfile changes the member-level name and address visibility. An empty
-// name falls back to the part of the address before the "@".
+// name is kept empty: other members then see a neutral label, never the
+// address or part of it. A name that presents as a role is refused.
 func (j *Joiner) SaveProfile(ctx context.Context, token, name string, showAddress bool) error {
 	sub, _, err := j.subscriberFor(ctx, token, PurposeManage)
 	if err != nil {
 		return err
 	}
 	name = cleanName(name)
-	if name == "" {
-		name, _, _ = strings.Cut(sub.Member.Email, "@")
+	if ReservedName(name) {
+		return ErrNameNotAllowed
 	}
 	return j.Store.SetProfile(ctx, sub.Member.ID, name, showAddress)
 }
+
+// ErrNameNotAllowed means a display name presents as a role such as Moderator.
+var ErrNameNotAllowed = errors.New("listcore: that name can't be used")
 
 // SaveMode changes how the member gets this list's email. A mode the list
 // does not allow is refused; the member's current mode is always accepted so

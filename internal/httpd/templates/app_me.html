@@ -22,7 +22,7 @@
 <form method="post" action="/me/profile" class="card-flat">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <div class="form-grid">
-<div class="field"><label for="name">Name other members see</label><input id="name" name="name" type="text" maxlength="100" value="{{.Member.DisplayName}}"></div>
+<div class="field"><label for="name">Name other members see</label><input id="name" name="name" type="text" maxlength="100" value="{{.Member.DisplayName}}" aria-describedby="name-hint"><span class="hint" id="name-hint">Leave it empty and you appear as &ldquo;A member&rdquo;. Names such as Moderator or Admin can&rsquo;t be used.</span></div>
 <div class="check"><input id="show" name="show_address" type="checkbox" value="1"{{if .Member.ShowAddress}} checked{{end}}><label for="show">Show my email address to other members<span class="hint">Organisers can always see it.</span></label></div>
 </div>
 <button class="btn-small" type="submit">Save details</button>

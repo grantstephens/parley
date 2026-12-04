@@ -452,8 +452,9 @@ func (s *site) meLeave(w http.ResponseWriter, r *http.Request, p listcore.Princi
 
 func (s *site) meProfile(w http.ResponseWriter, r *http.Request, p listcore.Principal) {
 	name := listcore.CleanName(r.PostFormValue("name"))
-	if name == "" {
-		name, _, _ = strings.Cut(p.Member.Email, "@")
+	if listcore.ReservedName(name) {
+		s.renderMe(w, r, p, http.StatusBadRequest, "", "That name can't be used. Please use your own name.")
+		return
 	}
 	if err := s.App.Store.SetProfile(r.Context(), p.Member.ID, name, r.PostFormValue("show_address") != ""); err != nil {
 		s.logf("profile", "err", err)
@@ -999,9 +1000,6 @@ func (s *site) memberAdd(w http.ResponseWriter, r *http.Request, p listcore.Prin
 		return
 	}
 	name := listcore.CleanName(r.PostFormValue("name"))
-	if name == "" {
-		name, _, _ = strings.Cut(email, "@")
-	}
 	if _, err := s.App.Store.AddMember(r.Context(), l.ID, listcore.Member{Email: email, DisplayName: name}, listcore.RoleMember, l.DefaultMode); err != nil {
 		s.renderMembers(w, r, p, l, me, http.StatusBadRequest, "", "They already have a record on this list. If they left, they can rejoin from your sign-up form.")
 		return

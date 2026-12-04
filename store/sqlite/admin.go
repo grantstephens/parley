@@ -120,9 +120,6 @@ func (s *Store) ImportMember(ctx context.Context, p listcore.ImportParams) (list
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			name := strings.TrimSpace(p.Name)
-			if name == "" {
-				name, _, _ = strings.Cut(p.Email, "@")
-			}
 			res, err := tx.ExecContext(ctx, `INSERT INTO members (email, display_name, show_address) VALUES (?,?,0)`, p.Email, name)
 			if err != nil {
 				return err

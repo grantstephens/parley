@@ -240,3 +240,31 @@ func TestLiveQuoteTrimmingIsOffByDefaultAndPlainTextOnlyWhenOn(t *testing.T) {
 		t.Fatalf("trimmed: %q html=%q", out.Text, out.HTML)
 	}
 }
+
+func TestReservedNameCatchesRolesNotPeople(t *testing.T) {
+	for _, n := range []string{"Moderator", "moderator", "MODERATOR", "Admin", "List Admin", "The Owner", "M0derator", "m o d e r a t o r", "m\u043ederator", "Organiser", "Postmaster", "Parley", "Mods"} {
+		if !ReservedName(n) {
+			t.Errorf("%q should be reserved", n)
+		}
+	}
+	for _, n := range []string{"Modesty Blaise", "Padmini", "Adminah", "Owen", "Tom Brennan", "Sam", "", "Ruth Calder", "Moda"} {
+		if ReservedName(n) {
+			t.Errorf("%q is a person, not a role", n)
+		}
+	}
+}
+
+func TestDisplayLabelNeverUsesTheAddressOrARole(t *testing.T) {
+	// No name given: the part before the @ must not stand in for one.
+	if got := DisplayLabel(Member{Email: "jsmith@example.org"}); got != "A member" {
+		t.Errorf("no name → %q", got)
+	}
+	for _, n := range []string{"Moderator", "Admin", "Owner", "M0derator"} {
+		if got := DisplayLabel(Member{Email: "x@example.org", DisplayName: n}); got != "A member" {
+			t.Errorf("%q → %q", n, got)
+		}
+	}
+	if got := DisplayLabel(Member{DisplayName: "Priya Nair"}); got != "Priya Nair" {
+		t.Errorf("a real name was changed: %q", got)
+	}
+}

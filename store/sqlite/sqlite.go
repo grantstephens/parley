@@ -640,9 +640,6 @@ func (s *Store) ConfirmJoin(ctx context.Context, c listcore.ConfirmParams) (list
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			name = strings.TrimSpace(c.Name)
-			if name == "" {
-				name, _, _ = strings.Cut(c.Email, "@")
-			}
 			res, err := tx.ExecContext(ctx, `INSERT INTO members (email, display_name, show_address) VALUES (?,?,0)`, c.Email, name)
 			if err != nil {
 				return err
