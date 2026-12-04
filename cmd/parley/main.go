@@ -193,7 +193,7 @@ func cliMain(args []string, get func(string) string, out, errw io.Writer) int {
 		fmt.Fprintln(errw, "parley:", err)
 		return 1
 	} else if key != "" {
-		env.Sender = resend.NewSender(resend.Config{APIKey: key})
+		env.Sender = resend.NewSender(resend.Config{APIKey: key, UserAgent: userAgent()})
 	}
 	return runCLI(args, env, out, errw)
 }
@@ -227,6 +227,9 @@ func healthcheck(addr string) error {
 
 // version is set at build time: -ldflags "-X main.version=1.2.3".
 var version = "dev"
+
+// userAgent identifies this build to Resend, e.g. "parley/0.3.2".
+func userAgent() string { return "parley/" + version }
 
 func newID() string {
 	b := make([]byte, 12)
@@ -284,7 +287,7 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	rc := resend.Config{APIKey: c.APIKey}
+	rc := resend.Config{APIKey: c.APIKey, UserAgent: userAgent()}
 	sender := resend.NewSender(rc)
 	signer, err := listcore.NewSigner(c.LinkKey, c.LinkKeyPrevious, time.Now)
 	if err != nil {

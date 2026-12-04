@@ -45,3 +45,16 @@ func TestCheckAccountTellsARefusedKeyFromARestrictedOne(t *testing.T) {
 		t.Errorf("server error: %+v", down)
 	}
 }
+
+func TestRequestsCarryTheConfiguredUserAgent(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("User-Agent")
+		w.Write([]byte(`{"data":[]}`))
+	}))
+	defer srv.Close()
+	NewSender(Config{APIKey: "re_x", BaseURL: srv.URL, UserAgent: "parley/9.9.9"}).CheckAccount(context.Background())
+	if got != "parley/9.9.9" {
+		t.Errorf("User-Agent = %q", got)
+	}
+}
