@@ -38,7 +38,9 @@ type config struct {
 	Accent string
 	// The first list, created on first start when the database has none:
 	// its name, the address people email, and who owns it. See bootstrapList.
-	ListName, ListAddress, OwnerEmail, OwnerName string
+	// ListPrefix goes in square brackets at the front of its subjects; it
+	// defaults to the list's name.
+	ListName, ListPrefix, ListAddress, OwnerEmail, OwnerName string
 }
 
 // accentColour normalises an optional PARLEY_ACCENT to #rrggbb, so a typo
@@ -148,6 +150,9 @@ func loadConfig(get func(string) string) (config, error) {
 	}
 	if c.ListName = strings.TrimSpace(get("PARLEY_LIST_NAME")); c.ListName == "" {
 		c.ListName = defaultListName
+	}
+	if c.ListPrefix = listcore.CleanTag(get("PARLEY_LIST_PREFIX")); c.ListPrefix == "" {
+		c.ListPrefix = listcore.CleanTag(c.ListName)
 	}
 	// The list's own address defaults to list@ the host the service is on,
 	// which is where the guide tells people to point their mail.

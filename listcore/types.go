@@ -168,6 +168,7 @@ func NewList(slug, name, address string) List {
 		MaxInlineBytes:           2 << 20,
 		MaxPostsPerSenderPerHour: 10,
 		MaxPostsPerListPerHour:   30,
+		SubjectTag:               name,
 	}
 }
 

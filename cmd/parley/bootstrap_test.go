@@ -26,12 +26,12 @@ func bootstrapEnv(t *testing.T) (*sqlite.Store, *bytes.Buffer, *slog.Logger) {
 func TestAFreshInstallGetsItsListAndOwner(t *testing.T) {
 	st, _, log := bootstrapEnv(t)
 	ctx := context.Background()
-	c := config{ListName: "The Club", ListAddress: "list@lists.example.org", OwnerEmail: "boss@example.org", OwnerName: "Bea Boss"}
+	c := config{ListName: "main", ListPrefix: "allotment list", ListAddress: "list@lists.example.org", OwnerEmail: "boss@example.org", OwnerName: "Bea Boss"}
 	if err := bootstrapList(ctx, st, c, log); err != nil {
 		t.Fatal(err)
 	}
 	l, err := st.ListBySlug(ctx, defaultSlug)
-	if err != nil || l.Name != "The Club" || l.Address != "list@lists.example.org" {
+	if err != nil || l.Name != "main" || l.SubjectTag != "allotment list" || l.Address != "list@lists.example.org" {
 		t.Fatalf("%+v %v", l, err)
 	}
 	if l.JoinPolicy != listcore.JoinInviteOnly {

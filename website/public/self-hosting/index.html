@@ -98,7 +98,7 @@ PARLEY_LINK_KEY=the-base64-value-from-above
 PARLEY_TRUST_PROXY_HEADER=X-Forwarded-For
 PARLEY_OWNER_EMAIL=you@example.org
 PARLEY_OWNER_NAME=Your Name</code></pre>
-<p class="measure"><code>PARLEY_OWNER_EMAIL</code> is you. On its first start Parley creates your list and makes that address its owner, so there is no separate setup command. <code>PARLEY_OWNER_NAME</code> is the name members see on your posts. You can also set <code>PARLEY_LIST_NAME</code> (default &ldquo;Main list&rdquo;) and <code>PARLEY_LIST_ADDRESS</code> (default <code>list@lists.example.org</code>, from your public address) before the first start.</p>
+<p class="measure"><code>PARLEY_OWNER_EMAIL</code> is you. On its first start Parley creates your list and makes that address its owner, so there is no separate setup command. <code>PARLEY_OWNER_NAME</code> is the name members see on your posts. Before the first start you can also set <code>PARLEY_LIST_NAME</code> (default &ldquo;Main list&rdquo;), <code>PARLEY_LIST_PREFIX</code> (the word in square brackets at the front of every subject, so <code>allotment list</code> gives <code>[allotment list] Water butts</code>; it defaults to the name) and <code>PARLEY_LIST_ADDRESS</code> (default <code>list@lists.example.org</code>, from your public address).</p>
 <p class="measure">The <code>PARLEY_TRUST_PROXY_HEADER</code> line tells Parley to read each visitor&rsquo;s address from the header your reverse proxy sets (Caddy sets <code>X-Forwarded-For</code>). Without it every visitor looks like the proxy, so the hourly limits on sign-up and sign-in links become one limit for the whole site, and a handful of requests can lock everyone out. Parley uses the last address in the header, so have exactly one proxy in front of it.</p>
 <p class="measure">Run the published image. Pin a version rather than using <code>latest</code>, so an upgrade is something you choose:</p>
 <pre><code>docker run -d --name parley --restart unless-stopped \
@@ -123,7 +123,7 @@ PARLEY_OWNER_NAME=Your Name</code></pre>
 <section aria-labelledby="first-list">
 <h2 id="first-list">4. Sign in</h2>
 <p class="measure">Parley has already created your list: it is called &ldquo;Main list&rdquo; (or whatever you set), its address is <code>list@lists.example.org</code>, and joining is invite-only. Open <code>https://lists.example.org/signin</code>, enter your owner address and follow the emailed link. If the email arrives, sending works.</p>
-<p class="measure">The list is created once, on the first start. Changing <code>PARLEY_LIST_NAME</code> or <code>PARLEY_LIST_ADDRESS</code> afterwards has no effect; rename the list under <em>Settings</em> instead. If you started without <code>PARLEY_OWNER_EMAIL</code>, add yourself from the command line:</p>
+<p class="measure">The list is created once, on the first start. Changing <code>PARLEY_LIST_NAME</code>, <code>PARLEY_LIST_PREFIX</code> or <code>PARLEY_LIST_ADDRESS</code> afterwards has no effect; change the name and the subject prefix under <em>Settings</em> instead. If you started without <code>PARLEY_OWNER_EMAIL</code>, add yourself from the command line:</p>
 <pre><code>docker exec parley /parley member add main you@example.org --role owner --name "Your Name"</code></pre>
 </section>
 
@@ -172,6 +172,7 @@ PARLEY_OWNER_NAME=Your Name</code></pre>
 <tr><td><code>PARLEY_OWNER_EMAIL</code></td><td>Who owns the first list. On first start, when there is no list yet, Parley creates one and makes this address its owner. Recommended.</td></tr>
 <tr><td><code>PARLEY_OWNER_NAME</code></td><td>The owner&rsquo;s name as other members see it.</td></tr>
 <tr><td><code>PARLEY_LIST_NAME</code></td><td>Name of the first list. Default &ldquo;Main list&rdquo;. Only used on first start.</td></tr>
+<tr><td><code>PARLEY_LIST_PREFIX</code></td><td>The subject prefix: the word shown in square brackets at the front of every subject. Defaults to the list&rsquo;s name. Only used on first start.</td></tr>
 <tr><td><code>PARLEY_LIST_ADDRESS</code></td><td>The address people email. Default <code>list@</code> plus the host of <code>PARLEY_BASE_URL</code>. Its domain must be set up in Resend. Only used on first start.</td></tr>
 <tr><td><code>PARLEY_ACCENT</code></td><td>Optional default colour for buttons and highlights, like <code>#c8402a</code>. A colour saved in the admin wins.</td></tr>
 </tbody>

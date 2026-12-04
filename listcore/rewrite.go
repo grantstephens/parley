@@ -93,6 +93,16 @@ func DisplayLabel(m Member) string {
 	return n
 }
 
+// CleanTag tidies a subject prefix typed by a person. The square brackets are
+// added when it is used, so a pair wrapped around the whole thing is dropped.
+func CleanTag(s string) string {
+	s = flatten(s)
+	for strings.HasPrefix(s, "[") && strings.HasSuffix(s, "]") {
+		s = strings.TrimSpace(s[1 : len(s)-1])
+	}
+	return s
+}
+
 func applyTag(subject, tag string) string {
 	subject = flatten(subject)
 	tag = flatten(tag)

@@ -1581,7 +1581,7 @@ func (s *site) settingsPost(w http.ResponseWriter, r *http.Request, p listcore.P
 		bad("Posts per list per hour: 1 to 10000.")
 		return
 	}
-	n.SubjectTag = strings.TrimSpace(listcore.CleanName(r.PostFormValue("subject_tag")))
+	n.SubjectTag = listcore.CleanTag(r.PostFormValue("subject_tag"))
 	n.ArchivePublic = r.PostFormValue("archive_public") != ""
 	n.QuoteTrimLive = r.PostFormValue("quote_trim_live") != ""
 	if err := s.App.Store.UpdateList(r.Context(), n); err != nil {

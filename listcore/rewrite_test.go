@@ -269,19 +269,29 @@ func TestDisplayLabelNeverUsesTheAddressOrARole(t *testing.T) {
 	}
 }
 
-func TestANewListAddsNoSubjectPrefix(t *testing.T) {
-	l := NewList("main", "Main list", "list@lists.example.org")
-	if l.SubjectTag != "" {
-		t.Fatalf("a new list has the subject tag %q: subjects would be prefixed with its name", l.SubjectTag)
-	}
-	in := RewriteInput{List: l, Msg: StoredMessage{ID: 1, OurMessageID: "<x@lists.example.org>", Subject: "Re: Water butts", Text: "hi"},
+func TestANewListPrefixesSubjectsWithItsNameUntilChanged(t *testing.T) {
+	l := NewList("main", "Allotments", "list@lists.example.org")
+	in := RewriteInput{List: l, Msg: StoredMessage{ID: 1, OurMessageID: "<x@lists.example.org>", Subject: "Water butts", Text: "hi"},
 		To: Subscriber{Member: Member{ID: 2, Email: "t@x.example"}}, UnsubscribeURL: "https://x/u", ManageURL: "https://x/m"}
-	if got := BuildOutbound(in).Subject; got != "Re: Water butts" {
-		t.Errorf("subject = %q", got)
+	if got := BuildOutbound(in).Subject; got != "[Allotments] Water butts" {
+		t.Errorf("default subject = %q", got)
 	}
-	l.SubjectTag = "Club"
+	l.SubjectTag = "allotment list"
 	in.List = l
-	if got := BuildOutbound(in).Subject; got != "Re: [Club] Water butts" && got != "[Club] Re: Water butts" {
-		t.Errorf("tagged subject = %q", got)
+	if got := BuildOutbound(in).Subject; got != "[allotment list] Water butts" {
+		t.Errorf("custom prefix = %q", got)
+	}
+	l.SubjectTag = ""
+	in.List = l
+	if got := BuildOutbound(in).Subject; got != "Water butts" {
+		t.Errorf("no prefix = %q", got)
+	}
+}
+
+func TestCleanTagDropsTypedBrackets(t *testing.T) {
+	for in, want := range map[string]string{"[Club]": "Club", " Club ": "Club", "[[a b]]": "a b", "": "", "[]": "", "Club [x]": "Club [x]"} {
+		if got := CleanTag(in); got != want {
+			t.Errorf("CleanTag(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

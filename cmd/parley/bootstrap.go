@@ -30,7 +30,9 @@ func bootstrapList(ctx context.Context, st adminStore, c config, log *slog.Logge
 	if len(lists) > 0 {
 		return nil
 	}
-	l, err := st.CreateList(ctx, listcore.NewList(defaultSlug, c.ListName, c.ListAddress))
+	nl := listcore.NewList(defaultSlug, c.ListName, c.ListAddress)
+	nl.SubjectTag = c.ListPrefix
+	l, err := st.CreateList(ctx, nl)
 	if err != nil {
 		return fmt.Errorf("creating the first list: %w", err)
 	}
