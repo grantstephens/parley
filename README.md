@@ -51,6 +51,8 @@ Create a Resend webhook pointing at `https://<your host>/webhooks/resend` with t
 
 ### Running a list
 
+The web app manages **one list** per installation for now: there is no list picker and no "create a list" screen. The data model can hold several lists and the command line can create more, but that is not a supported way to run Parley yet; multiple lists will come as a feature later.
+
 First list and owner, from the command line (in the container: `docker exec parley /parley ...`):
 
 ```
