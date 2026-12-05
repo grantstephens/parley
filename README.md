@@ -2,7 +2,7 @@
 
 A self-hostable discussion mailing list for small non-profit groups: members email a list address, everyone subscribed receives it, replies go back to the group. One Go binary, SQLite, and a transactional email provider (Resend) carrying the mail.
 
-> **Status: v0.5, feature-complete for v1 and not yet run live.** Everything in the spec is built: mail pipeline, joining, sign-in, admin, moderation, digests, archive, bounce suppression and a DNS check. It has had no live run against real inboxes: see [`docs/LIVE-RUN.md`](docs/LIVE-RUN.md) before trusting it with a real list.
+> **Status: v0.6, feature-complete for v1 and not yet run live.** Everything in the spec is built: mail pipeline, joining, sign-in, admin, moderation, digests, archive, bounce suppression and a DNS check. It has had no live run against real inboxes: see [`docs/LIVE-RUN.md`](docs/LIVE-RUN.md) before trusting it with a real list.
 
 ## What it does today
 
@@ -27,13 +27,13 @@ Privacy-first defaults throughout: addresses hidden, remote images blocked, memb
 
 ## Run it
 
-The image is published to GitHub Container Registry when a version tag is pushed (the latest is `v0.5.0`):
+The image is published to GitHub Container Registry when a version tag is pushed (the latest is `v0.6.0`):
 
 ```
-docker pull ghcr.io/grantstephens/parley:0.5.0
+docker pull ghcr.io/grantstephens/parley:0.6.0
 ```
 
-Each release also moves the `0.5` and `latest` tags; pin a full version in production. The step-by-step guide, from an empty server to a working list, is at <https://parley.hub13.xyz/self-hosting/>.
+Each release also moves the `0.6` and `latest` tags; pin a full version in production. The step-by-step guide, from an empty server to a working list, is at <https://parley.hub13.xyz/self-hosting/>.
 
 [`deploy/compose.example.yml`](deploy/compose.example.yml) is an example stack for Portainer or `docker compose`, for a single instance behind a reverse proxy and Cloudflare. Configuration is by environment variable:
 

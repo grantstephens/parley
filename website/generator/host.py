@@ -12,7 +12,7 @@ body = """
 </div>
 
 <div class="callout warn measure">
-<p><strong>Version 0.5.</strong> Parley has not yet carried a real group&rsquo;s mail. Start with a test list and a few friendly members. The repository has a <a href="%(repo)s/blob/main/docs/LIVE-RUN.md" rel="noopener">live-run checklist</a> for that first trial.</p>
+<p><strong>Version 0.6.</strong> Parley has not yet carried a real group&rsquo;s mail. Start with a test list and a few friendly members. The repository has a <a href="%(repo)s/blob/main/docs/LIVE-RUN.md" rel="noopener">live-run checklist</a> for that first trial.</p>
 </div>
 
 <p class="measure">Would rather not run a server? <a href="/pricing/">We can run it for you</a>.</p>
@@ -110,7 +110,7 @@ PARLEY_OWNER_EMAIL=you@example.org</code></pre>
   -p 127.0.0.1:8080:8080 \\
   -v parley-data:/data \\
   --env-file parley.env \\
-  ghcr.io/grantstephens/parley:0.5.0</code></pre>
+  ghcr.io/grantstephens/parley:0.6.0</code></pre>
 <p class="measure">The image is built for <code>amd64</code> and <code>arm64</code> and published to GitHub Container Registry for each release (see the <a href="%(repo)s/releases" rel="noopener">releases</a>). It runs as an unprivileged user in a minimal base image with no shell, keeps the database in <code>/data</code>, and checks its own health. <code>-p 127.0.0.1:8080:8080</code> exposes it only to the machine, so your reverse proxy is the one way in.</p>
 <p class="measure">Prefer to build it yourself? Clone <a href="%(repo)s" rel="noopener">the repository</a> and run <code>docker build -t parley:local .</code>, then use <code>parley:local</code> in place of the image name.</p>
 <p class="measure">Check it is alive: <code>curl -i http://127.0.0.1:8080/healthz</code> should return <code>200 OK</code>. The repository also has a <a href="%(repo)s/blob/main/deploy/compose.example.yml" rel="noopener">Docker Compose example</a> with a hardened setup for Portainer or <code>docker compose</code>.</p>

@@ -38,7 +38,7 @@ write("robots.txt", "User-agent: *\nAllow: /\n\nSitemap: %s/sitemap.xml\n" % BAS
 
 write("llms.txt", """# Parley
 
-> Parley is an open-source (AGPL-3.0), self-hosted discussion mailing list for small groups such as clubs, societies and small non-profits. Members email one address, everyone subscribed receives the message, replies go back to the group, and a web archive keeps the history. One Go program, SQLite, and Resend to carry the mail. Version 0.5: feature-complete for version 1 but not yet run live with real inboxes.
+> Parley is an open-source (AGPL-3.0), self-hosted discussion mailing list for small groups such as clubs, societies and small non-profits. Members email one address, everyone subscribed receives the message, replies go back to the group, and a web archive keeps the history. One Go program, SQLite, and Resend to carry the mail. Version 0.6: feature-complete for version 1 but not yet run live with real inboxes.
 
 ## Learn
 

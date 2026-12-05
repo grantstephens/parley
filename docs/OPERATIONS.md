@@ -106,7 +106,7 @@ To move to a new server, make a backup, copy it to the new machine, restore as a
 
 1. Read `CHANGELOG.md` for anything that needs more than a restart.
 2. Make a backup: `docker exec parley /parley backup`.
-3. Pull the new image and recreate the container with the new tag (pin a version tag, such as `0.5.0`, rather than `latest`).
+3. Pull the new image and recreate the container with the new tag (pin a version tag, such as `0.6.0`, rather than `latest`).
 4. Watch the logs: `listening … version=…`. If the database changed you will see `upgrading the database` and the path of the copy kept beside it, named for the version it came from: `parley.db.before-upgrade-from-v3.bak`.
 
 Each migration step runs in a transaction. If one fails, nothing from that step is kept, the container refuses to start and the log says which step. The database is left at the version it had before that step, and the copy is there.
