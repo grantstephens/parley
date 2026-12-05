@@ -7,7 +7,6 @@ import (
 	_ "embed"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -23,10 +22,11 @@ var schema string
 
 const leaseDuration = 5 * time.Minute
 
-// schemaVersion is stored in PRAGMA user_version. The schema uses CREATE TABLE
-// IF NOT EXISTS, so an older database upgrades in place by applying the parts
-// it lacks; a database from a newer build is refused rather than half-used.
-const schemaVersion = 2
+// schemaVersion is stored in PRAGMA user_version. schema.sql always describes
+// the latest schema and builds a new database in one go; an existing database
+// is brought forward by the numbered steps in migrate.go. A database from a
+// newer build is refused rather than half-used.
+const schemaVersion = 4
 
 type Store struct {
 	db  *sql.DB
@@ -46,7 +46,7 @@ func Open(path string, now func() time.Time) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := prepare(db); err != nil {
+	if err := prepare(db, path); err != nil {
 		db.Close()
 		return nil, err
 	}
@@ -54,31 +54,6 @@ func Open(path string, now func() time.Time) (*Store, error) {
 	// -wal/-shm files SQLite derives from its mode) to the service account.
 	_ = os.Chmod(path, 0o600)
 	return &Store{db: db, now: now}, nil
-}
-
-// prepare applies the schema to an empty database and checks the version of
-// an existing one.
-func prepare(db *sql.DB) error {
-	var version, tables int
-	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
-		return err
-	}
-	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name='lists'`).Scan(&tables); err != nil {
-		return err
-	}
-	if tables > 0 && (version < 1 || version > schemaVersion) {
-		return fmt.Errorf("sqlite: database has schema version %d, this build needs %d: delete it or migrate it", version, schemaVersion)
-	}
-	if tables == 0 && version != 0 && version != schemaVersion {
-		return fmt.Errorf("sqlite: empty database has unexpected version %d: delete it or migrate it", version)
-	}
-	if _, err := db.Exec(schema); err != nil {
-		return fmt.Errorf("sqlite: apply schema: %w", err)
-	}
-	if _, err := db.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, schemaVersion)); err != nil {
-		return err
-	}
-	return nil
 }
 
 func (s *Store) Close() error { return s.db.Close() }
@@ -486,8 +461,8 @@ func (s *Store) ClaimOutbox(ctx context.Context, limit int) ([]listcore.OutboxIt
 	now := s.now().Unix()
 	err := s.tx(ctx, func(tx *sql.Tx) error {
 		// A stale lease on an item that has used all its attempts is terminal.
-		if _, err := tx.ExecContext(ctx, `UPDATE outbox SET state='failed', last_error='lease expired after max attempts'
-			WHERE state='sending' AND lease_until<=? AND attempts>=?`, now, listcore.MaxOutboxAttempts); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE outbox SET state='failed', last_error='lease expired after max attempts', finished_at=?
+			WHERE state='sending' AND lease_until<=? AND attempts>=?`, now, now, listcore.MaxOutboxAttempts); err != nil {
 			return err
 		}
 		rows, err := tx.QueryContext(ctx, `SELECT id, message_id, member_id, attempts FROM outbox
@@ -518,8 +493,8 @@ func (s *Store) ClaimOutbox(ctx context.Context, limit int) ([]listcore.OutboxIt
 }
 
 func (s *Store) CompleteOutbox(ctx context.Context, it listcore.OutboxItem, providerID string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE outbox SET state='sent', provider_id=?, last_error=''
-		WHERE id=? AND state='sending' AND attempts=?`, providerID, it.ID, it.Attempts)
+	res, err := s.db.ExecContext(ctx, `UPDATE outbox SET state='sent', provider_id=?, last_error='', finished_at=?
+		WHERE id=? AND state='sending' AND attempts=?`, providerID, s.now().Unix(), it.ID, it.Attempts)
 	return lostLease(res, err)
 }
 
@@ -540,9 +515,10 @@ func backoff(attempts int) time.Duration {
 
 func (s *Store) FailOutbox(ctx context.Context, it listcore.OutboxItem, reason string) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE outbox SET last_error=?, lease_until=?,
-		state = CASE WHEN attempts >= ? THEN 'failed' ELSE 'pending' END
+		state = CASE WHEN attempts >= ? THEN 'failed' ELSE 'pending' END,
+		finished_at = CASE WHEN attempts >= ? THEN ? ELSE 0 END
 		WHERE id=? AND state='sending' AND attempts=?`,
-		strings.TrimSpace(reason), s.now().Add(backoff(it.Attempts)).Unix(), listcore.MaxOutboxAttempts, it.ID, it.Attempts)
+		strings.TrimSpace(reason), s.now().Add(backoff(it.Attempts)).Unix(), listcore.MaxOutboxAttempts, listcore.MaxOutboxAttempts, s.now().Unix(), it.ID, it.Attempts)
 	return lostLease(res, err)
 }
 
@@ -557,8 +533,8 @@ func lostLease(res sql.Result, err error) error {
 }
 
 func (s *Store) AbandonOutbox(ctx context.Context, it listcore.OutboxItem, reason string) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE outbox SET state='failed', last_error=?
-		WHERE id=? AND state='sending' AND attempts=?`, strings.TrimSpace(reason), it.ID, it.Attempts)
+	res, err := s.db.ExecContext(ctx, `UPDATE outbox SET state='failed', last_error=?, finished_at=?
+		WHERE id=? AND state='sending' AND attempts=?`, strings.TrimSpace(reason), s.now().Unix(), it.ID, it.Attempts)
 	return lostLease(res, err)
 }
 

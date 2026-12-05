@@ -215,16 +215,26 @@ const webhookKey = "last_webhook_at"
 
 // RecordWebhook saves when the provider last called the webhook validly.
 func (s *Store) RecordWebhook(ctx context.Context, at time.Time) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO instance (key, value) VALUES (?, ?)
-		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, webhookKey, strconv.FormatInt(at.Unix(), 10))
-	return err
+	return s.SetInstanceTime(ctx, webhookKey, at)
 }
 
 // LastWebhook returns when the provider last called the webhook validly, or
 // the zero time if it never has.
 func (s *Store) LastWebhook(ctx context.Context) (time.Time, error) {
+	return s.InstanceTime(ctx, webhookKey)
+}
+
+// SetInstanceTime saves a named moment in the instance settings.
+func (s *Store) SetInstanceTime(ctx context.Context, key string, t time.Time) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO instance (key, value) VALUES (?, ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, strconv.FormatInt(t.Unix(), 10))
+	return err
+}
+
+// InstanceTime reads a named moment, or the zero time if it was never set.
+func (s *Store) InstanceTime(ctx context.Context, key string) (time.Time, error) {
 	var v string
-	err := s.db.QueryRowContext(ctx, `SELECT value FROM instance WHERE key = ?`, webhookKey).Scan(&v)
+	err := s.db.QueryRowContext(ctx, `SELECT value FROM instance WHERE key = ?`, key).Scan(&v)
 	if errors.Is(err, sql.ErrNoRows) {
 		return time.Time{}, nil
 	}

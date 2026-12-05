@@ -29,6 +29,11 @@
 {{if .Suppressed}}<form method="post" action="/admin/{{$.List.Slug}}/members/{{.ID}}/unsuppress"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn-small" type="submit">Try again<span class="sr"> {{or .Name .Email}}</span></button></form>{{end}}
 <details class="menu"><summary aria-label="More actions for {{or .Name .Email}}">{{icon "more"}}</summary>
 <div class="menu-panel">
+{{if and .CanManage (not .Left)}}<form class="menu-role" method="post" action="/admin/{{$.List.Slug}}/members/{{.ID}}/mode"><input type="hidden" name="csrf" value="{{$.CSRF}}">
+<label for="mode-{{.ID}}">Gets email</label>
+<div class="menu-role-row"><select id="mode-{{.ID}}" name="mode">{{$m := .ModeValue}}{{range $.D.Modes}}<option value="{{.Value}}"{{if eq .Value $m}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+<button class="btn-small" type="submit">Set<span class="sr"> delivery for {{or .Name .Email}}</span></button></div></form>
+<hr>{{end}}
 {{if $.D.IsOwner}}<form class="menu-role" method="post" action="/admin/{{$.List.Slug}}/members/{{.ID}}/role"><input type="hidden" name="csrf" value="{{$.CSRF}}">
 <label for="role-{{.ID}}">Role</label>
 <div class="menu-role-row"><select id="role-{{.ID}}" name="role">{{$r := .Role}}{{range $.D.Roles}}<option value="{{.}}"{{if eq . $r}} selected{{end}}>{{.}}</option>{{end}}</select>
@@ -50,6 +55,7 @@
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <div class="field"><label for="add-email">Email address</label><input id="add-email" name="email" type="email" required></div>
 <div class="field"><label for="add-name">Name</label><input id="add-name" name="name" type="text" maxlength="100"></div>
+<div class="field"><label for="add-mode">Gets email</label><select id="add-mode" name="mode">{{$d := .D.DefaultMode}}{{range .D.Modes}}<option value="{{.Value}}"{{if eq .Value (printf "%s" $d)}} selected{{end}}>{{.Label}}</option>{{end}}</select></div>
 <button class="btn btn-primary" type="submit">{{icon "plus"}}Add member</button>
 </form>
 </section>

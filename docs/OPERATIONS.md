@@ -1,0 +1,151 @@
+# Operating Parley
+
+For whoever runs the server. It assumes the Docker setup in `deploy/compose.example.yml` and the container name `parley`; change the names to match yours. For first-time setup see the [self-hosting guide](https://parley.hub13.xyz/self-hosting/).
+
+Parley is one process and one SQLite file. That is the whole of its state, which makes operating it mostly a matter of protecting that file.
+
+## What lives where
+
+| Thing | Where | Back it up? |
+| --- | --- | --- |
+| Members, posts, archive, settings, theme | `/data/parley.db` (plus `-wal` and `-shm` beside it while running) | Yes: this is everything |
+| Daily backups | `/data/backups/parley-YYYYMMDD-HHMMSS.db` | Copy them off the machine |
+| Upgrade safety copies | `/data/parley.db.before-upgrade-from-vN.bak` | Keep until you are happy, then delete by hand |
+| `PARLEY_LINK_KEY` and the Resend secrets | Your environment, Docker secrets or password manager | **Yes, separately.** They are not in the database |
+
+Lose the link key and every unsubscribe, manage and confirm link already sitting in members' inboxes stops working. Lose the Resend API key and you make a new one. Lose the database and you have lost the list.
+
+## Health and logs
+
+- `GET /healthz` returns 200 when the server is up. The image's health check calls it, so `docker ps` shows `healthy`.
+- Logs go to stderr: `docker logs parley` (add `--since 1h`, or `-f` to follow).
+
+What the lines mean:
+
+| Line | Meaning |
+| --- | --- |
+| `listening addr=… version=…` | Started. Check the version is the one you meant to run |
+| `upgrading the database; a copy of it as it was is kept` | A migration ran. The copy is named in the line |
+| `delivered sent=N` | N copies of posts went to Resend |
+| `digests sent n=N` | N digest emails went out |
+| `moderator notices sent`, `approval alerts sent`, `delivery alerts sent` | An organiser or owner was emailed |
+| `backup made file=…` | The daily backup ran |
+| `inbound disposition=… reason=… queued=N` | A post arrived: `accepted`, `held`, `rejected`, `dropped` or `duplicate`, and why |
+| `send failed outbox_id=… attempt=N permanent=…` | Resend refused a copy. It will be retried unless `permanent=true`. Look at `err` |
+| `daily backup failed`, `deliver`, `digests`, … at ERROR | Something failed that is retried on the next tick. If it repeats, read `err` |
+| `fatal err=…` | Parley is stopping. Almost always a missing or wrong setting |
+| `PARLEY_BASE_URL is not https` | Cookies lose their Secure flag. Fix the address |
+| `fetching inbound mail failed`, `ingest failed` | An incoming post could not be processed. Resend retries the webhook |
+
+Logs never contain sign-in, unsubscribe or manage links, or Resend's signed download URLs.
+
+## Is mail getting out?
+
+Open **Email setup** in the admin (owners only). The **List email delivery** section reads the outbox:
+
+- **Waiting to send**: copies queued or being retried. A few minutes is normal for a big list. Parley retries a failing copy for about 13 hours (30 s, 2 min, 10 min, 1 h, 4 h, 8 h) and then gives up.
+- **Last post sent**: when a copy last went out.
+- **Given up on (last 7 days)**: copies that ran out of tries, grouped by post, with what Resend said and the usual cause. Fix the cause, then **Try again** on that post puts its failed copies back in the queue.
+
+When copies are given up on, every owner is emailed (at most once every six hours), so a bad API key or an exhausted quota does not wait for someone to look. Sign-in links, confirmations and digests are sent outside the outbox: their failures show only in the logs.
+
+The usual causes, in order of likelihood: the daily sending limit (the free plan allows 100 emails a day, and every member copy counts), a revoked or restricted API key, a domain that is no longer verified.
+
+Other things the owners and moderators are emailed about: posts held for moderation (at most hourly) and people waiting for approval to join (at most hourly).
+
+## Backups
+
+**The image backs itself up.** Once a day (and at start-up, if the newest is more than a day old) Parley writes a consistent copy of the database to `/data/backups` and keeps the newest 14. SQLite makes the copy while the server runs, and Parley checks it (SQLite's integrity check, and the schema version) before keeping it; a copy that fails the check is deleted and logged as `daily backup failed`.
+
+Change it with `PARLEY_BACKUP_DIR` (set it empty to turn the daily copy off) and `PARLEY_BACKUP_KEEP` (1 to 3650).
+
+**That copy is on the same disk as the database**, so it protects you from a bad upgrade or a deleted member, not from losing the server. Get a copy somewhere else, on a schedule. For example, from the host (Docker prefixes the volume with your compose project name; `docker volume ls` shows the real one, and the examples below assume `parley_parley-data`):
+
+```
+# the volume's path on the host
+docker volume inspect parley_parley-data --format '{{ .Mountpoint }}'
+# copy the backups off the machine every night (cron)
+rsync -a /var/lib/docker/volumes/parley_parley-data/_data/backups/ backup-host:parley-backups/
+```
+
+**A backup now:**
+
+```
+docker exec parley /parley backup                  # into /data/backups
+docker exec parley /parley backup /data/before-the-move.db
+```
+
+It refuses to overwrite an existing file and prints the path once the copy has passed its check.
+
+**Backups hold personal data** (every member's address and every post), and they are written readable by the service account only. Treat the off-site copies like the database. A backup cannot be edited, so when you erase a member, they stay in older backups until those expire; tell people how long you keep them.
+
+## Restore
+
+Restoring replaces the database with a backup. Anything since the backup is lost, so take a copy of what is there first.
+
+1. Stop Parley: `docker stop parley`. Nothing may have the database open while you swap it.
+2. Move the current files aside (keep them until you are sure): in the volume, rename `parley.db`, `parley.db-wal` and `parley.db-shm`. A stale `-wal` or `-shm` next to a restored `.db` corrupts it, so they must go.
+3. Put the backup in place as `parley.db`, owned by the container's user (UID 65532 in the image).
+   With a named volume, from the host:
+
+   ```
+   V=$(docker volume inspect parley_parley-data --format '{{ .Mountpoint }}')
+   cd "$V"
+   mkdir old && mv parley.db parley.db-wal parley.db-shm old/ 2>/dev/null
+   cp backups/parley-20261205-031500.db parley.db
+   chown 65532:65532 parley.db && chmod 600 parley.db
+   ```
+4. Start Parley: `docker start parley`. If the backup was made by an older Parley it is upgraded on start, and an upgrade copy is kept as usual.
+5. Check: sign in, look at Members and the archive, and send a test post.
+
+A database made by a **newer** Parley than the one you are running is refused with a message saying so; run the newer image, or restore an older backup.
+
+To move to a new server, make a backup, copy it to the new machine, restore as above, point DNS and the Resend webhook at the new host, and bring the same `PARLEY_LINK_KEY` (and the previous one, if you had one).
+
+## Upgrading
+
+1. Read `CHANGELOG.md` for anything that needs more than a restart.
+2. Make a backup: `docker exec parley /parley backup`.
+3. Pull the new image and recreate the container with the new tag (pin a version tag, such as `0.4.0`, rather than `latest`).
+4. Watch the logs: `listening … version=…`. If the database changed you will see `upgrading the database` and the path of the copy kept beside it, named for the version it came from: `parley.db.before-upgrade-from-v3.bak`.
+
+Each migration step runs in a transaction. If one fails, nothing from that step is kept, the container refuses to start and the log says which step. The database is left at the version it had before that step, and the copy is there.
+
+**Going back.** An older Parley refuses a database a newer one has upgraded. To roll back, run the older image against the `.bak` copy (restore it as above). Posts made after the upgrade are not in it.
+
+The `.bak` copies are not removed for you. Delete them by hand once the upgrade has proved itself; each is as large as the database.
+
+## Rotating secrets
+
+**The link key (`PARLEY_LINK_KEY`).** Do this if it leaked, not routinely, because changing it breaks links in old emails unless you keep the old key:
+
+1. Generate a new one: `openssl rand -base64 32`.
+2. Set `PARLEY_LINK_KEY_PREVIOUS` to the **old** value and `PARLEY_LINK_KEY` to the new one. Recreate the container. New links are signed with the new key; links signed with the old one still work.
+3. Footers in old emails go on using the old key for as long as people keep them. Drop `PARLEY_LINK_KEY_PREVIOUS` only when you are content for those links to stop (the unsubscribe link never expires, so people with old mail can lose it).
+
+If the key leaked and you cannot wait, drop the previous key straight away: every outstanding link stops working, including the unsubscribe links in members' inboxes.
+
+**The Resend API key.** Create a new key in Resend, set `RESEND_API_KEY`, recreate, then delete the old key in Resend. **The webhook secret** is the `whsec_…` value on Resend's webhook page: roll it there, set `RESEND_WEBHOOK_SECRET`, recreate. Until both sides match, Resend shows the webhook deliveries failing and Email setup shows the connection check failing.
+
+Never put these in a file that is committed. Use the environment, or Docker secrets (`RESEND_API_KEY_FILE` and so on).
+
+## Housekeeping
+
+- **Disk.** The database grows with the archive and its attachments. Check `df` on the volume now and then; backups multiply it by up to `PARLEY_BACKUP_KEEP` plus any `.bak` copies.
+- **Held posts** are deleted after the list's "hold for" days (30 by default).
+- **Sessions** expire after 14 days and are cleared automatically.
+- **One instance only.** The rate limiter and the delivery loop live in the process; never run two copies against the same database.
+- **Updating the base image.** Rebuild or pull the new tag; the image is distroless and has no shell, so there is nothing to patch inside it.
+
+## When something is wrong
+
+| You see | Look at |
+| --- | --- |
+| Nobody gets list mail | Email setup, the delivery section and the connection checks; then `docker logs parley` for `send failed` |
+| Posts to the list address are not arriving at all | Resend's Webhooks page (are deliveries succeeding?), Email setup's webhook line, and Resend's Emails page for received mail. Cloudflare bot rules can block `POST /webhooks/resend` |
+| A new member got nothing | Their delivery mode: new members default to the daily digest, which goes out once a day. Members, ⋯ menu, **Gets email** |
+| "This list isn't taking sign-ups" on the form | Settings: the join policy is invite only, or the privacy notice is empty, or the slug in the form is wrong |
+| Sign-in links do not arrive | Email setup and the logs; the sign-in limit is 3 per address an hour |
+| Parley will not start | The last log line (`fatal err=…`): a missing `PARLEY_LINK_KEY`, `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET` or `PARLEY_BASE_URL`, or a database from a newer version |
+
+If you are stuck, open an issue at <https://github.com/grantstephens/parley/issues> with the version and the relevant log lines (check them for anything private first). For a security problem see `SECURITY.md`.

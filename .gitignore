@@ -11,3 +11,4 @@ spike/captures/
 
 # Wrangler local state
 .wrangler/
+__pycache__/

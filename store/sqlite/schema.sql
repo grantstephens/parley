@@ -100,7 +100,8 @@ CREATE TABLE IF NOT EXISTS outbox (
   attempts INTEGER NOT NULL DEFAULT 0,
   last_error TEXT NOT NULL DEFAULT '',
   provider_id TEXT NOT NULL DEFAULT '',
-  provider_message_id TEXT NOT NULL DEFAULT ''
+  provider_message_id TEXT NOT NULL DEFAULT '',
+  finished_at INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS outbox_state ON outbox (state, lease_until);
 CREATE INDEX IF NOT EXISTS messages_from ON messages (list_id, lower(from_email), received_at);
@@ -149,14 +150,17 @@ CREATE TABLE IF NOT EXISTS instance (
   value TEXT NOT NULL
 );
 
-CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(subject, body, from_name, content='messages', content_rowid='id');
+-- The search index holds the subject and the text, not the From header's name:
+-- a member's posts are shown under their chosen name, and search must not
+-- reveal the real one.
+CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(subject, body, content='messages', content_rowid='id');
 CREATE TRIGGER IF NOT EXISTS messages_ai AFTER INSERT ON messages BEGIN
-  INSERT INTO messages_fts(rowid, subject, body, from_name) VALUES (new.id, new.subject, new.body_text, new.from_name);
+  INSERT INTO messages_fts(rowid, subject, body) VALUES (new.id, new.subject, new.body_text);
 END;
 CREATE TRIGGER IF NOT EXISTS messages_ad AFTER DELETE ON messages BEGIN
-  INSERT INTO messages_fts(messages_fts, rowid, subject, body, from_name) VALUES ('delete', old.id, old.subject, old.body_text, old.from_name);
+  INSERT INTO messages_fts(messages_fts, rowid, subject, body) VALUES ('delete', old.id, old.subject, old.body_text);
 END;
-CREATE TRIGGER IF NOT EXISTS messages_au AFTER UPDATE OF subject, body_text, from_name ON messages BEGIN
-  INSERT INTO messages_fts(messages_fts, rowid, subject, body, from_name) VALUES ('delete', old.id, old.subject, old.body_text, old.from_name);
-  INSERT INTO messages_fts(rowid, subject, body, from_name) VALUES (new.id, new.subject, new.body_text, new.from_name);
+CREATE TRIGGER IF NOT EXISTS messages_au AFTER UPDATE OF subject, body_text ON messages BEGIN
+  INSERT INTO messages_fts(messages_fts, rowid, subject, body) VALUES ('delete', old.id, old.subject, old.body_text);
+  INSERT INTO messages_fts(rowid, subject, body) VALUES (new.id, new.subject, new.body_text);
 END;

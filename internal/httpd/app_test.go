@@ -1575,3 +1575,78 @@ func TestAppearanceOnMyAccountAppliesAtOnce(t *testing.T) {
 		t.Fatalf("the choice did not stick or is not shown as pressed: %s", body)
 	}
 }
+
+func TestOrganisersSetAMembersDeliveryAndPickItWhenAdding(t *testing.T) {
+	e := newAppEnv(t)
+	ctx := context.Background()
+	owner, mod := e.signIn("owner@example.org"), e.signIn("mod@example.org")
+	digest, err := e.st.AddMember(ctx, e.list.ID, listcore.Member{Email: "dig@example.org", DisplayName: "Dig"}, listcore.RoleMember, listcore.ModeDaily)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := owner.get("/admin/club/members").Body
+	if !strings.Contains(page, fmt.Sprintf(`action="/admin/club/members/%d/mode"`, digest.Member.ID)) || !strings.Contains(page, `id="add-mode"`) {
+		t.Fatalf("the members page offers no delivery control: %s", page)
+	}
+	// A moderator can change a plain member, and the change takes effect.
+	if r := mod.act(fmt.Sprintf("/admin/club/members/%d/mode", digest.Member.ID), url.Values{"mode": {"all"}}); r.Code != 200 || !strings.Contains(r.Body, "Saved") {
+		t.Fatalf("set mode: %d %s", r.Code, r.Body)
+	}
+	if got, _ := e.st.Subscriber(ctx, e.list.ID, "dig@example.org"); got.Sub.Mode != listcore.ModeAll {
+		t.Fatalf("mode = %q", got.Sub.Mode)
+	}
+	// Not a mode, not allowed: nothing changes. A moderator cannot touch the owner.
+	if r := owner.act(fmt.Sprintf("/admin/club/members/%d/mode", digest.Member.ID), url.Values{"mode": {"loud"}}); r.Code != 400 {
+		t.Fatalf("a made-up mode: %d", r.Code)
+	}
+	if r := mod.act(fmt.Sprintf("/admin/club/members/%d/mode", e.owner.Member.ID), url.Values{"mode": {"web"}}); r.Code != 400 {
+		t.Fatalf("a moderator changed the owner: %d", r.Code)
+	}
+	if got, _ := e.st.Subscriber(ctx, e.list.ID, "owner@example.org"); got.Sub.Mode != listcore.ModeAll {
+		t.Fatalf("owner mode changed to %q", got.Sub.Mode)
+	}
+	// Adding someone with a chosen delivery mode, and without one (the list default).
+	if r := owner.act("/admin/club/members/add", url.Values{"email": {"fresh@example.org"}, "mode": {"all"}}); r.Code != 200 || !strings.Contains(r.Body, "every message as it arrives") {
+		t.Fatalf("add: %d %s", r.Code, r.Body)
+	}
+	if got, _ := e.st.Subscriber(ctx, e.list.ID, "fresh@example.org"); got.Sub.Mode != listcore.ModeAll {
+		t.Fatalf("added member mode = %q", got.Sub.Mode)
+	}
+	owner.act("/admin/club/members/add", url.Values{"email": {"plain@example.org"}})
+	if got, _ := e.st.Subscriber(ctx, e.list.ID, "plain@example.org"); got.Sub.Mode != e.list.DefaultMode {
+		t.Fatalf("default mode = %q, want the list's %q", got.Sub.Mode, e.list.DefaultMode)
+	}
+}
+
+func TestEmailSetupShowsFailedDeliveriesAndTheOwnerCanTryAgain(t *testing.T) {
+	e := newAppEnv(t)
+	ctx := context.Background()
+	owner, mod := e.signIn("owner@example.org"), e.signIn("mod@example.org")
+	res := e.post_("mem@example.org", "Water butts", "order by Friday")
+	items, _ := e.st.ClaimOutbox(ctx, 50)
+	if len(items) == 0 || res.MessageID == 0 {
+		t.Fatalf("setup: %d items, %+v", len(items), res)
+	}
+	for _, it := range items {
+		e.st.AbandonOutbox(ctx, it, "daily_quota_exceeded: you have reached your daily email sending quota")
+	}
+	page := owner.get("/admin/club/dns").Body
+	for _, want := range []string{"List email delivery", "Water butts", "daily_quota_exceeded", "100 emails a day", fmt.Sprintf("/admin/club/delivery/%d/retry", res.MessageID)} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("the delivery check does not show %q: %s", want, page)
+		}
+	}
+	if r := mod.act(fmt.Sprintf("/admin/club/delivery/%d/retry", res.MessageID), nil); r.Code == 200 {
+		t.Fatal("a moderator retried deliveries")
+	}
+	r := owner.act(fmt.Sprintf("/admin/club/delivery/%d/retry", res.MessageID), nil)
+	if r.Code != 200 || !strings.Contains(r.Body, "Queued again") || strings.Contains(r.Body, "Posts that could not be delivered") {
+		t.Fatalf("retry: %d %s", r.Code, r.Body)
+	}
+	if again := owner.act(fmt.Sprintf("/admin/club/delivery/%d/retry", res.MessageID), nil); again.Code != 400 {
+		t.Fatalf("retrying what is not failed: %d", again.Code)
+	}
+	if n, _ := e.pipe.Deliver(ctx, 50); n != len(items) {
+		t.Fatalf("the retried copies were not sent: %d of %d", n, len(items))
+	}
+}

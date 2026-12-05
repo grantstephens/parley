@@ -40,6 +40,10 @@ type config struct {
 	// address comes from PARLEY_BASE_URL's host (list@host) and its owner from
 	// PARLEY_OWNER_EMAIL. Everything else about it is edited in the admin.
 	ListAddress, OwnerEmail string
+	// BackupDir, when set, is where the server keeps a daily backup of the
+	// database (PARLEY_BACKUP_DIR); BackupKeep is how many it keeps.
+	BackupDir  string
+	BackupKeep int
 }
 
 // accentColour normalises an optional PARLEY_ACCENT to #rrggbb, so a typo
@@ -136,6 +140,10 @@ func loadConfig(get func(string) string) (config, error) {
 		c.Addr = "127.0.0.1:8080"
 	}
 	if c.Accent, err = accentColour(get("PARLEY_ACCENT")); err != nil {
+		return c, err
+	}
+	c.BackupDir = strings.TrimSpace(get("PARLEY_BACKUP_DIR"))
+	if c.BackupKeep, err = backupKeep(get("PARLEY_BACKUP_KEEP")); err != nil {
 		return c, err
 	}
 	for _, r := range []struct{ name, v string }{{"RESEND_API_KEY", c.APIKey}, {"RESEND_WEBHOOK_SECRET", c.WebhookSecret}, {"PARLEY_BASE_URL", c.BaseURL}} {
@@ -255,11 +263,13 @@ func main() {
 				os.Exit(1)
 			}
 			return
+		case "backup":
+			os.Exit(backupMain(os.Args[2:], os.Getenv, os.Stdout, os.Stderr))
 		case "list", "member", "setup":
 			os.Exit(cliMain(os.Args[1:], os.Getenv, os.Stdout, os.Stderr))
 		case "serve":
 		default:
-			fmt.Fprintln(os.Stderr, "usage: parley [serve|version|healthcheck|setup ...|list ...|member ...]")
+			fmt.Fprintln(os.Stderr, "usage: parley [serve|version|healthcheck|backup [file]|setup ...|list ...|member ...]")
 			os.Exit(2)
 		}
 	}
@@ -306,9 +316,10 @@ func run(log *slog.Logger) error {
 	defer auth.Wait()
 	digester := &listcore.Digester{Store: st, Sender: sender, Links: signer.Links(c.BaseURL), Now: clock, BaseURL: c.BaseURL, Log: log}
 	moderator := &listcore.Moderator{Store: st, Sender: sender, Now: clock, BaseURL: c.BaseURL, Log: log}
+	admin := &listcore.Admin{Store: st, Sender: sender, Signer: signer, Now: clock, BaseURL: c.BaseURL, Log: log, Limiter: limiter}
 	app := &httpd.App{
 		Auth: auth, Joiner: joiner, Digest: digester, Mod: moderator, Store: st, BaseURL: c.BaseURL, Log: log,
-		Admin:   &listcore.Admin{Store: st, Sender: sender, Signer: signer, Now: clock, BaseURL: c.BaseURL, Log: log, Limiter: limiter},
+		Admin:   admin,
 		Account: sender,
 		Setup: listcore.SetupInfo{BaseURL: c.BaseURL, TrustHeader: c.TrustHeader,
 			APIKeySet: c.APIKey != "", WebhookSecretSet: c.WebhookSecret != "",
@@ -344,6 +355,16 @@ func run(log *slog.Logger) error {
 			} else if n > 0 {
 				log.Info("digests sent", "n", n)
 			}
+			if n, err := admin.NotifyApprovals(ctx); err != nil {
+				log.Error("approval alerts", "err", err)
+			} else if n > 0 {
+				log.Info("approval alerts sent", "n", n)
+			}
+			if n, err := admin.NotifyDeliveryProblems(ctx); err != nil {
+				log.Error("delivery alerts", "err", err)
+			} else if n > 0 {
+				log.Info("delivery alerts sent", "n", n)
+			}
 			if n, err := moderator.Notify(ctx); err != nil {
 				log.Error("moderator notices", "err", err)
 			} else if n > 0 {
@@ -351,6 +372,11 @@ func run(log *slog.Logger) error {
 			}
 		},
 		hour: func(ctx context.Context) {
+			if c.BackupDir != "" {
+				if err := runBackup(ctx, st, c.BackupDir, c.BackupKeep, time.Now(), log); err != nil {
+					log.Error("daily backup failed", "err", err)
+				}
+			}
 			if n, err := moderator.Purge(ctx); err != nil {
 				log.Error("purge held posts", "err", err)
 			} else if n > 0 {

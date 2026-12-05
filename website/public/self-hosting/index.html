@@ -45,7 +45,7 @@
 </div>
 
 <div class="callout warn measure">
-<p><strong>Version 0.4.</strong> Parley has not yet carried a real group&rsquo;s mail. Start with a test list and a few friendly members. The repository has a <a href="https://github.com/grantstephens/parley/blob/main/docs/superpowers/plans/m2a-live-run.md" rel="noopener">live-run checklist</a> for that first trial.</p>
+<p><strong>Version 0.4.</strong> Parley has not yet carried a real group&rsquo;s mail. Start with a test list and a few friendly members. The repository has a <a href="https://github.com/grantstephens/parley/blob/main/docs/LIVE-RUN.md" rel="noopener">live-run checklist</a> for that first trial.</p>
 </div>
 
 <p class="measure">Would rather not run a server? <a href="/pricing/">We can run it for you</a>.</p>
@@ -208,6 +208,8 @@ PARLEY_OWNER_EMAIL=you@example.org</code></pre>
 <tr><td><code>PARLEY_ADDR</code></td><td>Listen address. <code>0.0.0.0:8080</code> in the image.</td></tr>
 <tr><td><code>PARLEY_OWNER_EMAIL</code></td><td>Who owns the first list. On first start, when there is no list yet, Parley creates one (called &ldquo;Parley&rdquo;, at <code>list@</code> plus the host of <code>PARLEY_BASE_URL</code>) and makes this address its owner. Recommended. The list&rsquo;s name, subject prefix and address are edited under Settings.</td></tr>
 <tr><td><code>PARLEY_ACCENT</code></td><td>Optional default colour for buttons and highlights, like <code>#c8402a</code>. A colour saved in the admin wins.</td></tr>
+<tr><td><code>PARLEY_BACKUP_DIR</code></td><td>Where the server keeps a daily, checked backup of the database. <code>/data/backups</code> in the image; set it empty to turn the daily backup off.</td></tr>
+<tr><td><code>PARLEY_BACKUP_KEEP</code></td><td>How many daily backups to keep. Default 14.</td></tr>
 </tbody>
 </table>
 </div>
@@ -228,9 +230,10 @@ PARLEY_OWNER_EMAIL=you@example.org</code></pre>
 <section aria-labelledby="operate">
 <h2 id="operate">Backups, upgrades and costs</h2>
 <h3>Backups</h3>
-<p class="measure">Everything lives in one SQLite database. Back up the <code>.db</code> file together with its <code>-wal</code> and <code>-shm</code> files, or take a consistent copy with SQLite&rsquo;s <code>.backup</code> command from the host. Keep a copy of <code>PARLEY_LINK_KEY</code> somewhere safe too. Backups cannot be edited, so if you erase a member, tell people how long backups are kept.</p>
+<p class="measure">Everything lives in one SQLite database. The image makes a checked copy of it every day in <code>/data/backups</code> and keeps the newest 14 (<code>PARLEY_BACKUP_DIR</code> and <code>PARLEY_BACKUP_KEEP</code> change that), and <code>docker exec parley /parley backup</code> makes one on demand. Those copies sit on the same disk as the database, so copy them somewhere else as well: rsync, rclone or your host&rsquo;s snapshots. Keep <code>PARLEY_LINK_KEY</code> somewhere safe too; it is not in the database. Backups cannot be edited, so if you erase a member, tell people how long backups are kept.</p>
+<p class="measure">To restore, stop Parley, move the current <code>parley.db</code> and its <code>-wal</code> and <code>-shm</code> files aside, put the backup in place as <code>parley.db</code>, and start it again. The <a href="https://github.com/grantstephens/parley/blob/main/docs/OPERATIONS.md" rel="noopener">operations guide</a> has the exact steps, and covers logs, rotating keys and what to check when mail stops.</p>
 <h3>Upgrading</h3>
-<p class="measure">To move to a newer release, back up the database, pull the new image, then stop and recreate the container with the new version tag. The database schema is at version 1 and there are no migrations yet. A database made by a different schema version is refused rather than half-used, and a release that needs a migration will say so in its notes.</p>
+<p class="measure">To move to a newer release, back up the database, pull the new image, then stop and recreate the container with the new version tag. If the new release changes the database, Parley upgrades it on start and keeps a copy of it as it was beside it (<code>parley.db.before-upgrade-from-v3.bak</code>, for example); each step either completes or leaves the database as it was. A database made by a newer Parley than the one you run is refused rather than half-used. The <a href="https://github.com/grantstephens/parley/blob/main/CHANGELOG.md" rel="noopener">changelog</a> says when a release needs more than a restart.</p>
 <h3>Costs</h3>
 <p class="measure">Parley is free software. You pay for the server (small) and for the email provider. Every member who receives a post is one email sent, so a post to 80 members is 80 emails, and digests send one per member per period. Posts received and system emails such as sign-in links and confirmations count too. As of December 2026 Resend&rsquo;s free plan allows 3,000 emails a month but no more than 100 a day, which a lively list will hit, and its Pro plan is $20 a month for 50,000 emails. Registered nonprofits can apply to Resend for <a href="https://resend.com/nonprofits" rel="noopener">50% off its paid plans</a>. The <a href="/pricing/#volume">pricing page</a> works through examples, and <a href="https://resend.com/pricing" rel="noopener">resend.com/pricing</a> has the current figures.</p>
 </section>

@@ -109,6 +109,7 @@ func (s *site) registerApp(mux *http.ServeMux) {
 	mux.HandleFunc("GET /admin/{slug}/setup", s.signedIn(s.staff(listcore.LevelOwner, s.setupPage)))
 	mux.HandleFunc("POST /admin/{slug}/digest/send", s.signedIn(s.staff(listcore.LevelModerator, s.digestSend)))
 	mux.HandleFunc("GET /admin/{slug}/dns", s.signedIn(s.staff(listcore.LevelOwner, s.dnsPage)))
+	mux.HandleFunc("POST /admin/{slug}/delivery/{id}/retry", s.signedIn(s.staff(listcore.LevelOwner, s.retryDelivery)))
 }
 
 // ---- plumbing ----
@@ -845,6 +846,10 @@ type memberRow struct {
 	Name, Email, Role, Mode                 string
 	NeedsApproval, NeedsConfirm, Suppressed bool
 	IsStaff, Left, Unverified               bool
+	// ModeValue is the delivery mode itself (Mode is its label); CanManage says
+	// whether the signed-in organiser may change this person.
+	ModeValue string
+	CanManage bool
 	// ShowEmail puts the address under the name. Addresses are hidden by
 	// default; they show for people who have no name (the address is all there
 	// is to go by) and for rows that need an organiser's attention.
@@ -861,6 +866,10 @@ type membersView struct {
 	Active  int
 	IsOwner bool
 	Roles   []string
+	// Modes are the delivery modes an organiser can set for a member, and
+	// DefaultMode the one the add form starts on (the list's default).
+	Modes       []modeOption
+	DefaultMode listcore.DeliveryMode
 	// ShowAddresses is the page-wide switch (?addresses=1): the table is
 	// plain names until an organiser asks to see everyone's address.
 	ShowAddresses bool
@@ -877,7 +886,7 @@ func (s *site) renderMembers(w http.ResponseWriter, r *http.Request, p listcore.
 		s.serverError(w)
 		return
 	}
-	v := membersView{IsOwner: me.Sub.Role == listcore.RoleOwner, Roles: []string{"member", "moderator", "owner"},
+	v := membersView{IsOwner: me.Sub.Role == listcore.RoleOwner, Roles: []string{"member", "moderator", "owner"}, DefaultMode: l.DefaultMode,
 		ShowAddresses: r.URL.Query().Get("addresses") == "1"}
 	if me.Sub.Role == listcore.RoleOwner && (l.Name == listcore.DefaultListName || l.SubjectTag == listcore.DefaultListName) {
 		v.Todo = append(v.Todo, todoItem{"Give your list its own name and subject prefix. They still say “" + listcore.DefaultListName + "”, and members will see that.", "/admin/" + l.Slug + "/settings"})
@@ -885,9 +894,12 @@ func (s *site) renderMembers(w http.ResponseWriter, r *http.Request, p listcore.
 	if me.Member.DisplayName == "" {
 		v.Todo = append(v.Todo, todoItem{"Add your name, so your posts don't show as “A member”.", "/me"})
 	}
+	for _, m := range []listcore.DeliveryMode{listcore.ModeAll, listcore.ModeDaily, listcore.ModeWeekly, listcore.ModeWebOnly} {
+		v.Modes = append(v.Modes, modeOption{Value: string(m), Label: modeLabel(m)})
+	}
 	var attention, rest []memberRow
 	for _, x := range subs {
-		row := memberRow{ID: x.Member.ID, Name: x.Member.DisplayName, Email: x.Member.Email, Role: string(x.Sub.Role), Mode: modeLabel(x.Sub.Mode),
+		row := memberRow{ID: x.Member.ID, ModeValue: string(x.Sub.Mode), CanManage: mayManage(me, x), Name: x.Member.DisplayName, Email: x.Member.Email, Role: string(x.Sub.Role), Mode: modeLabel(x.Sub.Mode),
 			NeedsApproval: x.Sub.Status == listcore.StatusPendingApproval, NeedsConfirm: x.Sub.Status == listcore.StatusPendingConfirmation,
 			Suppressed: x.Sub.Suppressed && x.Sub.Active, IsStaff: x.Sub.Role != listcore.RoleMember, Left: x.Sub.Status == listcore.StatusUnsubscribed,
 			Unverified: x.Sub.ConsentUnverified && x.Sub.Active}
@@ -1038,6 +1050,21 @@ func (s *site) memberAction(w http.ResponseWriter, r *http.Request, p listcore.P
 			return
 		}
 		done("Removed")
+	case "mode":
+		if !mayManage(me, target) || target.Sub.Status == listcore.StatusUnsubscribed {
+			fail("You can't change that person.")
+			return
+		}
+		mode, ok := organiserMode(r.PostFormValue("mode"))
+		if !ok {
+			fail("That isn't a way of getting email.")
+			return
+		}
+		if err := s.App.Store.SetMode(ctx, l.ID, id, mode); err != nil {
+			s.serverError(w)
+			return
+		}
+		done("Saved. They now get: " + strings.ToLower(modeLabel(mode)) + ".")
 	case "role":
 		if me.Sub.Role != listcore.RoleOwner {
 			fail("Only an owner can change roles.")
@@ -1115,11 +1142,25 @@ func (s *site) memberAdd(w http.ResponseWriter, r *http.Request, p listcore.Prin
 		return
 	}
 	name := listcore.CleanName(r.PostFormValue("name"))
-	if _, err := s.App.Store.AddMember(r.Context(), l.ID, listcore.Member{Email: email, DisplayName: name}, listcore.RoleMember, l.DefaultMode); err != nil {
+	mode, ok := organiserMode(r.PostFormValue("mode"))
+	if !ok {
+		mode = l.DefaultMode
+	}
+	if _, err := s.App.Store.AddMember(r.Context(), l.ID, listcore.Member{Email: email, DisplayName: name}, listcore.RoleMember, mode); err != nil {
 		s.renderMembers(w, r, p, l, me, http.StatusBadRequest, "", "They already have a record on this list. If they left, they can rejoin from your sign-up form.")
 		return
 	}
-	s.renderMembers(w, r, p, l, me, http.StatusOK, "Added "+email, "")
+	s.renderMembers(w, r, p, l, me, http.StatusOK, "Added "+email+". Gets email: "+strings.ToLower(modeLabel(mode))+".", "")
+}
+
+// organiserMode reads a delivery mode an organiser chose. Organisers may pick
+// any mode, including ones the list does not offer members themselves.
+func organiserMode(v string) (listcore.DeliveryMode, bool) {
+	switch m := listcore.DeliveryMode(v); m {
+	case listcore.ModeAll, listcore.ModeDaily, listcore.ModeWeekly, listcore.ModeWebOnly:
+		return m, true
+	}
+	return "", false
 }
 
 func (s *site) memberData(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
@@ -1787,9 +1828,40 @@ type dnsView struct {
 	// Connection is the configuration and provider checks; Items the DNS ones.
 	Connection []listcore.DNSItem
 	Items      []listcore.DNSItem
+	// Delivery is the outbox check, and Failures the posts it gave up on.
+	Delivery []listcore.DNSItem
+	Failures []failureRow
+}
+
+type failureRow struct {
+	listcore.DeliveryFailure
+	Ago, Hint string
 }
 
 func (s *site) dnsPage(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
+	s.renderDNS(w, r, p, l, me, http.StatusOK, "", "")
+}
+
+// retryDelivery puts one post's failed copies back in the queue.
+func (s *site) retryDelivery(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil {
+		s.notFound(w)
+		return
+	}
+	n, err := s.App.Store.RetryFailed(r.Context(), l.ID, id)
+	switch {
+	case err != nil:
+		s.logf("retry delivery", "err", err)
+		s.serverError(w)
+	case n == 0:
+		s.renderDNS(w, r, p, l, me, http.StatusBadRequest, "", "Nothing to retry for that post.")
+	default:
+		s.renderDNS(w, r, p, l, me, http.StatusOK, "Queued again. They go out in the next few seconds; refresh to see.", "")
+	}
+}
+
+func (s *site) renderDNS(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber, status int, notice, problem string) {
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
 	var res listcore.Resolver = net.DefaultResolver
@@ -1812,7 +1884,18 @@ func (s *site) dnsPage(w http.ResponseWriter, r *http.Request, p listcore.Princi
 	if err != nil {
 		s.logf("dns", "err", err)
 	}
+	now := time.Now()
 	v := dnsView{Domain: l.Domain(), Items: items,
-		Connection: listcore.CheckSetup(s.App.Setup, l.Domain(), acct, seen, time.Now())}
-	s.r.app(w, http.StatusOK, "admin_dns", s.page(p, l, s.adminNav(l, me, "dns"), v))
+		Connection: listcore.CheckSetup(s.App.Setup, l.Domain(), acct, seen, now)}
+	rep, err := s.App.Store.DeliveryReport(ctx, l.ID, now.Add(-listcore.DeliveryWindow))
+	if err != nil {
+		s.logf("delivery report", "err", err)
+	}
+	v.Delivery = listcore.CheckDelivery(rep, now)
+	for _, f := range rep.Failures {
+		v.Failures = append(v.Failures, failureRow{DeliveryFailure: f, Ago: listcore.DeliveryFailureAgo(f, now), Hint: listcore.DeliveryHint(f.LastError)})
+	}
+	pg := s.page(p, l, s.adminNav(l, me, "dns"), v)
+	pg.Notice, pg.Err = notice, problem
+	s.r.app(w, status, "admin_dns", pg)
 }

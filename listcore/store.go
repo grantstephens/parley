@@ -89,6 +89,20 @@ type Store interface {
 	// ClaimOutbox returns pending items plus items stuck "sending" past a
 	// 5-minute lease, incrementing Attempts.
 	ClaimOutbox(ctx context.Context, limit int) ([]OutboxItem, error)
+	// DeliveryReport summarises the outbox for one list; failures are those
+	// that finished at or after since. RetryFailed puts one post's failed
+	// copies back in the queue and returns how many. CountFailedSince counts
+	// copies that failed for good after since.
+	DeliveryReport(ctx context.Context, listID int64, since time.Time) (DeliveryReport, error)
+	RetryFailed(ctx context.Context, listID, messageID int64) (int, error)
+	CountFailedSince(ctx context.Context, listID int64, since time.Time) (int, error)
+	// CountAwaitingApproval counts people waiting to be approved (total) and
+	// how many of them asked after since (fresh).
+	CountAwaitingApproval(ctx context.Context, listID int64, since time.Time) (total, fresh int, err error)
+	// InstanceTime and SetInstanceTime keep a named moment (when an alert last
+	// went out, say); an unset one reads as the zero time.
+	InstanceTime(ctx context.Context, key string) (time.Time, error)
+	SetInstanceTime(ctx context.Context, key string, t time.Time) error
 	// CompleteOutbox and FailOutbox act only on the claim the item came from
 	// (state sending, same Attempts); otherwise they return ErrLostLease.
 	CompleteOutbox(ctx context.Context, it OutboxItem, providerID string) error

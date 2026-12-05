@@ -17,7 +17,8 @@ FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/parley /parley
 COPY --from=build --chown=65532:65532 /data /data
 ENV PARLEY_ADDR=0.0.0.0:8080 \
-    PARLEY_DB=/data/parley.db
+    PARLEY_DB=/data/parley.db \
+    PARLEY_BACKUP_DIR=/data/backups
 USER nonroot:nonroot
 EXPOSE 8080
 VOLUME ["/data"]

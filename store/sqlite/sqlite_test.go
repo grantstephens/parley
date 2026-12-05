@@ -23,8 +23,13 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
+	return newEnvAt(t, filepath.Join(t.TempDir(), "t.db"))
+}
+
+func newEnvAt(t *testing.T, path string) *env {
+	t.Helper()
 	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
-	s, err := Open(filepath.Join(t.TempDir(), "t.db"), func() time.Time { return now })
+	s, err := Open(path, func() time.Time { return now })
 	if err != nil {
 		t.Fatal(err)
 	}

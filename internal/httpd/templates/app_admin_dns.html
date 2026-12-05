@@ -2,6 +2,34 @@
 {{define "content"}}
 <div class="page-head"><h1>Email setup check <span class="count">{{.D.Domain}}</span></h1></div>
 
+<h2 id="delivery">List email delivery</h2>
+<p class="fine">How copies of posts are getting out to members. Sign-in links and digests are sent separately and are not counted here. If copies fail for good, the owners are emailed (at most every six hours).</p>
+<div class="table-wrap">
+<table class="rows checks">
+<thead><tr><th>Check</th><th>Result</th><th>What to do</th></tr></thead>
+<tbody>
+{{range .D.Delivery}}<tr>
+<td class="who">{{.Name}}</td>
+<td data-label="Result"><span class="status status-{{.Status}}">{{if eq .Status "ok"}}{{icon "check-circle"}}OK{{else if eq .Status "warn"}}{{icon "alert"}}Check{{else}}{{icon "alert"}}Failed{{end}}</span><span class="sub">{{.Detail}}</span></td>
+<td data-label="What to do">{{.Fix}}</td>
+</tr>{{end}}
+</tbody></table>
+</div>
+{{if .D.Failures}}
+<h3>Posts that could not be delivered</h3>
+<div class="table-wrap">
+<table class="rows">
+<thead><tr><th>Post</th><th>What happened</th><th></th></tr></thead>
+<tbody>
+{{range .D.Failures}}<tr>
+<td class="who">{{.Subject}}<span class="sub">{{.Copies}} {{if eq .Copies 1}}copy{{else}}copies{{end}} · {{.Ago}} · {{.Attempts}} tries</span></td>
+<td data-label="What happened"><code>{{.LastError}}</code><span class="sub">{{.Hint}}</span></td>
+<td class="actions"><form method="post" action="/admin/{{$.List.Slug}}/delivery/{{.MessageID}}/retry"><input type="hidden" name="csrf" value="{{$.CSRF}}"><button class="btn-small">Try again</button></form></td>
+</tr>{{end}}
+</tbody></table>
+</div>
+{{end}}
+
 <h2>Connection to Resend</h2>
 <p class="fine">How this Parley is configured, and what Resend says when it is asked. Keys and secrets are never shown here, only whether they are set and accepted.</p>
 <div class="table-wrap">

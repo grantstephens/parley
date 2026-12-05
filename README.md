@@ -2,7 +2,7 @@
 
 A self-hostable discussion mailing list for small non-profit groups: members email a list address, everyone subscribed receives it, replies go back to the group. One Go binary, SQLite, and a transactional email provider (Resend) carrying the mail.
 
-> **Status: v0.4, feature-complete for v1 and not yet run live.** Everything in the spec is built: mail pipeline, joining, sign-in, admin, moderation, digests, archive, bounce suppression and a DNS check. It has had no live run against real inboxes: see [`docs/superpowers/plans/m2a-live-run.md`](docs/superpowers/plans/m2a-live-run.md) before trusting it with a real list.
+> **Status: v0.4, feature-complete for v1 and not yet run live.** Everything in the spec is built: mail pipeline, joining, sign-in, admin, moderation, digests, archive, bounce suppression and a DNS check. It has had no live run against real inboxes: see [`docs/LIVE-RUN.md`](docs/LIVE-RUN.md) before trusting it with a real list.
 
 ## What it does today
 
@@ -19,7 +19,8 @@ A self-hostable discussion mailing list for small non-profit groups: members ema
 - **A modern look that is yours.** One design system across the web app: avatars, previews in the archive, a two-level menu, cards and sticky save bars. It follows each visitor's device into **dark mode** automatically (they can also pick Auto, Light or Dark from the footer), and an owner makes it match their brand under **Settings**: choose a brand colour and the buttons, links, highlights, avatars and dark palette are all derived from it with AA-checked contrast, plus corner style, typeface (system fonts only), top-bar style and background tone. Everything reaches the browser as a stylesheet, so there is still no JavaScript and the CSP stays strict.
 - **Delivery modes.** Each member chooses: every message, a daily digest, a weekly digest, or web only. Digests list the threads first, hide quoted replies and link to the archive. New members start on the daily digest.
 - **Archive** with threads, search and folded quoted text. Members-only by default (`noindex`); a list can make it public. Message bodies show as plain text and attachments only ever download.
-- **Moderators are told** when posts are held, at most once an hour; held posts are deleted after 30 days (per list); nobody is bounced.
+- **Organisers are told.** Moderators are emailed when posts are held and when people wait for approval (each at most hourly); owners are emailed when list mail fails for good. Email setup shows how delivery is going and can retry a failed post. Held posts are deleted after 30 days (per list); nobody is bounced.
+- **Looks after your data.** Daily checked backups, a `parley backup` command, and numbered database upgrades that keep a copy of the database first. See [`docs/OPERATIONS.md`](docs/OPERATIONS.md).
 
 Privacy-first defaults throughout: addresses hidden, remote images blocked, members-only archive, invite-only joining.
 
@@ -48,6 +49,8 @@ Each release also moves the `0.4` and `latest` tags; pin a full version in produ
 | `PARLEY_ADDR` | Listen address (`0.0.0.0:8080` in the image) |
 | `PARLEY_OWNER_EMAIL` | Who owns the first list. On first start, when the database has no list, Parley creates one (slug `parley`, named "Parley", with the address `list@` plus the host of `PARLEY_BASE_URL`) and makes this address its owner, so you can sign in at once. Recommended; without it nobody can sign in until you add an owner. The list's name, subject prefix and address are then edited under **Settings** |
 | `PARLEY_ACCENT` | Optional starting brand colour as a hex value like `#c8402a` (the default). Everything else (surfaces, links, avatars, dark mode) is derived from it. It is the fallback: a colour chosen under **Settings** in the admin wins. The theme reaches the browser as a generated stylesheet, since the CSP forbids inline styles |
+| `PARLEY_BACKUP_DIR` | Where the server keeps a daily, checked backup of the database (`/data/backups` in the image; empty turns it off) |
+| `PARLEY_BACKUP_KEEP` | How many daily backups to keep (default 14) |
 
 ### Setting up Resend
 
@@ -129,7 +132,7 @@ go vet ./... && go test ./... -race
 go build ./cmd/parley
 ```
 
-Go 1.27 or newer. The core rules live in `listcore`, which imports no database driver, provider or web framework; `store/sqlite` and `provider/resend` implement its interfaces. See [`docs/HANDOFF.md`](docs/HANDOFF.md) for the current state, known gaps and how to run the experiments, and the specification for the intent.
+Go 1.27 or newer. The core rules live in `listcore`, which imports no database driver, provider or web framework; `store/sqlite` and `provider/resend` implement its interfaces. See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the rules of the road, [`docs/OPERATIONS.md`](docs/OPERATIONS.md) for running a server, [`docs/HANDOFF.md`](docs/HANDOFF.md) for the current state, known gaps and how to run the experiments, and [`SECURITY.md`](SECURITY.md) to report a vulnerability. [`CHANGELOG.md`](CHANGELOG.md) lists what changed in each release.
 
 **Never commit keys.** `.env` is ignored; real values belong in your environment or in Docker secrets.
 

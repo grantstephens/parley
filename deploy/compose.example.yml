@@ -37,8 +37,9 @@ services:
       PARLEY_TRUST_PROXY_HEADER: CF-Connecting-IP
 
     volumes:
-      - parley-data:/data       # the SQLite database. Back up the .db AND its -wal/-shm files
-                                # together, or use `sqlite3 /data/parley.db ".backup /data/backup.db"`.
+      - parley-data:/data       # the SQLite database, plus a daily checked backup in /data/backups
+                                # (PARLEY_BACKUP_DIR / PARLEY_BACKUP_KEEP). Copy those off the machine:
+                                # docs/OPERATIONS.md. Or: docker exec parley /parley backup
     networks:
       - proxy                   # shared with your reverse proxy; there is deliberately no `ports:`
 
@@ -74,7 +75,7 @@ networks:
 #   parley_link_key:
 #     external: true
 
-# Administering lists (there is no admin UI yet): run the CLI inside the container.
+# Administering lists: most of it is in the web admin; the CLI inside the container does the rest.
 #   docker exec parley /parley setup club "The Club" club@lists.example.org you@example.org
 #   (then sign in at $PARLEY_BASE_URL/signin and do the rest in the admin)
 #   docker exec parley /parley list create club "The Club" club@lists.example.org
