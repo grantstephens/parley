@@ -306,3 +306,24 @@ func TestOpenAddsTheDeliveryTimeToAnOldOutbox(t *testing.T) {
 		t.Fatalf("the column is missing after the upgrade, or the queued copy was lost: %d %v", n, err)
 	}
 }
+
+func TestOpenAddsPasskeysToAnOlderDatabase(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v4.db")
+	e := newEnvAt(t, path)
+	e.member(t, "keep@x.example")
+	e.s.Close()
+	raw, _ := sql.Open("sqlite", "file:"+path)
+	if _, err := raw.Exec(`DROP TABLE passkeys; PRAGMA user_version = 4;`); err != nil {
+		t.Fatal(err)
+	}
+	raw.Close()
+	st, err := Open(path, nil)
+	if err != nil {
+		t.Fatalf("upgrade from v4: %v", err)
+	}
+	defer st.Close()
+	m, _ := st.MemberByEmail(context.Background(), "keep@x.example")
+	if _, err := st.AddPasskey(context.Background(), listcore.Passkey{MemberID: m.ID, CredentialID: []byte("c"), Name: "n", Credential: []byte("{}"), CreatedAt: time.Now()}); err != nil {
+		t.Fatalf("the passkeys table is missing after the upgrade: %v", err)
+	}
+}

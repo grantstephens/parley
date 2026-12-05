@@ -188,6 +188,16 @@ type Store interface {
 	// ConfirmImported activates an imported member who pressed Confirm.
 	ConfirmImported(ctx context.Context, listID, memberID int64, noticeVersion int) error
 
+	// Passkeys. The store keeps Credential opaque. AddPasskey returns
+	// ErrPasskeyExists for a credential id already held; PasskeyByCredentialID
+	// and DeletePasskey return ErrNotFound (DeletePasskey only for the member's
+	// own). UpdatePasskey saves the credential record after a sign-in.
+	AddPasskey(ctx context.Context, p Passkey) (Passkey, error)
+	Passkeys(ctx context.Context, memberID int64) ([]Passkey, error)
+	PasskeyByCredentialID(ctx context.Context, credentialID []byte) (Passkey, error)
+	UpdatePasskey(ctx context.Context, id int64, credential []byte, usedAt time.Time) error
+	DeletePasskey(ctx context.Context, memberID, id int64) error
+
 	CreateSession(ctx context.Context, s Session) error
 	// SessionByHash returns the session and its member; ErrNotFound if absent or expired.
 	SessionByHash(ctx context.Context, hash string) (Session, Member, error)
@@ -281,5 +291,6 @@ type MemberData struct {
 	Member      Member
 	Alternates  []string
 	Memberships []Membership
+	Passkeys    []Passkey
 	Posts       []StoredMessage
 }

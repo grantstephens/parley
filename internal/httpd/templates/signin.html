@@ -11,4 +11,9 @@
 <button class="btn btn-primary" type="submit">{{icon "email"}}Send me a link</button>
 </form>
 <p class="fine">No password to remember. If the address isn't on a list, nothing is sent.</p>
+{{if .Passkeys}}<div class="passkey-signin" data-passkey-login hidden>
+<p class="fine">Or, if you have set up a passkey on this device:</p>
+<button class="btn" type="button">{{icon "key"}}Sign in with a passkey</button>
+<p class="fine" data-passkey-status role="status"></p>
+</div>{{end}}
 {{end}}

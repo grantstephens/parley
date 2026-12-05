@@ -26,7 +26,7 @@ const leaseDuration = 5 * time.Minute
 // the latest schema and builds a new database in one go; an existing database
 // is brought forward by the numbered steps in migrate.go. A database from a
 // newer build is refused rather than half-used.
-const schemaVersion = 4
+const schemaVersion = 5
 
 type Store struct {
 	db  *sql.DB

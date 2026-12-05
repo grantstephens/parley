@@ -48,6 +48,21 @@
 </form>
 </section>{{end}}
 
+{{if .D.PasskeysOn}}<section class="panel" id="passkeys">
+<div class="panel-head"><h2>Passkeys</h2><p class="hint">Sign in with your fingerprint, face or device PIN instead of waiting for an email. The emailed link always still works, so a lost device never locks you out.</p></div>
+<div class="panel-body">
+{{if .D.Passkeys}}<ul class="plain">{{range .D.Passkeys}}<li><div><strong>{{.Name}}</strong><span class="sub">added {{.Added}} &middot; {{.LastUsed}}</span></div>
+<a class="btn-small is-danger" href="/me/passkeys/{{.ID}}/remove/confirm">Remove<span class="sr"> {{.Name}}</span></a></li>{{end}}</ul>
+{{else}}<p class="fine">You have no passkeys yet.</p>{{end}}
+<form class="inline-form" data-passkey-add data-csrf="{{.CSRF}}" hidden>
+<div class="field"><label for="pk-name">Name this passkey</label><input id="pk-name" name="name" type="text" maxlength="60" placeholder="My phone" autocomplete="off"></div>
+<button class="btn" type="submit">{{icon "key"}}Add a passkey</button>
+<p class="fine" data-passkey-status role="status"></p>
+</form>
+<p class="fine" data-passkey-needjs>Adding a passkey needs JavaScript and a device or browser that supports passkeys.</p>
+</div>
+</section>{{end}}
+
 <section class="panel">
 <div class="panel-head"><h2>Other addresses you post from</h2><p class="hint">Mail from an address we don't know is held for a moderator. Add the ones you use so your posts go straight through. We email each one to check it's yours.</p></div>
 <div class="panel-body">

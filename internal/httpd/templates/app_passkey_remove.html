@@ -1,0 +1,16 @@
+{{define "title"}}Remove passkey{{end}}
+{{define "content"}}
+<div class="narrow">
+<section class="card-flat">
+<div class="hero-icon is-bad">{{icon "alert"}}</div>
+<h1>Remove this passkey?</h1>
+<p class="measure">{{.D.Name}} will stop working for signing in. You can add it again later, and the emailed sign-in link works whatever you do here. Remove it from your device's passkey list too if you are done with it.</p>
+<form method="post" action="/me/passkeys/{{.D.ID}}/remove" class="actions">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="confirm" value="yes">
+<button class="btn btn-danger" type="submit">Yes, remove it</button>
+<a class="btn btn-ghost" href="/me#passkeys">No, keep it</a>
+</form>
+</section>
+</div>
+{{end}}

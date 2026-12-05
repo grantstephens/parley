@@ -116,13 +116,31 @@ func (a *Auth) RequestLogin(ctx context.Context, r LoginRequest) {
 		}
 		return
 	}
-	ms, err := a.Store.Memberships(ctx, m.ID)
+	from, staff, live, err := a.liveMembership(ctx, m.ID)
 	if err != nil {
 		a.warn("login: memberships failed", "err", err)
 		return
 	}
-	live, staff := false, false
-	var from List
+	if !live {
+		return
+	}
+	iat := a.now()
+	c := Claims{Purpose: PurposeLogin, MemberID: m.ID, Nonce: randomString(16), IssuedAt: iat, Expires: iat.Add(loginLifetime)}
+	if staff {
+		c.Bind = sha256Hex(r.BindCookie)
+	}
+	tok := a.Signer.Sign(c)
+	a.dispatch(ctx, a.loginMail(from, email, tok, c.Nonce, staff))
+}
+
+// liveMembership says whether the member is on any list now (only then may
+// they sign in, by link or passkey), whether they organise one, and which list
+// system mail to them should come from.
+func (a *Auth) liveMembership(ctx context.Context, memberID int64) (from List, staff, live bool, err error) {
+	ms, err := a.Store.Memberships(ctx, memberID)
+	if err != nil {
+		return List{}, false, false, err
+	}
 	for _, x := range ms {
 		if x.Sub.Sub.Active {
 			live = true
@@ -134,20 +152,15 @@ func (a *Auth) RequestLogin(ctx context.Context, r LoginRequest) {
 			}
 		}
 	}
-	if !live {
-		return
-	}
-	iat := a.now()
-	c := Claims{Purpose: PurposeLogin, MemberID: m.ID, Nonce: randomString(16), IssuedAt: iat, Expires: iat.Add(loginLifetime)}
-	if staff {
-		c.Bind = sha256Hex(r.BindCookie)
-	}
-	tok := a.Signer.Sign(c)
-	msg := a.loginMail(from, email, tok, c.Nonce, staff)
+	return from, staff, live, nil
+}
+
+// dispatch sends one system mail, in the background when Async is set.
+func (a *Auth) dispatch(ctx context.Context, msg OutboundMessage) {
 	send := func(ctx context.Context) {
 		res := a.Sender.SendBatch(ctx, []OutboundMessage{msg})
 		if len(res) != 1 || res[0].Err != nil {
-			a.warn("login: mail failed")
+			a.warn("system mail failed", "kind", msg.Subject)
 		}
 	}
 	if !a.Async {
@@ -235,9 +248,16 @@ func (a *Auth) Login(ctx context.Context, token, bindCookie string) (sessionID s
 	if !fresh {
 		return "", Session{}, ErrInvalidLink
 	}
+	return a.StartSession(ctx, m.ID)
+}
+
+// StartSession opens a session for a member who has proved who they are, by
+// link or by passkey. The returned id goes in the session cookie; only its
+// hash is stored.
+func (a *Auth) StartSession(ctx context.Context, memberID int64) (sessionID string, s Session, err error) {
 	sessionID = randomString(32)
 	now := a.now()
-	s = Session{IDHash: sha256Hex(sessionID), CSRF: randomString(24), MemberID: m.ID, CreatedAt: now, ExpiresAt: now.Add(SessionLifetime)}
+	s = Session{IDHash: sha256Hex(sessionID), CSRF: randomString(24), MemberID: memberID, CreatedAt: now, ExpiresAt: now.Add(SessionLifetime)}
 	if err := a.Store.CreateSession(ctx, s); err != nil {
 		return "", Session{}, err
 	}

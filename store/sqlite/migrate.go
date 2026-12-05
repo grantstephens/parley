@@ -65,6 +65,25 @@ var migrations = []migration{
 		_, err := tx.Exec(`ALTER TABLE outbox ADD COLUMN finished_at INTEGER NOT NULL DEFAULT 0`)
 		return err
 	}},
+	{5, "passkeys", func(tx *sql.Tx) error {
+		for _, stmt := range []string{
+			`CREATE TABLE IF NOT EXISTS passkeys (
+				id INTEGER PRIMARY KEY,
+				member_id INTEGER NOT NULL REFERENCES members(id),
+				credential_id BLOB NOT NULL UNIQUE,
+				name TEXT NOT NULL,
+				credential BLOB NOT NULL,
+				created_at INTEGER NOT NULL,
+				last_used_at INTEGER NOT NULL DEFAULT 0
+			)`,
+			`CREATE INDEX IF NOT EXISTS passkeys_member ON passkeys (member_id)`,
+		} {
+			if _, err := tx.Exec(stmt); err != nil {
+				return err
+			}
+		}
+		return nil
+	}},
 }
 
 // prepare builds a new database from schema.sql, or brings an existing one up

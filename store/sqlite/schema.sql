@@ -131,6 +131,20 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE INDEX IF NOT EXISTS sessions_member ON sessions (member_id);
 
+-- A passkey is a public key the person's device holds the private half of.
+-- credential is the library's JSON record of it (key, sign count, flags);
+-- the store keeps it opaque and only indexes the credential id.
+CREATE TABLE IF NOT EXISTS passkeys (
+  id INTEGER PRIMARY KEY,
+  member_id INTEGER NOT NULL REFERENCES members(id),
+  credential_id BLOB NOT NULL UNIQUE,
+  name TEXT NOT NULL,
+  credential BLOB NOT NULL,
+  created_at INTEGER NOT NULL,
+  last_used_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS passkeys_member ON passkeys (member_id);
+
 CREATE TABLE IF NOT EXISTS used_tokens (
   id TEXT PRIMARY KEY,
   expires_at INTEGER NOT NULL

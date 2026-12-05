@@ -314,13 +314,22 @@ func run(log *slog.Logger) error {
 	defer joiner.Wait()
 	auth := &listcore.Auth{Store: st, Sender: sender, Signer: signer, Limiter: limiter, Now: clock, BaseURL: c.BaseURL, Log: log, Async: true}
 	defer auth.Wait()
+	passkeys, err := listcore.NewPasskeys(st, auth, limiter, c.BaseURL)
+	if err != nil {
+		// Not an error: passkeys need an https address, and the emailed link
+		// does everything without them.
+		log.Info("passkeys are off", "why", err.Error())
+		passkeys = nil
+	} else {
+		passkeys.Now, passkeys.Log = clock, log
+	}
 	digester := &listcore.Digester{Store: st, Sender: sender, Links: signer.Links(c.BaseURL), Now: clock, BaseURL: c.BaseURL, Log: log}
 	moderator := &listcore.Moderator{Store: st, Sender: sender, Now: clock, BaseURL: c.BaseURL, Log: log}
 	admin := &listcore.Admin{Store: st, Sender: sender, Signer: signer, Now: clock, BaseURL: c.BaseURL, Log: log, Limiter: limiter}
 	app := &httpd.App{
 		Auth: auth, Joiner: joiner, Digest: digester, Mod: moderator, Store: st, BaseURL: c.BaseURL, Log: log,
 		Admin:   admin,
-		Account: sender,
+		Account: sender, Passkeys: passkeys,
 		Setup: listcore.SetupInfo{BaseURL: c.BaseURL, TrustHeader: c.TrustHeader,
 			APIKeySet: c.APIKey != "", WebhookSecretSet: c.WebhookSecret != "",
 			LinkKeySet: len(c.LinkKey) > 0, LinkKeyPreviousSet: len(c.LinkKeyPrevious) > 0},

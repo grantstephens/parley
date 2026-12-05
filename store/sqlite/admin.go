@@ -540,6 +540,7 @@ func (s *Store) EraseMember(ctx context.Context, memberID int64) error {
 			`DELETE FROM outbox WHERE member_id=?`,
 			`DELETE FROM alt_addresses WHERE member_id=?`,
 			`DELETE FROM sessions WHERE member_id=?`,
+			`DELETE FROM passkeys WHERE member_id=?`,
 			`UPDATE subscriptions SET status='unsubscribed', active=0, source_origin='', consent_unverified=0,
 				unsubscribed_at=COALESCE(unsubscribed_at, strftime('%s','now')), unsubscribe_reason='erased' WHERE member_id=?`,
 		} {
@@ -564,6 +565,9 @@ func (s *Store) MemberData(ctx context.Context, memberID int64) (listcore.Member
 		return d, err
 	}
 	if d.Memberships, err = s.Memberships(ctx, memberID); err != nil {
+		return d, err
+	}
+	if d.Passkeys, err = s.Passkeys(ctx, memberID); err != nil {
 		return d, err
 	}
 	rows, err := s.db.QueryContext(ctx, messageSelect+` WHERE sender_member_id=? ORDER BY id`, memberID)

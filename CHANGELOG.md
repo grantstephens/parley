@@ -4,6 +4,11 @@ All notable changes to Parley are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- **Passkeys.** Anyone can add a passkey from My account and sign in with their fingerprint, face or device PIN, with no email to wait for. The emailed link is always still there: passkeys are an extra way in, never a replacement, and a lost device never locks anyone out. The passkey must be unlocked on the device (user verification is required), a copied key is refused if its counter goes backwards, and a person who has left every list cannot sign in with one. Adding a passkey emails the account's owner. Passkeys need Parley to be on an https address (or localhost) and belong to that host, so moving the site to a new address means adding them again. They are listed (name and dates, never the key) in a person's data download and deleted when they are erased.
+- The one script Parley serves, `passkeys.js`, runs only on the sign-in page and My account, whose policy alone allows it. The rest of the site stays script-free. Database upgrade 5 adds the `passkeys` table.
+
 ### Changed
 
 - "Send pending digests now" is in Settings, in the Delivery panel beside the digest hour, instead of in its own panel at the bottom of the page, and says what it does.

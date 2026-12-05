@@ -34,8 +34,11 @@ type App struct {
 	// domain. Both feed the connection checks on the Email setup page.
 	Setup   listcore.SetupInfo
 	Account listcore.AccountChecker
-	BaseURL string
-	Log     *slog.Logger
+	// Passkeys, when set, offers signing in with a passkey beside the emailed
+	// link. Nil leaves the pages exactly as they were, with no script.
+	Passkeys *listcore.Passkeys
+	BaseURL  string
+	Log      *slog.Logger
 }
 
 const (
@@ -83,6 +86,13 @@ func (s *site) registerApp(mux *http.ServeMux) {
 	mux.HandleFunc("POST /me/lists/{slug}/mode", s.signedIn(s.meMode))
 	mux.HandleFunc("POST /me/lists/{slug}/leave", s.signedIn(s.meLeave))
 	mux.HandleFunc("POST /me/profile", s.signedIn(s.meProfile))
+	mux.HandleFunc("GET /static/passkeys.js", s.passkeysScript)
+	mux.HandleFunc("POST /passkeys/login/begin", s.passkeyLoginBegin)
+	mux.HandleFunc("POST /passkeys/login/finish", s.passkeyLoginFinish)
+	mux.HandleFunc("POST /me/passkeys/begin", s.signedInJSON(s.passkeyAddBegin))
+	mux.HandleFunc("POST /me/passkeys/finish", s.signedInJSON(s.passkeyAddFinish))
+	mux.HandleFunc("GET /me/passkeys/{id}/remove/confirm", s.signedIn(s.passkeyRemoveConfirm))
+	mux.HandleFunc("POST /me/passkeys/{id}/remove", s.signedIn(s.passkeyRemove))
 	mux.HandleFunc("POST /me/alt", s.signedIn(s.meAlt))
 	mux.HandleFunc("POST /me/alt/remove", s.signedIn(s.meAltRemove))
 	mux.HandleFunc("GET /me/data", s.signedIn(s.meData))
@@ -273,7 +283,7 @@ func (s *site) back(w http.ResponseWriter, r *http.Request, to string) {
 // ---- sign-in ----
 
 func (s *site) signinPage(w http.ResponseWriter, r *http.Request) {
-	s.r.page(w, http.StatusOK, "signin", Page{})
+	s.r.page(w, http.StatusOK, "signin", Page{OwnScript: s.App.Passkeys != nil, Passkeys: s.App.Passkeys != nil})
 }
 func (s *site) signinSent(w http.ResponseWriter, r *http.Request) {
 	s.r.page(w, http.StatusOK, "signinsent", Page{})
@@ -390,6 +400,10 @@ type meList struct {
 type meView struct {
 	Lists []meList
 	Alts  []string
+	// PasskeysOn says passkeys are available on this site; Passkeys are the
+	// member's own.
+	PasskeysOn bool
+	Passkeys   []passkeyRow
 }
 
 func (s *site) mePage(w http.ResponseWriter, r *http.Request, p listcore.Principal) {
@@ -427,7 +441,12 @@ func (s *site) renderMe(w http.ResponseWriter, r *http.Request, p listcore.Princ
 		v.Lists = append(v.Lists, ml)
 	}
 	v.Alts, _ = s.App.Store.Alts(ctx, p.Member.ID)
+	if s.App.Passkeys != nil {
+		v.PasskeysOn = true
+		v.Passkeys = s.passkeyRows(ctx, p.Member.ID)
+	}
 	pg := s.page(p, listcore.List{}, s.meNav(r.Context(), p, "me"), v)
+	pg.OwnScript = v.PasskeysOn
 	pg.Notice, pg.Err = notice, problem
 	s.r.app(w, status, "me", pg)
 }

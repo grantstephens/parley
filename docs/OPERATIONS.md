@@ -149,3 +149,14 @@ Never put these in a file that is committed. Use the environment, or Docker secr
 | Parley will not start | The last log line (`fatal err=…`): a missing `PARLEY_LINK_KEY`, `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET` or `PARLEY_BASE_URL`, or a database from a newer version |
 
 If you are stuck, open an issue at <https://github.com/grantstephens/parley/issues> with the version and the relevant log lines (check them for anything private first). For a security problem see `SECURITY.md`.
+
+## Passkeys
+
+People can add a passkey on **My account** and sign in with their fingerprint, face or device PIN. The emailed link always still works, so a lost phone never locks anyone out.
+
+- **They need https.** Browsers only offer passkeys on an https address (or `localhost`). On plain http Parley logs `passkeys are off` at start and hides the buttons; nothing else changes.
+- **They belong to the address.** A passkey is tied to the host in `PARLEY_BASE_URL` (for `https://lists.example.org` that is `lists.example.org`). If you move the site to a different host, every passkey stops working, and people sign in by email and add them again. Keep that in mind before changing the address.
+- **A lost or stolen device:** the person removes its passkey from My account (signed in by email link). An owner who loses access to everything signs in by email and removes it; there is nothing for an organiser to reset, because email sign-in is always open.
+- **Adding one emails the owner of the account**, so a stolen session can't quietly add a way back in. Passkey sign-ins and failures are not logged beyond a warning when one is refused (for example a possible cloned key).
+- **Backups and erasure:** the public keys are in the database and so in backups; erasing a person deletes theirs, and their data download lists the passkeys' names and dates, never the keys.
+- **Privacy of the script:** the sign-in page and My account load one small script from Parley itself (`/static/passkeys.js`). It talks only to Parley. Every other page runs none.

@@ -59,7 +59,7 @@ body = """
 <li><strong>Remote images are blocked</strong> in posts, so a sender&rsquo;s server cannot learn when members open mail.</li>
 <li><strong>The archive is members-only</strong> and hidden from search engines until you make it public.</li>
 <li><strong>Joining is invite-only</strong> until you open it, and a list cannot take public sign-ups without a privacy notice.</li>
-<li><strong>Parley serves no JavaScript</strong> of its own (an owner can add an optional analytics script) and sends a strict content security policy, so a malicious message has nothing to run.</li>
+<li><strong>Parley serves almost no JavaScript</strong>: only a small script on the sign-in page and My account, for passkeys. Everything else, including the archive, where messages are shown, runs none, and a strict content security policy stops a malicious message running anything (an owner can also add an optional analytics script).</li>
 </ul>
 <p class="measure">Here is the same message a member receives:</p>
 %(mail)s
@@ -96,7 +96,7 @@ body = """
 <li>One Go program that serves the web pages, receives the provider&rsquo;s webhooks and runs the background jobs: delivery every few seconds, digests and moderator notices every minute, clean-up every hour.</li>
 <li>SQLite for storage, in a single file. No separate database server.</li>
 <li>Resend carries the mail, in and out. Parley does not run a mail server.</li>
-<li>Server-rendered pages with a strict content security policy and no JavaScript, fonts or third-party requests.</li>
+<li>Server-rendered pages with a strict content security policy and no fonts or third-party requests. The only script is one small one, for passkeys, on the sign-in page and My account.</li>
 <li>Runs as one instance: the rate limiter and delivery loop live in the process, so you do not scale it out.</li>
 <li>The core rules live in a package that knows nothing about the database, the provider or the web, which is what the test suite leans on.</li>
 </ul>

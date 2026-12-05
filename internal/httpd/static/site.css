@@ -296,6 +296,7 @@ html { scroll-padding-top: 6rem; }
 ul.plain { margin: 0 0 1rem; padding: 0; list-style: none; }
 ul.plain li { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.5rem 0; border-top: 1px solid var(--line); }
 ul.plain li:first-child { border-top: 0; }
+ul.plain .sub { display: block; color: var(--muted); font-weight: 400; font-size: 0.8125rem; }
 
 /* ---- the ⋯ menu: <details>, no script ---- */
 .menu { position: relative; }

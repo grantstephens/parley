@@ -36,5 +36,6 @@
 </main>
 {{template "footer" .}}
 {{if .Tracking.ScriptURL}}<script defer src="{{.Tracking.ScriptURL}}"{{if .Tracking.WebsiteID}} data-website-id="{{.Tracking.WebsiteID}}"{{end}}></script>{{end}}
+{{if .OwnScript}}<script defer src="{{passkeysURL}}"></script>{{end}}
 </body>
 </html>{{end}}

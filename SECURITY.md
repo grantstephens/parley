@@ -37,8 +37,9 @@ This is a summary you can check against the code, not a guarantee.
 
   Links are bearer credentials. Parley scrubs its own links out of posts when they arrive and whenever a post is shown, re-sent or put in a digest, and the manage and unsubscribe pages show a masked address.
 - **Sessions** last 14 days. Only a hash of the session id is stored.
+- **Passkeys** are an extra way to sign in, never a replacement: the emailed link always works. A passkey needs the device's own unlock (user verification is required), is checked by [go-webauthn](https://github.com/go-webauthn/webauthn), and its challenge is used once within five minutes. A passkey sign-in also needs the person to still be on a list, is refused if the device's counter goes backwards, and never starts a session by itself for someone who was removed. Adding a passkey needs a signed-in session and emails the account's owner, so a stolen session cannot quietly add one. Passkeys belong to the host in `PARLEY_BASE_URL`.
 - **Signed-in POSTs** must carry the session's CSRF token and pass a same-origin check. `POST /signin` also checks the origin.
-- **Content-Security-Policy** is strict: `default-src 'none'`, scripts and styles only from Parley itself (no inline script or style), `form-action 'self'`, `frame-ancestors 'none'`. The referrer policy is `no-referrer`.
+- **Content-Security-Policy** is strict: `default-src 'none'`, styles only from Parley itself, no inline script or style, `form-action 'self'`, `frame-ancestors 'none'`. No page runs a script, except the sign-in page and My account, whose policy adds `script-src 'self'` and `connect-src 'self'` for the passkey script; an analytics host the owner configures is allowed on public pages only. The referrer policy is `no-referrer`.
 - **Members' addresses** are hidden by default on the Members page.
 - **Inbound mail** is accepted as coming from a member only when Resend reports a DMARC verdict of pass. Otherwise the post is held for a moderator.
 - **HTML is sanitised**, and remote images are blocked by default.

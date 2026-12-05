@@ -406,6 +406,11 @@ func (a *Admin) memberJSON(ctx context.Context, memberID, onlyList int64) ([]byt
 		NoticeVersion     int    `json:"privacy_notice_version"`
 		ConsentUnverified bool   `json:"consent_unverified"`
 	}
+	type pk struct {
+		Name       string `json:"name"`
+		AddedAt    string `json:"added_at"`
+		LastUsedAt string `json:"last_used_at,omitempty"`
+	}
 	type post struct {
 		List    string `json:"list_id"`
 		Subject string `json:"subject"`
@@ -418,6 +423,7 @@ func (a *Admin) memberJSON(ctx context.Context, memberID, onlyList int64) ([]byt
 		Name        string   `json:"name"`
 		ShowAddress bool     `json:"show_address"`
 		Alternates  []string `json:"alternate_addresses"`
+		Passkeys    []pk     `json:"passkeys,omitempty"`
 		Lists       []sub    `json:"memberships"`
 		Posts       []post   `json:"posts"`
 	}{Email: d.Member.Email, Name: d.Member.DisplayName, ShowAddress: d.Member.ShowAddress, Alternates: d.Alternates}
@@ -426,6 +432,11 @@ func (a *Admin) memberJSON(ctx context.Context, memberID, onlyList int64) ([]byt
 		out.Lists = append(out.Lists, sub{List: m.List.Name, Role: string(s.Role), Mode: string(s.Mode), Status: string(s.Status),
 			Method: string(s.Method), RequestedAt: ts(s.RequestedAt), ConfirmedAt: ts(s.ConfirmedAt), UnsubscribedAt: ts(s.UnsubscribedAt),
 			UnsubscribeReason: string(s.UnsubscribeReason), SourceOrigin: s.SourceOrigin, NoticeVersion: s.NoticeVersion, ConsentUnverified: s.ConsentUnverified})
+	}
+	if onlyList == 0 {
+		for _, k := range d.Passkeys {
+			out.Passkeys = append(out.Passkeys, pk{Name: k.Name, AddedAt: ts(k.CreatedAt), LastUsedAt: ts(k.LastUsedAt)})
+		}
 	}
 	for _, p := range d.Posts {
 		out.Posts = append(out.Posts, post{List: fmt.Sprint(p.ListID), Subject: p.Subject, At: ts(p.ReceivedAt), Status: string(p.Disposition), Text: p.Text})

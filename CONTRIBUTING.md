@@ -36,7 +36,7 @@ It prints a command that runs the server on `demo.db` (dummy Resend values are f
 
 ## Project rules
 
-- **No JavaScript in the product.** Menus and the like use plain HTML (`<details>`).
+- **No JavaScript in the product, with one exception.** Menus and the like use plain HTML (`<details>`). The only script is `internal/httpd/static/passkeys.js`, for passkeys, and only the sign-in page and My account load it (their CSP, and only theirs, allows `'self'` scripts). Everything must work without it; the emailed link is always available.
 - **Strict CSP, so no inline styles or scripts.** Styling goes in the stylesheet; `form-action 'self'` applies.
 - **Destructive actions use a confirmation page**, not a tick box.
 - **Tests check behaviour, not wiring.** A test should fail if a user-visible thing breaks.
