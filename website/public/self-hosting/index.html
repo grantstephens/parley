@@ -45,7 +45,7 @@
 </div>
 
 <div class="callout warn measure">
-<p><strong>Version 0.3.</strong> Parley has not yet carried a real group&rsquo;s mail. Start with a test list and a few friendly members. The repository has a <a href="https://github.com/grantstephens/parley/blob/main/docs/superpowers/plans/m2a-live-run.md" rel="noopener">live-run checklist</a> for that first trial.</p>
+<p><strong>Version 0.4.</strong> Parley has not yet carried a real group&rsquo;s mail. Start with a test list and a few friendly members. The repository has a <a href="https://github.com/grantstephens/parley/blob/main/docs/superpowers/plans/m2a-live-run.md" rel="noopener">live-run checklist</a> for that first trial.</p>
 </div>
 
 <p class="measure">Would rather not run a server? <a href="/pricing/">We can run it for you</a>.</p>
@@ -143,7 +143,7 @@ PARLEY_OWNER_EMAIL=you@example.org</code></pre>
   -p 127.0.0.1:8080:8080 \
   -v parley-data:/data \
   --env-file parley.env \
-  ghcr.io/grantstephens/parley:0.3.5</code></pre>
+  ghcr.io/grantstephens/parley:0.4.0</code></pre>
 <p class="measure">The image is built for <code>amd64</code> and <code>arm64</code> and published to GitHub Container Registry for each release (see the <a href="https://github.com/grantstephens/parley/releases" rel="noopener">releases</a>). It runs as an unprivileged user in a minimal base image with no shell, keeps the database in <code>/data</code>, and checks its own health. <code>-p 127.0.0.1:8080:8080</code> exposes it only to the machine, so your reverse proxy is the one way in.</p>
 <p class="measure">Prefer to build it yourself? Clone <a href="https://github.com/grantstephens/parley" rel="noopener">the repository</a> and run <code>docker build -t parley:local .</code>, then use <code>parley:local</code> in place of the image name.</p>
 <p class="measure">Check it is alive: <code>curl -i http://127.0.0.1:8080/healthz</code> should return <code>200 OK</code>. The repository also has a <a href="https://github.com/grantstephens/parley/blob/main/deploy/compose.example.yml" rel="noopener">Docker Compose example</a> with a hardened setup for Portainer or <code>docker compose</code>.</p>
@@ -246,7 +246,7 @@ PARLEY_OWNER_EMAIL=you@example.org</code></pre>
 <footer class="site-footer"><div class="wrap">
 <div>
 <p><strong>Parley</strong> is a self-hosted discussion mailing list for small groups.</p>
-<p>Open source under the <a href="https://github.com/grantstephens/parley/blob/main/LICENSE" rel="noopener">AGPL-3.0</a>. Version 0.3: read <a href="/faq/#is-it-ready">how ready it is</a> before you rely on it.</p>
+<p>Open source under the <a href="https://github.com/grantstephens/parley/blob/main/LICENSE" rel="noopener">AGPL-3.0</a>. Version 0.4: read <a href="/faq/#is-it-ready">how ready it is</a> before you rely on it.</p>
 </div>
 <div>
 <h2>Learn</h2>
