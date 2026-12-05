@@ -1,4 +1,4 @@
-import json, os, html
+import json, os, html, re
 
 BASE = "https://parley.hub13.xyz"
 REPO = "https://github.com/grantstephens/parley"
@@ -34,10 +34,63 @@ def header(path):
     )
 
 
+# Self-hosted Umami. Its host is allowed in public/_headers (script-src and
+# connect-src); change both together.
+ANALYTICS_HOST = "https://a7s.hub13.xyz"
+ANALYTICS = '<script defer src="%s/script.js" data-website-id="3833ca27-59a2-41dd-8b2a-a9de0595b294"></script>' % ANALYTICS_HOST
+
+_A = re.compile(r"<a\b([^>]*)>(.*?)</a>", re.S)
+_SUMMARY = re.compile(r"<summary\b([^>]*)>(.*?)</summary>", re.S)
+
+
+def _label(inner):
+    t = html.unescape(re.sub(r"<[^>]+>", " ", inner))
+    t = " ".join(t.split())
+    return html.escape(t[:80], quote=True)
+
+
+def track_clicks(page_html):
+    """Tag every link, button and FAQ question so Umami records clicks.
+
+    Umami reads data-umami-event from the clicked element (or the nearest
+    parent that has one). Links off the site, mailto links, buttons, other
+    links and FAQ questions each get their own event name, with the target and
+    the visible text as properties."""
+    def link(m):
+        attrs, inner = m.group(1), m.group(2)
+        if "data-umami-event" in attrs:
+            return m.group(0)
+        href = re.search(r'href="([^"]*)"', attrs)
+        if not href:
+            return m.group(0)
+        h = href.group(1)
+        cls = re.search(r'class="([^"]*)"', attrs)
+        label = _label(inner)
+        if h.startswith("mailto:"):
+            addr = h[len("mailto:"):].split("?")[0]
+            extra = ' data-umami-event="email-click" data-umami-event-address="%s"' % addr
+        elif re.match(r"https?://", h) and not h.startswith(BASE):
+            extra = ' data-umami-event="outbound-link-click" data-umami-event-url="%s"' % h
+        elif cls and re.search(r"\bbtn\b", cls.group(1)):
+            extra = ' data-umami-event="button-click" data-umami-event-to="%s"' % h
+        else:
+            extra = ' data-umami-event="link-click" data-umami-event-to="%s"' % h
+        return "<a%s%s data-umami-event-label=\"%s\">%s</a>" % (attrs, extra, label, inner)
+
+    def summary(m):
+        attrs, inner = m.group(1), m.group(2)
+        if "data-umami-event" in attrs:
+            return m.group(0)
+        return '<summary%s data-umami-event="faq-toggle" data-umami-event-label="%s">%s</summary>' % (attrs, _label(inner), inner)
+
+    return _SUMMARY.sub(summary, _A.sub(link, page_html))
+
+
 FOOTER = """<footer class="site-footer"><div class="wrap">
 <div>
 <p><strong>Parley</strong> is a self-hosted discussion mailing list for small groups.</p>
 <p>Open source under the <a href="%(repo)s/blob/main/LICENSE" rel="noopener">AGPL-3.0</a>. Version 0.5: read <a href="/faq/#is-it-ready">how ready it is</a> before you rely on it.</p>
+<p>This site counts visits and clicks with self-hosted <a href="https://umami.is" rel="noopener">Umami</a>, which sets no cookies.</p>
 </div>
 <div>
 <h2>Learn</h2>
@@ -112,11 +165,12 @@ def page(path, title, desc, body, jsonld=None, crumb=None, og_title=None, noinde
         '<link rel="icon" href="/favicon.ico" sizes="32x32">',
         '<link rel="apple-touch-icon" href="/apple-touch-icon.png">',
         '<link rel="stylesheet" href="/style.css?v=%STYLEV%">',
+        ANALYTICS,
     ]
     for g in graph:
         head.append(ld(g))
     head.append('</head>')
-    out = "\n".join(head) + '\n<body>\n<a class="skip" href="#main">Skip to content</a>\n' + header(path) + '\n<main id="main">\n' + body + '\n</main>\n' + FOOTER + '\n</body>\n</html>\n'
+    out = track_clicks("\n".join(head) + '\n<body>\n<a class="skip" href="#main">Skip to content</a>\n' + header(path) + '\n<main id="main">\n' + body + '\n</main>\n' + FOOTER + '\n</body>\n</html>\n')
     return out
 
 

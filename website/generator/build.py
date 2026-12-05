@@ -67,7 +67,7 @@ write("_headers", """/*
   Referrer-Policy: strict-origin-when-cross-origin
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), interest-cohort=()
   Cross-Origin-Opener-Policy: same-origin
-  Content-Security-Policy: default-src 'none'; img-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'none'; img-src 'self'; style-src 'self'; script-src https://a7s.hub13.xyz; connect-src https://a7s.hub13.xyz; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 
 # The stylesheet link carries a content hash (?v=...), so it can be kept for good.
 /style.css
