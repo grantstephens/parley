@@ -160,3 +160,14 @@ People can add a passkey on **My account** and sign in with their fingerprint, f
 - **Adding one emails the owner of the account**, so a stolen session can't quietly add a way back in. Passkey sign-ins and failures are not logged beyond a warning when one is refused (for example a possible cloned key).
 - **Backups and erasure:** the public keys are in the database and so in backups; erasing a person deletes theirs, and their data download lists the passkeys' names and dates, never the keys.
 - **Privacy of the script:** the sign-in page and My account load one small script from Parley itself (`/static/passkeys.js`). It talks only to Parley. Every other page runs none.
+
+## Two-step sign-in
+
+Optional and personal. A member turns it on from **My account → Two-step sign-in** with an authenticator app, a hardware security key, or both. After that, the emailed link is only the first step: they also give the app's code, a recovery code, or touch the key. A passkey skips the second step, since it is already two things.
+
+- **Nothing to configure.** The authenticator app needs no extra setting. Security keys, like passkeys, need an https address and are tied to the host in `PARLEY_BASE_URL`.
+- **A lost phone:** the person signs in with the emailed link and a **recovery code** (ten are shown once when they turn it on). Each works once. They can make a fresh set from the same page.
+- **Lost phone and lost recovery codes:** an **owner** opens Members, the ⋯ menu for that person, **Reset two-step**. It removes their app, keys and codes, emails them to say so, and leaves passkeys alone. Only do it when you are sure it is them asking; their email link then signs them in on its own until they set it up again. An owner can't reset their own this way, so two owners are safer than one.
+- **A locked-out sign-in:** five wrong codes drop the half-finished sign-in and a member gets ten tries an hour; they ask for a new link. A restart of the server also drops half-finished sign-ins, and the link is already used, so they ask for another.
+- **Clocks:** authenticator codes depend on the phone's clock. Codes one 30-second step either side are accepted, but not older ones, and each is good once.
+- **Backups and secrets:** authenticator secrets are in the database (the codes are only hashed). A leaked backup would therefore let someone generate codes, though they would still need the emailed link. Treat backups as sensitive, as you already do. Erasing a person deletes their secrets and codes.

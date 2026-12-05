@@ -421,3 +421,13 @@ pre.snippet { overflow-x: auto; padding: 0.875rem 1rem; background: var(--sunken
   body { background: #fff; color: #000; }
   .msg-card, .card, .panel { box-shadow: none; border-color: #999; }
 }
+
+/* two-step sign-in */
+.qr { display: inline-block; padding: 0.75rem; background: #fff; border: 1px solid var(--line); border-radius: var(--r-md); margin: 0.5rem 0; }
+.qr svg { display: block; max-width: 100%; height: auto; }
+.setup-key { letter-spacing: 0.04em; word-break: break-all; }
+ol.steps { padding-left: 1.25rem; margin: 0 0 0.75rem; }
+ol.steps li { margin: 0.25rem 0; }
+ol.recovery-codes { columns: 2; list-style: none; padding: 0.75rem 1rem; margin: 1rem 0; background: var(--sunken); border: 1px solid var(--line); border-radius: var(--r-md); }
+ol.recovery-codes li { padding: 0.25rem 0; break-inside: avoid; }
+ol.recovery-codes code { font-size: 1rem; letter-spacing: 0.03em; }

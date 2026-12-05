@@ -541,6 +541,8 @@ func (s *Store) EraseMember(ctx context.Context, memberID int64) error {
 			`DELETE FROM alt_addresses WHERE member_id=?`,
 			`DELETE FROM sessions WHERE member_id=?`,
 			`DELETE FROM passkeys WHERE member_id=?`,
+			`DELETE FROM totp WHERE member_id=?`,
+			`DELETE FROM recovery_codes WHERE member_id=?`,
 			`UPDATE subscriptions SET status='unsubscribed', active=0, source_origin='', consent_unverified=0,
 				unsubscribed_at=COALESCE(unsubscribed_at, strftime('%s','now')), unsubscribe_reason='erased' WHERE member_id=?`,
 		} {

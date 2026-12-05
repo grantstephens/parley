@@ -90,11 +90,7 @@ func (s *site) passkeyLoginFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.setCookie(w, "parley_session", id, int(listcore.SessionLifetime.Seconds()))
-	next := "/me"
-	if staff, err := s.App.Auth.StaffLists(r.Context(), listcore.Principal{Member: listcore.Member{ID: sess.MemberID}}); err == nil && len(staff) > 0 {
-		next = "/admin"
-	}
-	s.jsonReply(w, http.StatusOK, map[string]string{"next": next})
+	s.jsonReply(w, http.StatusOK, map[string]string{"next": s.landing(r, sess)})
 }
 
 // signedInJSON is signedIn for the script's JSON posts: the same session and
@@ -123,7 +119,7 @@ func (s *site) signedInJSON(next signedHandler) http.HandlerFunc {
 }
 
 func (s *site) passkeyAddBegin(w http.ResponseWriter, r *http.Request, p listcore.Principal) {
-	ref, opts, err := s.App.Passkeys.BeginRegistration(r.Context(), p.Member)
+	ref, opts, err := s.App.Passkeys.BeginRegistration(r.Context(), p.Member, listcore.KindPasskey)
 	if err != nil {
 		s.passkeyFail(w, err, "passkey add begin")
 		return
@@ -133,7 +129,7 @@ func (s *site) passkeyAddBegin(w http.ResponseWriter, r *http.Request, p listcor
 
 func (s *site) passkeyAddFinish(w http.ResponseWriter, r *http.Request, p listcore.Principal) {
 	q := r.URL.Query()
-	if _, err := s.App.Passkeys.FinishRegistration(r.Context(), p.Member, q.Get("ref"), q.Get("name"), r.Body); err != nil {
+	if _, err := s.App.Passkeys.FinishRegistration(r.Context(), p.Member, listcore.KindPasskey, q.Get("ref"), q.Get("name"), r.Body); err != nil {
 		s.passkeyFail(w, err, "passkey add finish")
 		return
 	}
@@ -149,7 +145,7 @@ type passkeyRow struct {
 }
 
 func (s *site) passkeyRows(ctx context.Context, memberID int64) []passkeyRow {
-	ps, err := s.App.Passkeys.List(ctx, memberID)
+	ps, err := s.App.Passkeys.List(ctx, memberID, listcore.KindPasskey)
 	if err != nil {
 		s.logf("passkeys", "err", err)
 		return nil
@@ -194,7 +190,7 @@ func (s *site) passkeyRemove(w http.ResponseWriter, r *http.Request, p listcore.
 		s.notFound(w)
 		return
 	}
-	switch err := s.App.Passkeys.Remove(r.Context(), p.Member.ID, id); {
+	switch err := s.App.Passkeys.Remove(r.Context(), p.Member.ID, id, listcore.KindPasskey); {
 	case errors.Is(err, listcore.ErrNotFound):
 		s.renderMe(w, r, p, http.StatusNotFound, "", "That passkey is already gone.")
 	case err != nil:

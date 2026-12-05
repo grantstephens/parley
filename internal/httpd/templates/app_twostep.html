@@ -1,0 +1,43 @@
+{{define "title"}}Two-step sign-in{{end}}
+{{define "content"}}
+<div class="narrow">
+<div class="page-head"><h1>Two-step sign-in</h1><p class="lede">Optional. When you turn it on, an emailed sign-in link isn't enough on its own: you also give a code from an app, or touch a security key. Signing in with a passkey skips it, because a passkey is already your device plus its unlock.</p></div>
+
+{{if .D.Status.NeedsCodes}}<p class="alert alert-warn" role="status">{{icon "alert"}}<span>You have no recovery codes. Make some now, so losing your phone or key can't lock you out.</span></p>{{end}}
+
+<section class="panel" id="app">
+<div class="panel-head"><h2>Authenticator app</h2><p class="hint">A six-digit code that changes every 30 seconds. Works offline.</p></div>
+<div class="panel-body">
+{{if .D.Status.App}}<p><span class="pill pill-accent">on</span></p>
+<a class="btn-small is-danger" href="/me/2fa/app/remove/confirm">Remove the app</a>
+{{else}}<form method="post" action="/me/2fa/app/start"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn" type="submit">{{icon "key"}}Set up an authenticator app</button></form>{{end}}
+</div>
+</section>
+
+{{if .D.KeysOn}}<section class="panel" id="keys">
+<div class="panel-head"><h2>Security keys</h2><p class="hint">A hardware key you plug in or tap (a YubiKey, for instance). Add more than one, in case you lose one.</p></div>
+<div class="panel-body">
+{{if .D.Keys}}<ul class="plain">{{range .D.Keys}}<li><div><strong>{{.Name}}</strong><span class="sub">added {{.Added}} &middot; {{.LastUsed}}</span></div>
+<a class="btn-small is-danger" href="/me/2fa/keys/{{.ID}}/remove/confirm">Remove<span class="sr"> {{.Name}}</span></a></li>{{end}}</ul>
+{{else}}<p class="fine">No security keys yet.</p>{{end}}
+<form class="inline-form" data-key-add data-csrf="{{.CSRF}}" hidden>
+<div class="field"><label for="key-name">Name this key</label><input id="key-name" name="name" type="text" maxlength="60" placeholder="Blue YubiKey" autocomplete="off"></div>
+<button class="btn" type="submit">{{icon "key"}}Add a security key</button>
+<p class="fine" data-passkey-status role="status"></p>
+</form>
+<p class="fine" data-passkey-needjs>Adding a security key needs JavaScript and a browser that supports them.</p>
+</div>
+</section>{{end}}
+
+<section class="panel" id="recovery">
+<div class="panel-head"><h2>Recovery codes</h2><p class="hint">Ten single-use codes for when your app or key is out of reach. Typing one in place of a code signs you in once.</p></div>
+<div class="panel-body">
+{{if .D.Status.On}}<p>{{if .D.Status.RecoveryLeft}}You have <strong>{{.D.Status.RecoveryLeft}}</strong> unused {{if eq .D.Status.RecoveryLeft 1}}code{{else}}codes{{end}}.{{else}}You have none left.{{end}}</p>
+<a class="btn-small" href="/me/2fa/recovery/confirm">Make new recovery codes</a>
+{{else}}<p class="fine">You get a set when you turn on a second step.</p>{{end}}
+</div>
+</section>
+
+<p class="fine"><a href="/me">Back to My account</a></p>
+</div>
+{{end}}

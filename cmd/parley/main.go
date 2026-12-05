@@ -323,13 +323,15 @@ func run(log *slog.Logger) error {
 	} else {
 		passkeys.Now, passkeys.Log = clock, log
 	}
+	twoFactor := listcore.NewTwoFactor(st, auth, passkeys, limiter, c.BaseURL)
+	twoFactor.Now, twoFactor.Log = clock, log
 	digester := &listcore.Digester{Store: st, Sender: sender, Links: signer.Links(c.BaseURL), Now: clock, BaseURL: c.BaseURL, Log: log}
 	moderator := &listcore.Moderator{Store: st, Sender: sender, Now: clock, BaseURL: c.BaseURL, Log: log}
 	admin := &listcore.Admin{Store: st, Sender: sender, Signer: signer, Now: clock, BaseURL: c.BaseURL, Log: log, Limiter: limiter}
 	app := &httpd.App{
 		Auth: auth, Joiner: joiner, Digest: digester, Mod: moderator, Store: st, BaseURL: c.BaseURL, Log: log,
 		Admin:   admin,
-		Account: sender, Passkeys: passkeys,
+		Account: sender, Passkeys: passkeys, TwoFactor: twoFactor,
 		Setup: listcore.SetupInfo{BaseURL: c.BaseURL, TrustHeader: c.TrustHeader,
 			APIKeySet: c.APIKey != "", WebhookSecretSet: c.WebhookSecret != "",
 			LinkKeySet: len(c.LinkKey) > 0, LinkKeyPreviousSet: len(c.LinkKeyPrevious) > 0},

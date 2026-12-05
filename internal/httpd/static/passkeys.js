@@ -40,16 +40,16 @@
     }
   }
 
-  function signIn(btn) {
-    var box = document.querySelector("[data-passkey-status]");
+  // Ask the server for options, have the device answer, send the answer back.
+  function getAssertion(beginURL, finishURL, box, btn) {
     btn.disabled = true;
     say(box, "");
-    post("/passkeys/login/begin").then(function (res) {
+    post(beginURL).then(function (res) {
       var o = res.options.publicKey;
       o.challenge = dec(o.challenge);
       (o.allowCredentials || []).forEach(function (c) { c.id = dec(c.id); });
       return navigator.credentials.get({ publicKey: o }).then(function (c) {
-        return post("/passkeys/login/finish?ref=" + encodeURIComponent(res.ref), {
+        return post(finishURL + "?ref=" + encodeURIComponent(res.ref), {
           id: c.id, rawId: enc(c.rawId), type: c.type,
           authenticatorAttachment: c.authenticatorAttachment || undefined,
           response: {
@@ -66,20 +66,20 @@
     }).catch(function (e) { failure(box, e); btn.disabled = false; });
   }
 
-  function addPasskey(form) {
+  function createCredential(base, form) {
     var box = form.querySelector("[data-passkey-status]");
     var csrf = form.getAttribute("data-csrf") || "";
     var name = (form.querySelector("input[name=name]") || {}).value || "";
     var btn = form.querySelector("button[type=submit]");
     btn.disabled = true;
     say(box, "");
-    post("/me/passkeys/begin", {}, csrf).then(function (res) {
+    post(base + "/begin", {}, csrf).then(function (res) {
       var o = res.options.publicKey;
       o.challenge = dec(o.challenge);
       o.user.id = dec(o.user.id);
       (o.excludeCredentials || []).forEach(function (c) { c.id = dec(c.id); });
       return navigator.credentials.create({ publicKey: o }).then(function (c) {
-        var url = "/me/passkeys/finish?ref=" + encodeURIComponent(res.ref) + "&name=" + encodeURIComponent(name);
+        var url = base + "/finish?ref=" + encodeURIComponent(res.ref) + "&name=" + encodeURIComponent(name);
         return post(url, {
           id: c.id, rawId: enc(c.rawId), type: c.type,
           authenticatorAttachment: c.authenticatorAttachment || undefined,
@@ -96,17 +96,25 @@
   }
 
   // Show the controls only now we know this browser can use them.
-  var login = document.querySelector("[data-passkey-login]");
-  if (login) {
-    login.hidden = false;
-    var b = login.querySelector("button");
-    if (b) b.addEventListener("click", function () { signIn(b); });
+  function reveal(sel, wire) {
+    var el = document.querySelector(sel);
+    if (!el) return;
+    el.hidden = false;
+    wire(el);
   }
-  var add = document.querySelector("[data-passkey-add]");
-  if (add) {
-    add.hidden = false;
-    var note = document.querySelector("[data-passkey-needjs]");
-    if (note) note.hidden = true;
-    add.addEventListener("submit", function (e) { e.preventDefault(); addPasskey(add); });
-  }
+  reveal("[data-passkey-login]", function (el) {
+    var b = el.querySelector("button"), box = el.querySelector("[data-passkey-status]");
+    b.addEventListener("click", function () { getAssertion("/passkeys/login/begin", "/passkeys/login/finish", box, b); });
+  });
+  reveal("[data-key-login]", function (el) {
+    var b = el.querySelector("button"), box = el.querySelector("[data-passkey-status]");
+    b.addEventListener("click", function () { getAssertion("/signin/2fa/key/begin", "/signin/2fa/key/finish", box, b); });
+  });
+  [["[data-passkey-add]", "/me/passkeys"], ["[data-key-add]", "/me/2fa/keys"]].forEach(function (x) {
+    reveal(x[0], function (form) {
+      var note = document.querySelector("[data-passkey-needjs]");
+      if (note) note.hidden = true;
+      form.addEventListener("submit", function (e) { e.preventDefault(); createCredential(x[1], form); });
+    });
+  });
 })();

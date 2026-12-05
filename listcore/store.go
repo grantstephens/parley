@@ -198,6 +198,22 @@ type Store interface {
 	UpdatePasskey(ctx context.Context, id int64, credential []byte, usedAt time.Time) error
 	DeletePasskey(ctx context.Context, memberID, id int64) error
 
+	// Two-step sign-in: an authenticator app (TOTP), recovery codes, and
+	// security keys (Passkey rows of KindSecurityKey). SetTOTP never replaces a
+	// confirmed app; UseTOTPStep and UseRecoveryCode say whether the value was
+	// good and unspent; TwoStepMembers is who on a list has a second step on;
+	// ResetTwoStep removes the app, the codes and the security keys.
+	SetTOTP(ctx context.Context, memberID int64, secret []byte) error
+	TOTP(ctx context.Context, memberID int64) (TOTPRecord, error)
+	ConfirmTOTP(ctx context.Context, memberID, step int64) error
+	UseTOTPStep(ctx context.Context, memberID, step int64) (bool, error)
+	DeleteTOTP(ctx context.Context, memberID int64) error
+	ReplaceRecoveryCodes(ctx context.Context, memberID int64, hashes []string) error
+	UseRecoveryCode(ctx context.Context, memberID int64, hash string) (bool, error)
+	RecoveryCodesLeft(ctx context.Context, memberID int64) (int, error)
+	TwoStepMembers(ctx context.Context, listID int64) (map[int64]bool, error)
+	ResetTwoStep(ctx context.Context, memberID int64) error
+
 	CreateSession(ctx context.Context, s Session) error
 	// SessionByHash returns the session and its member; ErrNotFound if absent or expired.
 	SessionByHash(ctx context.Context, hash string) (Session, Member, error)

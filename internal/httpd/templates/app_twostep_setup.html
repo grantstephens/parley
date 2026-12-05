@@ -1,0 +1,23 @@
+{{define "title"}}Set up an authenticator app{{end}}
+{{define "content"}}
+<div class="narrow">
+<div class="page-head"><h1>Set up an authenticator app</h1></div>
+<section class="panel">
+<div class="panel-body">
+<ol class="steps">
+<li>Open an authenticator app (Google Authenticator, Aegis, 1Password, Microsoft Authenticator or any like them) and add an account.</li>
+<li>Scan this picture, or choose "enter a setup key" and type the key under it.</li>
+</ol>
+<div class="qr">{{.D.QR}}</div>
+<p class="fine">Setup key: <code class="setup-key">{{.D.Secret}}</code></p>
+<form method="post" action="/me/2fa/app/confirm" class="inline-form">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<div class="field"><label for="code">Now type the six-digit code it shows</label>
+<input id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="8" required autofocus></div>
+<button class="btn btn-primary" type="submit">Turn on</button>
+<a class="btn btn-ghost" href="/me/2fa">Cancel</a>
+</form>
+</div>
+</section>
+</div>
+{{end}}

@@ -66,6 +66,9 @@ type Page struct {
 	// sign-in page offers the passkey button.
 	OwnScript bool
 	Passkeys  bool
+	// KeyStep and CodeStep say which second steps the sign-in's second page
+	// offers: a security key (needs the script), a typed code.
+	KeyStep, CodeStep bool
 	// ThemeURL is the token stylesheet every colour comes from.
 	ThemeURL string
 	// Scheme is the visitor's own light/dark choice ("" follows their device);
@@ -97,14 +100,14 @@ type renderer struct {
 }
 
 var pageNames = []string{"home", "confirm", "confirmed", "unsub", "unsubscribed", "manage", "checkemail", "closed", "invalid", "formerror",
-	"signin", "signinsent", "signinbutton", "alt", "alted"}
+	"signin", "signinsent", "signinbutton", "alt", "alted", "signin2fa"}
 
 // footerTemplate is shared by both layouts.
 const footerTemplate = "templates/footer.html"
 
 // appNames are the pages with the top bar: member area, admin and archive.
 var appNames = []string{"me", "admin_members", "admin_confirm", "admin_moderation", "admin_import", "admin_dns", "admin_settings",
-	"archive_index", "archive_thread", "passkey_remove"}
+	"archive_index", "archive_thread", "passkey_remove", "twostep", "twostep_setup", "recovery", "confirm_action"}
 
 // NavItem is one entry in the top bar. Admin entries go in the tab row under
 // it; the rest are the main menu.

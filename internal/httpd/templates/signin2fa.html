@@ -1,0 +1,19 @@
+{{define "title"}}Second step · Sign in{{end}}
+{{define "content"}}
+<h1>One more step</h1>
+<p class="lede">Your link worked. Now prove it's you.</p>
+{{if .Err}}<p class="alert alert-bad" role="alert">{{icon "alert"}}<span>Problem: {{.Err}}</span></p>{{end}}
+{{if .CodeStep}}<form method="post" action="/signin/2fa">
+<div class="field">
+<label for="code">Code from your authenticator app, or a recovery code</label>
+<input id="code" name="code" type="text" inputmode="text" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" maxlength="40" required autofocus>
+</div>
+<button class="btn btn-primary" type="submit">Sign in</button>
+</form>{{end}}
+{{if .KeyStep}}<div class="passkey-signin" data-key-login hidden>
+<p class="fine">Or use your security key:</p>
+<button class="btn" type="button">{{icon "key"}}Use my security key</button>
+<p class="fine" data-passkey-status role="status"></p>
+</div>{{end}}
+<p class="fine">Lost your phone? Type one of the recovery codes you saved when you set this up. This page waits ten minutes.</p>
+{{end}}

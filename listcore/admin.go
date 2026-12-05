@@ -406,7 +406,12 @@ func (a *Admin) memberJSON(ctx context.Context, memberID, onlyList int64) ([]byt
 		NoticeVersion     int    `json:"privacy_notice_version"`
 		ConsentUnverified bool   `json:"consent_unverified"`
 	}
+	type twostep struct {
+		AuthenticatorApp  bool `json:"authenticator_app"`
+		RecoveryCodesLeft int  `json:"recovery_codes_left"`
+	}
 	type pk struct {
+		Kind       string `json:"kind"`
 		Name       string `json:"name"`
 		AddedAt    string `json:"added_at"`
 		LastUsedAt string `json:"last_used_at,omitempty"`
@@ -424,6 +429,7 @@ func (a *Admin) memberJSON(ctx context.Context, memberID, onlyList int64) ([]byt
 		ShowAddress bool     `json:"show_address"`
 		Alternates  []string `json:"alternate_addresses"`
 		Passkeys    []pk     `json:"passkeys,omitempty"`
+		TwoStep     *twostep `json:"two_step_sign_in,omitempty"`
 		Lists       []sub    `json:"memberships"`
 		Posts       []post   `json:"posts"`
 	}{Email: d.Member.Email, Name: d.Member.DisplayName, ShowAddress: d.Member.ShowAddress, Alternates: d.Alternates}
@@ -435,7 +441,13 @@ func (a *Admin) memberJSON(ctx context.Context, memberID, onlyList int64) ([]byt
 	}
 	if onlyList == 0 {
 		for _, k := range d.Passkeys {
-			out.Passkeys = append(out.Passkeys, pk{Name: k.Name, AddedAt: ts(k.CreatedAt), LastUsedAt: ts(k.LastUsedAt)})
+			out.Passkeys = append(out.Passkeys, pk{Kind: k.Kind, Name: k.Name, AddedAt: ts(k.CreatedAt), LastUsedAt: ts(k.LastUsedAt)})
+		}
+	}
+	if onlyList == 0 {
+		if rec, err := a.Store.TOTP(ctx, memberID); err == nil && rec.Confirmed {
+			left, _ := a.Store.RecoveryCodesLeft(ctx, memberID)
+			out.TwoStep = &twostep{AuthenticatorApp: true, RecoveryCodesLeft: left}
 		}
 	}
 	for _, p := range d.Posts {

@@ -1,0 +1,12 @@
+{{define "title"}}{{.D.Heading}}{{end}}
+{{define "content"}}
+<div class="narrow">
+<section class="card-flat">
+<h1>{{.D.Heading}}</h1>
+<p class="measure"><strong>Save these now.</strong> This is the only time they are shown. Each one works once, in place of the code from your app or key, if you lose your phone or key. Keep them somewhere safe and apart from your phone: a password manager, or printed.</p>
+<ol class="recovery-codes">{{range .D.Codes}}<li><code>{{.}}</code></li>{{end}}</ol>
+<p class="fine">Parley keeps only a scrambled copy, so we cannot show them again. You can make a new set any time; that cancels this one.</p>
+<div class="actions"><a class="btn btn-primary" href="/me/2fa">I have saved them</a></div>
+</section>
+</div>
+{{end}}

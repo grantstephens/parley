@@ -84,6 +84,29 @@ var migrations = []migration{
 		}
 		return nil
 	}},
+	{6, "two-step sign-in", func(tx *sql.Tx) error {
+		for _, stmt := range []string{
+			`ALTER TABLE passkeys ADD COLUMN kind TEXT NOT NULL DEFAULT 'passkey'`,
+			`CREATE TABLE IF NOT EXISTS totp (
+				member_id INTEGER PRIMARY KEY REFERENCES members(id),
+				secret BLOB NOT NULL,
+				confirmed_at INTEGER NOT NULL DEFAULT 0,
+				last_step INTEGER NOT NULL DEFAULT 0
+			)`,
+			`CREATE TABLE IF NOT EXISTS recovery_codes (
+				id INTEGER PRIMARY KEY,
+				member_id INTEGER NOT NULL REFERENCES members(id),
+				code_hash TEXT NOT NULL,
+				used_at INTEGER NOT NULL DEFAULT 0
+			)`,
+			`CREATE INDEX IF NOT EXISTS recovery_codes_member ON recovery_codes (member_id)`,
+		} {
+			if _, err := tx.Exec(stmt); err != nil {
+				return err
+			}
+		}
+		return nil
+	}},
 }
 
 // prepare builds a new database from schema.sql, or brings an existing one up

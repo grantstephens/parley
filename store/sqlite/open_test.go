@@ -72,7 +72,7 @@ func TestOpenUpgradesAV1DatabaseInPlace(t *testing.T) {
 	st.Close()
 	// Wind it back to v1, as a binary from before the instance table left it.
 	raw, _ := sql.Open("sqlite", "file:"+path)
-	if _, err := raw.Exec(`PRAGMA user_version = 1; DROP TABLE instance; ALTER TABLE outbox DROP COLUMN finished_at;`); err != nil {
+	if _, err := raw.Exec(`PRAGMA user_version = 1; DROP TABLE instance; ALTER TABLE outbox DROP COLUMN finished_at; DROP TABLE passkeys;`); err != nil {
 		t.Fatal(err)
 	}
 	raw.Close()
@@ -175,6 +175,7 @@ func TestOpenMigratesV2SearchAndKeepsACopy(t *testing.T) {
 		`CREATE VIRTUAL TABLE messages_fts USING fts5(subject, body, from_name, content='messages', content_rowid='id')`,
 		`INSERT INTO messages_fts(rowid, subject, body, from_name) SELECT id, subject, body_text, from_name FROM messages`,
 		`ALTER TABLE outbox DROP COLUMN finished_at`,
+		`DROP TABLE passkeys`,
 		`PRAGMA user_version = 2`,
 	} {
 		if _, err := raw.Exec(stmt); err != nil {
@@ -292,7 +293,7 @@ func TestOpenAddsTheDeliveryTimeToAnOldOutbox(t *testing.T) {
 	e.save(t, e.msg("<o@x>"), r.Member.ID)
 	e.s.Close()
 	raw, _ := sql.Open("sqlite", "file:"+path)
-	if _, err := raw.Exec(`ALTER TABLE outbox DROP COLUMN finished_at; PRAGMA user_version = 3;`); err != nil {
+	if _, err := raw.Exec(`ALTER TABLE outbox DROP COLUMN finished_at; DROP TABLE passkeys; PRAGMA user_version = 3;`); err != nil {
 		t.Fatal(err)
 	}
 	raw.Close()
@@ -325,5 +326,35 @@ func TestOpenAddsPasskeysToAnOlderDatabase(t *testing.T) {
 	m, _ := st.MemberByEmail(context.Background(), "keep@x.example")
 	if _, err := st.AddPasskey(context.Background(), listcore.Passkey{MemberID: m.ID, CredentialID: []byte("c"), Name: "n", Credential: []byte("{}"), CreatedAt: time.Now()}); err != nil {
 		t.Fatalf("the passkeys table is missing after the upgrade: %v", err)
+	}
+}
+
+func TestOpenAddsTwoStepToAnOlderDatabaseAndKeepsExistingPasskeys(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "v5.db")
+	e := newEnvAt(t, path)
+	m := e.member(t, "p@x.example")
+	if _, err := e.s.AddPasskey(context.Background(), listcore.Passkey{MemberID: m.Member.ID, CredentialID: []byte("c"), Name: "phone", Credential: []byte("{}"), CreatedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	e.s.Close()
+	raw, _ := sql.Open("sqlite", "file:"+path)
+	if _, err := raw.Exec(`DROP TABLE totp; DROP TABLE recovery_codes; ALTER TABLE passkeys DROP COLUMN kind; PRAGMA user_version = 5;`); err != nil {
+		t.Fatal(err)
+	}
+	raw.Close()
+	st, err := Open(path, nil)
+	if err != nil {
+		t.Fatalf("upgrade from v5: %v", err)
+	}
+	defer st.Close()
+	ps, err := st.Passkeys(context.Background(), m.Member.ID)
+	if err != nil || len(ps) != 1 || ps[0].Kind != listcore.KindPasskey {
+		t.Fatalf("an existing passkey must stay a passkey: %+v %v", ps, err)
+	}
+	if err := st.SetTOTP(context.Background(), m.Member.ID, []byte("s")); err != nil {
+		t.Fatalf("totp table missing: %v", err)
+	}
+	if err := st.ReplaceRecoveryCodes(context.Background(), m.Member.ID, []string{"h"}); err != nil {
+		t.Fatalf("recovery_codes table missing: %v", err)
 	}
 }

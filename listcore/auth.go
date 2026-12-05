@@ -237,18 +237,28 @@ func (a *Auth) LoginView(ctx context.Context, token, bindCookie string) error {
 // Login uses the link up and starts a session. The returned id goes in the
 // session cookie; only its hash is stored.
 func (a *Auth) Login(ctx context.Context, token, bindCookie string) (sessionID string, s Session, err error) {
-	c, m, err := a.checkLogin(ctx, token, bindCookie)
+	m, err := a.UseLoginLink(ctx, token, bindCookie)
 	if err != nil {
 		return "", Session{}, err
+	}
+	return a.StartSession(ctx, m.ID)
+}
+
+// UseLoginLink uses the link up and says whose it was, without starting a
+// session: a member with a second step switched on still has that to do.
+func (a *Auth) UseLoginLink(ctx context.Context, token, bindCookie string) (Member, error) {
+	c, m, err := a.checkLogin(ctx, token, bindCookie)
+	if err != nil {
+		return Member{}, err
 	}
 	fresh, err := a.Store.UseToken(ctx, c.Nonce, c.Expires)
 	if err != nil {
-		return "", Session{}, err
+		return Member{}, err
 	}
 	if !fresh {
-		return "", Session{}, ErrInvalidLink
+		return Member{}, ErrInvalidLink
 	}
-	return a.StartSession(ctx, m.ID)
+	return m, nil
 }
 
 // StartSession opens a session for a member who has proved who they are, by

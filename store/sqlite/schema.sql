@@ -141,9 +141,29 @@ CREATE TABLE IF NOT EXISTS passkeys (
   name TEXT NOT NULL,
   credential BLOB NOT NULL,
   created_at INTEGER NOT NULL,
-  last_used_at INTEGER NOT NULL DEFAULT 0
+  last_used_at INTEGER NOT NULL DEFAULT 0,
+  -- 'passkey' signs in by itself; 'security_key' is only ever a second step.
+  kind TEXT NOT NULL DEFAULT 'passkey'
 );
 CREATE INDEX IF NOT EXISTS passkeys_member ON passkeys (member_id);
+
+-- An authenticator app (RFC 6238). The secret is kept as it is: it has to be
+-- read back to check a code. A row with confirmed_at = 0 is a setup in progress.
+CREATE TABLE IF NOT EXISTS totp (
+  member_id INTEGER PRIMARY KEY REFERENCES members(id),
+  secret BLOB NOT NULL,
+  confirmed_at INTEGER NOT NULL DEFAULT 0,
+  last_step INTEGER NOT NULL DEFAULT 0
+);
+
+-- One-time codes for when the second step is out of reach. Only hashes are kept.
+CREATE TABLE IF NOT EXISTS recovery_codes (
+  id INTEGER PRIMARY KEY,
+  member_id INTEGER NOT NULL REFERENCES members(id),
+  code_hash TEXT NOT NULL,
+  used_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS recovery_codes_member ON recovery_codes (member_id);
 
 CREATE TABLE IF NOT EXISTS used_tokens (
   id TEXT PRIMARY KEY,

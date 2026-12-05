@@ -11,8 +11,11 @@ import (
 )
 
 func (s *Store) AddPasskey(ctx context.Context, p listcore.Passkey) (listcore.Passkey, error) {
-	res, err := s.db.ExecContext(ctx, `INSERT INTO passkeys (member_id, credential_id, name, credential, created_at)
-		VALUES (?,?,?,?,?)`, p.MemberID, p.CredentialID, p.Name, p.Credential, p.CreatedAt.Unix())
+	if p.Kind == "" {
+		p.Kind = listcore.KindPasskey
+	}
+	res, err := s.db.ExecContext(ctx, `INSERT INTO passkeys (member_id, credential_id, name, credential, created_at, kind)
+		VALUES (?,?,?,?,?,?)`, p.MemberID, p.CredentialID, p.Name, p.Credential, p.CreatedAt.Unix(), p.Kind)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
 			return p, listcore.ErrPasskeyExists
@@ -23,12 +26,12 @@ func (s *Store) AddPasskey(ctx context.Context, p listcore.Passkey) (listcore.Pa
 	return p, nil
 }
 
-const passkeySelect = `SELECT id, member_id, credential_id, name, credential, created_at, last_used_at FROM passkeys`
+const passkeySelect = `SELECT id, member_id, credential_id, name, credential, created_at, last_used_at, kind FROM passkeys`
 
 func scanPasskey(sc interface{ Scan(...any) error }) (listcore.Passkey, error) {
 	var p listcore.Passkey
 	var created, used int64
-	if err := sc.Scan(&p.ID, &p.MemberID, &p.CredentialID, &p.Name, &p.Credential, &created, &used); err != nil {
+	if err := sc.Scan(&p.ID, &p.MemberID, &p.CredentialID, &p.Name, &p.Credential, &created, &used, &p.Kind); err != nil {
 		return p, err
 	}
 	p.CreatedAt = time.Unix(created, 0).UTC()

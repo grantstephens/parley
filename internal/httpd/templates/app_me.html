@@ -48,6 +48,11 @@
 </form>
 </section>{{end}}
 
+{{if .D.TwoStepOn}}<section class="panel" id="twostep">
+<div class="panel-head"><h2>Two-step sign-in</h2><p class="hint">Optional. Ask for a code from an authenticator app, or a touch of a security key, after the emailed link.</p></div>
+<div class="panel-flat row-actions-start">{{if .D.TwoStep}}<span class="pill pill-accent">on</span>{{else}}<span class="pill">off</span>{{end}}<a class="btn-small" href="/me/2fa">{{icon "key"}}Manage two-step sign-in</a></div>
+</section>{{end}}
+
 {{if .D.PasskeysOn}}<section class="panel" id="passkeys">
 <div class="panel-head"><h2>Passkeys</h2><p class="hint">Sign in with your fingerprint, face or device PIN instead of waiting for an email. The emailed link always still works, so a lost device never locks you out.</p></div>
 <div class="panel-body">

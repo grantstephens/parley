@@ -40,6 +40,7 @@
 <button class="btn-small" type="submit">Set<span class="sr"> role for {{or .Name .Email}}</span></button></div></form>
 <hr>{{end}}
 <a href="/admin/{{$.List.Slug}}/members/{{.ID}}/data">{{icon "download"}}Data<span class="sr"> for {{or .Name .Email}}</span></a>
+{{if and $.D.IsOwner .TwoStep}}<a href="/admin/{{$.List.Slug}}/members/{{.ID}}/reset2fa/confirm">{{icon "key"}}Reset two-step<span class="sr"> for {{or .Name .Email}}</span></a>{{end}}
 {{if not .Left}}<a class="is-danger" href="/admin/{{$.List.Slug}}/members/{{.ID}}/remove/confirm">{{icon "logout"}}Remove<span class="sr"> {{or .Name .Email}}</span></a>{{end}}
 {{if $.D.IsOwner}}<a class="is-danger" href="/admin/{{$.List.Slug}}/members/{{.ID}}/erase/confirm">{{icon "trash"}}Erase<span class="sr"> {{or .Name .Email}}</span></a>{{end}}
 </div></details>

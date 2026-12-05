@@ -37,8 +37,11 @@ type App struct {
 	// Passkeys, when set, offers signing in with a passkey beside the emailed
 	// link. Nil leaves the pages exactly as they were, with no script.
 	Passkeys *listcore.Passkeys
-	BaseURL  string
-	Log      *slog.Logger
+	// TwoFactor, when set, lets members add a second step (an authenticator
+	// app, security keys) that signing in by emailed link then asks for.
+	TwoFactor *listcore.TwoFactor
+	BaseURL   string
+	Log       *slog.Logger
 }
 
 const (
@@ -87,6 +90,7 @@ func (s *site) registerApp(mux *http.ServeMux) {
 	mux.HandleFunc("POST /me/lists/{slug}/leave", s.signedIn(s.meLeave))
 	mux.HandleFunc("POST /me/profile", s.signedIn(s.meProfile))
 	mux.HandleFunc("GET /static/passkeys.js", s.passkeysScript)
+	s.registerTwoStep(mux)
 	mux.HandleFunc("POST /passkeys/login/begin", s.passkeyLoginBegin)
 	mux.HandleFunc("POST /passkeys/login/finish", s.passkeyLoginFinish)
 	mux.HandleFunc("POST /me/passkeys/begin", s.signedInJSON(s.passkeyAddBegin))
@@ -313,18 +317,50 @@ func (s *site) signinToken(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *site) signinConsume(w http.ResponseWriter, r *http.Request) {
-	id, sess, err := s.App.Auth.Login(r.Context(), r.PathValue("token"), s.cookie(r, "parley_bind"))
+	m, err := s.App.Auth.UseLoginLink(r.Context(), r.PathValue("token"), s.cookie(r, "parley_bind"))
 	if err != nil {
 		s.fail(w, err, "login")
 		return
 	}
 	s.setCookie(w, "parley_bind", "", -1)
-	s.setCookie(w, "parley_session", id, int(listcore.SessionLifetime.Seconds()))
-	dest := "/me"
-	if staff, err := s.App.Auth.StaffLists(r.Context(), listcore.Principal{Member: listcore.Member{ID: sess.MemberID}}); err == nil && len(staff) > 0 {
-		dest = "/admin"
+	// A member with a second step still has it to do: the link was only the first.
+	if tf := s.App.TwoFactor; tf != nil {
+		st, err := tf.Status(r.Context(), m.ID)
+		if err != nil {
+			s.fail(w, err, "two-step status")
+			return
+		}
+		if st.On() {
+			ref, err := tf.BeginSignIn(m.ID)
+			if err != nil {
+				s.fail(w, err, "two-step begin")
+				return
+			}
+			s.setCookie(w, "parley_2fa", ref, int((10 * time.Minute).Seconds()))
+			s.back(w, r, "/signin/2fa")
+			return
+		}
 	}
-	s.back(w, r, dest)
+	id, sess, err := s.App.Auth.StartSession(r.Context(), m.ID)
+	if err != nil {
+		s.fail(w, err, "login")
+		return
+	}
+	s.startedSession(w, r, id, sess)
+}
+
+// startedSession sets the session cookie and sends the person where their
+// role belongs: the admin for organisers, My account for everyone else.
+func (s *site) startedSession(w http.ResponseWriter, r *http.Request, id string, sess listcore.Session) {
+	s.setCookie(w, "parley_session", id, int(listcore.SessionLifetime.Seconds()))
+	s.back(w, r, s.landing(r, sess))
+}
+
+func (s *site) landing(r *http.Request, sess listcore.Session) string {
+	if staff, err := s.App.Auth.StaffLists(r.Context(), listcore.Principal{Member: listcore.Member{ID: sess.MemberID}}); err == nil && len(staff) > 0 {
+		return "/admin"
+	}
+	return "/me"
 }
 
 func (s *site) signout(w http.ResponseWriter, r *http.Request, p listcore.Principal) {
@@ -404,6 +440,9 @@ type meView struct {
 	// member's own.
 	PasskeysOn bool
 	Passkeys   []passkeyRow
+	// TwoStepOn says a second step can be added here; TwoStep says this
+	// member has one.
+	TwoStepOn, TwoStep bool
 }
 
 func (s *site) mePage(w http.ResponseWriter, r *http.Request, p listcore.Principal) {
@@ -444,6 +483,12 @@ func (s *site) renderMe(w http.ResponseWriter, r *http.Request, p listcore.Princ
 	if s.App.Passkeys != nil {
 		v.PasskeysOn = true
 		v.Passkeys = s.passkeyRows(ctx, p.Member.ID)
+	}
+	if tf := s.App.TwoFactor; tf != nil {
+		v.TwoStepOn = true
+		if st, err := tf.Status(ctx, p.Member.ID); err == nil {
+			v.TwoStep = st.On()
+		}
 	}
 	pg := s.page(p, listcore.List{}, s.meNav(r.Context(), p, "me"), v)
 	pg.OwnScript = v.PasskeysOn
@@ -869,6 +914,8 @@ type memberRow struct {
 	// whether the signed-in organiser may change this person.
 	ModeValue string
 	CanManage bool
+	// TwoStep: the person has a second step on, which an owner may reset.
+	TwoStep bool
 	// ShowEmail puts the address under the name. Addresses are hidden by
 	// default; they show for people who have no name (the address is all there
 	// is to go by) and for rows that need an organiser's attention.
@@ -916,9 +963,10 @@ func (s *site) renderMembers(w http.ResponseWriter, r *http.Request, p listcore.
 	for _, m := range []listcore.DeliveryMode{listcore.ModeAll, listcore.ModeDaily, listcore.ModeWeekly, listcore.ModeWebOnly} {
 		v.Modes = append(v.Modes, modeOption{Value: string(m), Label: modeLabel(m)})
 	}
+	twoStep, _ := s.App.Store.TwoStepMembers(r.Context(), l.ID)
 	var attention, rest []memberRow
 	for _, x := range subs {
-		row := memberRow{ID: x.Member.ID, ModeValue: string(x.Sub.Mode), CanManage: mayManage(me, x), Name: x.Member.DisplayName, Email: x.Member.Email, Role: string(x.Sub.Role), Mode: modeLabel(x.Sub.Mode),
+		row := memberRow{ID: x.Member.ID, ModeValue: string(x.Sub.Mode), CanManage: mayManage(me, x), TwoStep: twoStep[x.Member.ID], Name: x.Member.DisplayName, Email: x.Member.Email, Role: string(x.Sub.Role), Mode: modeLabel(x.Sub.Mode),
 			NeedsApproval: x.Sub.Status == listcore.StatusPendingApproval, NeedsConfirm: x.Sub.Status == listcore.StatusPendingConfirmation,
 			Suppressed: x.Sub.Suppressed && x.Sub.Active, IsStaff: x.Sub.Role != listcore.RoleMember, Left: x.Sub.Status == listcore.StatusUnsubscribed,
 			Unverified: x.Sub.ConsentUnverified && x.Sub.Active}
@@ -990,6 +1038,14 @@ func (s *site) memberConfirm(w http.ResponseWriter, r *http.Request, p listcore.
 		v.Heading = "Remove " + who + "?"
 		v.Detail = "They stop getting email from this list. Their consent record and what they posted stay, and they can join again later."
 		v.Button = "Yes, remove"
+	case "reset2fa":
+		if me.Sub.Role != listcore.RoleOwner || target.Member.ID == me.Member.ID {
+			s.renderMembers(w, r, p, l, me, http.StatusBadRequest, "", "Only an owner can reset someone else's two-step sign-in. Reset your own from My account.")
+			return
+		}
+		v.Heading = "Reset two-step sign-in for " + who + "?"
+		v.Detail = "Their authenticator app, security keys and recovery codes are removed, so their emailed link signs them in on its own until they set it up again. We email them to say so. Only do this when you are sure it is them asking: for instance, they have lost their phone and their recovery codes."
+		v.Button = "Yes, reset it"
 	case "erase":
 		if me.Sub.Role != listcore.RoleOwner {
 			s.renderMembers(w, r, p, l, me, http.StatusBadRequest, "", "Only an owner can erase someone.")
@@ -1055,6 +1111,17 @@ func (s *site) memberAction(w http.ResponseWriter, r *http.Request, p listcore.P
 		default:
 			done("Confirmation email sent")
 		}
+	case "reset2fa":
+		if me.Sub.Role != listcore.RoleOwner || target.Member.ID == me.Member.ID || s.App.TwoFactor == nil {
+			fail("Only an owner can reset someone else's two-step sign-in.")
+			return
+		}
+		if err := s.App.TwoFactor.Reset(ctx, target.Member); err != nil {
+			s.logf("reset two-step", "err", err)
+			s.serverError(w)
+			return
+		}
+		done("Two-step sign-in reset. They have been emailed.")
 	case "remove":
 		if !mayManage(me, target) || target.Member.ID == me.Member.ID {
 			fail("You can't remove that person.")

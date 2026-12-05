@@ -1,0 +1,16 @@
+{{define "title"}}{{.D.Heading}}{{end}}
+{{define "content"}}
+<div class="narrow">
+<section class="card-flat">
+<div class="hero-icon is-bad">{{icon "alert"}}</div>
+<h1>{{.D.Heading}}</h1>
+<p class="measure">{{.D.Detail}}</p>
+<form method="post" action="{{.D.Action}}" class="actions">
+<input type="hidden" name="csrf" value="{{.CSRF}}">
+<input type="hidden" name="confirm" value="yes">
+<button class="btn btn-danger" type="submit">{{.D.Button}}</button>
+<a class="btn btn-ghost" href="{{.D.BackURL}}">{{.D.BackLabel}}</a>
+</form>
+</section>
+</div>
+{{end}}
