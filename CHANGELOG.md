@@ -4,6 +4,8 @@ All notable changes to Parley are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-05
+
 ### Added
 
 - **Database upgrades.** Parley now upgrades an older database itself on start, in numbered steps that each succeed or change nothing, and keeps a copy of the database as it was (`parley.db.before-upgrade-from-vN.bak`) first. A database made by a newer Parley is refused.

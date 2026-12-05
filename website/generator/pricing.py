@@ -97,7 +97,7 @@ body = """
 <section aria-labelledby="v01">
 <h2 id="v01">One thing to know first</h2>
 <div class="callout warn measure">
-<p>Parley is at version 0.4. A group that hosts with us is among the first to run it live, and we would rather you knew that up front. Start with a trial list and a few friendly members. <a href="/faq/#is-it-ready">How ready is it, honestly?</a></p>
+<p>Parley is at version 0.5. A group that hosts with us is among the first to run it live, and we would rather you knew that up front. Start with a trial list and a few friendly members. <a href="/faq/#is-it-ready">How ready is it, honestly?</a></p>
 </div>
 </section>
 

@@ -37,7 +37,7 @@ def header(path):
 FOOTER = """<footer class="site-footer"><div class="wrap">
 <div>
 <p><strong>Parley</strong> is a self-hosted discussion mailing list for small groups.</p>
-<p>Open source under the <a href="%(repo)s/blob/main/LICENSE" rel="noopener">AGPL-3.0</a>. Version 0.4: read <a href="/faq/#is-it-ready">how ready it is</a> before you rely on it.</p>
+<p>Open source under the <a href="%(repo)s/blob/main/LICENSE" rel="noopener">AGPL-3.0</a>. Version 0.5: read <a href="/faq/#is-it-ready">how ready it is</a> before you rely on it.</p>
 </div>
 <div>
 <h2>Learn</h2>

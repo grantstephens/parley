@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-Please email **hello@hub13.xyz**. Do not open a public issue or pull request for a vulnerability.
+Please report it privately: use [GitHub's private vulnerability reporting](https://github.com/grantstephens/parley/security/advisories/new), or email **hello@hub13.xyz**. Do not open a public issue or pull request for a vulnerability.
 
 Include, as far as you can:
 
