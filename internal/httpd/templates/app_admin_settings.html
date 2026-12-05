@@ -39,6 +39,7 @@
 <div class="field"><label for="tag">Subject prefix</label><input aria-describedby="tag-hint" id="tag" name="subject_tag" type="text" maxlength="40" value="{{.D.F.SubjectTag}}"><span class="hint" id="tag-hint">Goes in square brackets at the front of every subject, so Club gives [Club]. Leave it empty for no prefix.</span></div>
 </div>
 <div class="panel-body"><div class="check"><input id="trim" name="quote_trim_live" type="checkbox" value="1"{{if .D.F.QuoteTrimLive}} checked{{end}}><label for="trim">Hide quoted replies in live email too<span class="hint">Off by default: on top-posted replies the guess can hide real text. Digests and the archive always hide quotes.</span></label></div></div>
+<div class="panel-body"><button class="btn-small" type="submit" form="digest-now">{{icon "email"}}Send pending digests now</button><span class="hint">Digests normally go out at the hour above. This sends what is waiting to people on a digest straight away; they will not get those posts again at the usual time.</span></div>
 </section>
 
 <section class="panel" id="archive">
@@ -115,15 +116,11 @@
 </section>
 <div class="savebar"><button class="btn btn-primary" type="submit">Save settings</button></div>
 </form>
+<form id="digest-now" method="post" action="/admin/{{.List.Slug}}/digest/send"><input type="hidden" name="csrf" value="{{.CSRF}}"></form>
 
 <section class="panel">
 <div class="panel-head"><h2>Sign-up form for your website</h2><p class="hint">{{.D.SignupNote}}</p></div>
 <div class="panel-body"><pre class="snippet">{{.D.Snippet}}</pre></div>
-</section>
-
-<section class="panel">
-<div class="panel-head"><h2>Digests</h2></div>
-<div class="panel-flat"><form method="post" action="/admin/{{.List.Slug}}/digest/send"><input type="hidden" name="csrf" value="{{.CSRF}}"><button class="btn-small" type="submit">{{icon "email"}}Send pending digests now</button></form></div>
 </section>
 </div>
 {{end}}

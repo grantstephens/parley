@@ -4,6 +4,10 @@ All notable changes to Parley are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Changed
+
+- "Send pending digests now" is in Settings, in the Delivery panel beside the digest hour, instead of in its own panel at the bottom of the page, and says what it does.
+
 ## [0.5.0] - 2026-12-05
 
 ### Added
