@@ -108,6 +108,23 @@
 </div>
 <p class="measure">Resend prices in US dollars. These are its published plans as of December 2026: <strong>Free</strong> ($0, 3,000 emails a month and no more than 100 a day), <strong>Pro</strong> ($20 a month for 50,000 emails, or $35 for 100,000) and larger Scale plans above that. Check <a href="https://resend.com/pricing" rel="noopener" data-umami-event="outbound-link-click" data-umami-event-url="https://resend.com/pricing" data-umami-event-label="resend.com/pricing">resend.com/pricing</a> for the current figures.</p>
 <p class="measure"><strong>The free plan&rsquo;s daily limit.</strong> The free plan allows 3,000 emails a month, which a small list stays well under, but no more than 100 on any one day, and that limit counts every email. A post to 25 members is 26 emails (25 out, 1 in), so four posts on one day would pass it and Resend would refuse the rest until the next day. A quiet list of that size fits the free plan comfortably. A list with busy days, a long thread or a burst of announcements, needs Pro, which has no daily limit. The monthly total alone doesn&rsquo;t tell you: think about your busiest day.</p>
+<h3>Where the free plan runs out</h3>
+<p class="measure">The worst case is everyone on every message, because each post then goes out once per member. A post costs one email in plus one out per member, so the free plan&rsquo;s 3,000 a month is used up after about 3,000 &divide; (members + 1) posts, and its 100-a-day limit allows at most 100 &divide; (members + 1) posts on one day:</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th scope="col">Members on every message</th><th scope="col">Emails per post</th><th scope="col">Posts in a month that use up 3,000</th><th scope="col">Most posts in one day on the free plan</th></tr></thead>
+<tbody>
+<tr><td>10</td><td>11</td><td>about 270</td><td>9</td></tr>
+<tr><td>25</td><td>26</td><td>about 115</td><td>3</td></tr>
+<tr><td>50</td><td>51</td><td>about 60</td><td>1</td></tr>
+<tr><td>99</td><td>100</td><td>30</td><td>1</td></tr>
+<tr><td>100</td><td>101</td><td>30</td><td>none: a single post is over the limit</td></tr>
+<tr><td>150</td><td>151</td><td>about 20</td><td>none</td></tr>
+<tr><td>300</td><td>301</td><td>about 10</td><td>none</td></tr>
+</tbody>
+</table>
+</div>
+<p class="measure">So the daily limit bites long before the monthly one: at 50 members a second post on the same day is refused, and with 100 or more members on every message the free plan cannot carry even one post a day. Members on a digest cost one email per day or week instead, so a list with most people on digests goes much further. Sign-in links and confirmations add a few emails on top.</p>
 <p class="measure"><strong>Your hosted price</strong> is Resend&rsquo;s cost for your volume plus our small fee for running Parley, quoted in euros. The quote gives you the single total.</p>
 <p class="measure">Registered nonprofits can apply to Resend for 50% off its paid plans at <a href="https://resend.com/nonprofits" rel="noopener" data-umami-event="outbound-link-click" data-umami-event-url="https://resend.com/nonprofits" data-umami-event-label="resend.com/nonprofits">resend.com/nonprofits</a>. That applies to your own Resend account, so it helps if you self-host.</p>
 <p class="fine measure">The examples are estimates to show the scale of things, not a quote. The same group on digests sends far less email than on live messages, which is why digests are the default for new members.</p>
