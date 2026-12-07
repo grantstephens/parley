@@ -195,3 +195,14 @@ details > :last-child { margin-bottom: 1.25rem; }
 /* ---- pricing ---- */
 .price { margin: 0 0 0.75rem; font-size: 1.5rem; font-weight: 800; letter-spacing: -0.02em; }
 .card.featured { border: 2px solid var(--accent); }
+
+/* pricing estimator: shown only when JavaScript runs */
+.estimate { margin: 1.25rem 0 1.75rem; padding: 1.25rem; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+.estimate[hidden] { display: none; }
+.estimate-fields { display: flex; flex-wrap: wrap; gap: 1rem; }
+.estimate .field { display: flex; flex-direction: column; gap: 0.25rem; flex: 1 1 9rem; }
+.estimate label { font-weight: 700; }
+.estimate input, .estimate select { min-height: 44px; padding: 0.5rem 0.625rem; border: 1px solid var(--field-border); border-radius: 6px; background: var(--paper); color: var(--ink); font: inherit; }
+.estimate-result { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+.estimate-price { margin: 0 0 0.25rem; font-size: 1.75rem; font-weight: 800; }
+.estimate-price .fine { font-size: 1rem; font-weight: 400; }

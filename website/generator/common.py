@@ -118,7 +118,7 @@ def ld(obj):
     return '<script type="application/ld+json">%s</script>' % json.dumps(obj, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
 
 
-def page(path, title, desc, body, jsonld=None, crumb=None, og_title=None, noindex=False):
+def page(path, title, desc, body, jsonld=None, crumb=None, og_title=None, noindex=False, scripts=()):
     url = BASE + path
     graph = list(jsonld or [])
     if crumb:
@@ -166,7 +166,7 @@ def page(path, title, desc, body, jsonld=None, crumb=None, og_title=None, noinde
         '<link rel="apple-touch-icon" href="/apple-touch-icon.png">',
         '<link rel="stylesheet" href="/style.css?v=%STYLEV%">',
         ANALYTICS,
-    ]
+    ] + ['<script defer src="%s"></script>' % s for s in scripts]
     for g in graph:
         head.append(ld(g))
     head.append('</head>')

@@ -26,8 +26,9 @@
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="stylesheet" href="/style.css?v=23417777">
+<link rel="stylesheet" href="/style.css?v=ff37bcba">
 <script defer src="https://a7s.hub13.xyz/script.js" data-website-id="3833ca27-59a2-41dd-8b2a-a9de0595b294"></script>
+<script defer src="/estimate.js"></script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Parley","item":"https://parley.hub13.xyz/"},{"@type":"ListItem","position":2,"name":"Pricing","item":"https://parley.hub13.xyz/pricing/"}]}</script>
 </head>
 <body>
@@ -92,42 +93,34 @@
 </section>
 
 <section aria-labelledby="volume">
-<h2 id="volume">Estimating the cost</h2>
-<p class="measure">Every email in or out counts towards Resend&rsquo;s allowance. A post counts once when it arrives, and once more for each member who gets it by email. Members on a digest get at most one email per day or week instead of one per post, and members who choose web-only get none. Sign-in links and confirmations add a few more. As a rule of thumb:</p>
-<p class="measure"><strong>emails a month &asymp; posts &times; (members on every-message + 1) + digests sent</strong></p>
+<h2 id="volume">Estimate the email cost</h2>
+<p class="measure">Parley sends mail through Resend, and you pay Resend for the email. Every email in or out counts, so a post to 25 members is 26 emails: one in, 25 out. Put in your group and see roughly what that costs.</p>
+
+<form id="estimate" class="estimate" hidden>
+<div class="estimate-fields">
+<div class="field"><label for="est-members">Members</label><input id="est-members" type="number" inputmode="numeric" min="0" max="100000" value="25"></div>
+<div class="field"><label for="est-posts">Posts a month</label><input id="est-posts" type="number" inputmode="numeric" min="0" max="100000" value="30"></div>
+<div class="field"><label for="est-mode">Members get</label><select id="est-mode"><option value="live">Every message</option><option value="daily">A daily digest</option><option value="weekly">A weekly digest</option></select></div>
+</div>
+<div class="estimate-result" role="status" aria-live="polite">
+<p class="estimate-price"><span id="est-price"></span> <span class="fine">a month to Resend</span></p>
+<p id="est-detail" class="measure"></p>
+</div>
+</form>
+
 <div class="table-wrap">
 <table>
-<thead><tr><th scope="col">A group of&hellip;</th><th scope="col">Everyone gets</th><th scope="col">Emails a month</th><th scope="col">Resend plan that fits</th><th scope="col">Resend&rsquo;s price</th></tr></thead>
+<thead><tr><th scope="col">A group of&hellip;</th><th scope="col">Members get</th><th scope="col">Emails a month</th><th scope="col">Resend plan</th></tr></thead>
 <tbody>
-<tr><td>25 members, 30 posts a month</td><td>A weekly digest</td><td>About 130</td><td>Free</td><td>$0</td></tr>
-<tr><td>25 members, 30 posts a month</td><td>Every message</td><td>About 780</td><td>Free, as long as no day goes over 100 emails (see below)</td><td>$0, or $20 a month for Pro if busy days do</td></tr>
-<tr><td>150 members, 60 posts a month</td><td>Every message</td><td>About 9,000</td><td>Pro (50,000 emails)</td><td>$20 a month</td></tr>
-<tr><td>300 members, 200 posts a month</td><td>Every message</td><td>About 60,000</td><td>Pro (100,000 emails)</td><td>$35 a month</td></tr>
+<tr><td>25 members, 30 posts a month</td><td>A weekly digest</td><td>About 130</td><td>Free ($0)</td></tr>
+<tr><td>25 members, 30 posts a month</td><td>Every message</td><td>About 780</td><td>Free ($0)</td></tr>
+<tr><td>150 members, 60 posts a month</td><td>Every message</td><td>About 9,100</td><td>Pro ($20 a month)</td></tr>
+<tr><td>300 members, 200 posts a month</td><td>Every message</td><td>About 60,000</td><td>Pro ($35 a month)</td></tr>
 </tbody>
 </table>
 </div>
-<p class="measure">Resend prices in US dollars. These are its published plans as of December 2026: <strong>Free</strong> ($0, 3,000 emails a month and no more than 100 a day), <strong>Pro</strong> ($20 a month for 50,000 emails, or $35 for 100,000) and larger Scale plans above that. Check <a href="https://resend.com/pricing" rel="noopener" data-umami-event="outbound-link-click" data-umami-event-url="https://resend.com/pricing" data-umami-event-label="resend.com/pricing">resend.com/pricing</a> for the current figures.</p>
-<p class="measure"><strong>The free plan&rsquo;s daily limit.</strong> The free plan allows 3,000 emails a month, which a small list stays well under, but no more than 100 on any one day, and that limit counts every email. A post to 25 members is 26 emails (25 out, 1 in), so four posts on one day would pass it and Resend would refuse the rest until the next day. A quiet list of that size fits the free plan comfortably. A list with busy days, a long thread or a burst of announcements, needs Pro, which has no daily limit. The monthly total alone doesn&rsquo;t tell you: think about your busiest day.</p>
-<h3>Where the free plan runs out</h3>
-<p class="measure">The worst case is everyone on every message, because each post then goes out once per member. A post costs one email in plus one out per member, so the free plan&rsquo;s 3,000 a month is used up after about 3,000 &divide; (members + 1) posts, and its 100-a-day limit allows at most 100 &divide; (members + 1) posts on one day:</p>
-<div class="table-wrap">
-<table>
-<thead><tr><th scope="col">Members on every message</th><th scope="col">Emails per post</th><th scope="col">Posts in a month that use up 3,000</th><th scope="col">Most posts in one day on the free plan</th></tr></thead>
-<tbody>
-<tr><td>10</td><td>11</td><td>about 270</td><td>9</td></tr>
-<tr><td>25</td><td>26</td><td>about 115</td><td>3</td></tr>
-<tr><td>50</td><td>51</td><td>about 60</td><td>1</td></tr>
-<tr><td>99</td><td>100</td><td>30</td><td>1</td></tr>
-<tr><td>100</td><td>101</td><td>30</td><td>none: a single post is over the limit</td></tr>
-<tr><td>150</td><td>151</td><td>about 20</td><td>none</td></tr>
-<tr><td>300</td><td>301</td><td>about 10</td><td>none</td></tr>
-</tbody>
-</table>
-</div>
-<p class="measure">So the daily limit bites long before the monthly one: at 50 members a second post on the same day is refused, and with 100 or more members on every message the free plan cannot carry even one post a day. Members on a digest cost one email per day or week instead, so a list with most people on digests goes much further. Sign-in links and confirmations add a few emails on top.</p>
-<p class="measure"><strong>Your hosted price</strong> is Resend&rsquo;s cost for your volume plus our small fee for running Parley, quoted in euros. The quote gives you the single total.</p>
-<p class="measure">Registered nonprofits can apply to Resend for 50% off its paid plans at <a href="https://resend.com/nonprofits" rel="noopener" data-umami-event="outbound-link-click" data-umami-event-url="https://resend.com/nonprofits" data-umami-event-label="resend.com/nonprofits">resend.com/nonprofits</a>. That applies to your own Resend account, so it helps if you self-host.</p>
-<p class="fine measure">The examples are estimates to show the scale of things, not a quote. The same group on digests sends far less email than on live messages, which is why digests are the default for new members.</p>
+<p class="fine measure">Resend&rsquo;s plans, as published in December 2026: Free is $0 for 3,000 emails a month and no more than 100 a day; Pro is $20 for 50,000 emails or $35 for 100,000. Check <a href="https://resend.com/pricing" rel="noopener" data-umami-event="outbound-link-click" data-umami-event-url="https://resend.com/pricing" data-umami-event-label="resend.com/pricing">resend.com/pricing</a> for today&rsquo;s figures. Registered nonprofits can get <a href="https://resend.com/nonprofits" rel="noopener" data-umami-event="outbound-link-click" data-umami-event-url="https://resend.com/nonprofits" data-umami-event-label="50% off">50% off</a> paid plans. These are estimates, not a quote; sign-in links and confirmations add a few emails.</p>
+<p class="measure"><strong>If we host it for you,</strong> the price is Resend&rsquo;s cost plus a small fee for running Parley, quoted in euros as one total.</p>
 </section>
 
 <section aria-labelledby="quote">
