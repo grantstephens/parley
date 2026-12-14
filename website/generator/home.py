@@ -163,7 +163,7 @@ jsonld = [
         "description": DESC,
         "applicationCategory": "CommunicationApplication",
         "operatingSystem": "Linux (Docker)",
-        "softwareVersion": "0.6.1",
+        "softwareVersion": "0.6.2",
         "license": "https://www.gnu.org/licenses/agpl-3.0.html",
         "codeRepository": REPO,
         "offers": {"@type": "Offer", "price": "0", "priceCurrency": "GBP"},

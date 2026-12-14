@@ -4,6 +4,8 @@ All notable changes to Parley are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-14
+
 ### Fixed
 
 - **Auto-replies without an automation header no longer post to the group.** Some responders (older Outlook and Exchange setups, ticketing systems, cheap vacation tools) mark nothing, so Parley could not tell them from a person. A post whose subject starts with "Automatic reply:", "Out of Office:", "Undeliverable:" and similar is now held for a moderator ("looks like an automatic reply") instead of posting; releasing it posts it. It is held, not dropped, because a subject is only a guess. Mail that carries `Precedence: auto_reply` is now dropped with the other automatic mail.
@@ -164,7 +166,8 @@ First tagged release, a pre-release: everything planned for version 1 was built 
 
 The database schema is version 1; there are no migrations yet.
 
-[Unreleased]: https://github.com/grantstephens/parley/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/grantstephens/parley/compare/v0.6.2...HEAD
+[0.6.2]: https://github.com/grantstephens/parley/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/grantstephens/parley/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/grantstephens/parley/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/grantstephens/parley/compare/v0.4.0...v0.5.0
