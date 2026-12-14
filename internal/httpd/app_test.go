@@ -1359,7 +1359,7 @@ func TestEmailSetupPageShowsTheConnectionToResend(t *testing.T) {
 	}
 
 	// Once Resend has called the webhook and accepts the key, those lines clear.
-	if err := e.st.RecordWebhook(context.Background(), time.Now().Add(-2*time.Minute)); err != nil {
+	if err := e.st.RecordWebhook(context.Background(), e.now.Add(-2*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
 	e.app.Account = stubAccount{listcore.AccountStatus{Domains: []listcore.DomainInfo{{Name: e.list.Domain(), Status: "verified", Sending: "enabled", Receiving: "enabled"}}}}

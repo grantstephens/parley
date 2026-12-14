@@ -212,7 +212,20 @@ func TestMemberJSONHoldsTheDataAboutThemAndNoOneElse(t *testing.T) {
 type fakeDNS struct {
 	mx  map[string][]*net.MX
 	txt map[string][]string
-	err error
+	// cname maps a name to its CNAME target. A name without one resolves to
+	// itself, as the system resolver does.
+	cname map[string]string
+	err   error
+}
+
+func (d fakeDNS) LookupCNAME(_ context.Context, name string) (string, error) {
+	if d.err != nil {
+		return "", d.err
+	}
+	if v, ok := d.cname[name]; ok {
+		return v, nil
+	}
+	return name + ".", nil
 }
 
 func (d fakeDNS) LookupMX(_ context.Context, name string) ([]*net.MX, error) {
@@ -255,6 +268,41 @@ func TestDNSChecklistAllGood(t *testing.T) {
 		}
 	}
 	if len(got) != 4 {
+		t.Fatalf("%v", got)
+	}
+}
+
+// Newer Resend domains run on Resend's own servers, not Amazon SES: inbound MX
+// at forge.rmta.net and a send subdomain that is a CNAME there, so its SPF is a
+// list of addresses with no include:amazonses.com. These are the records a real
+// domain was given, and the check must not call them wrong.
+func TestDNSChecklistAcceptsResendOwnServers(t *testing.T) {
+	d := fakeDNS{
+		mx:    map[string][]*net.MX{"lists.example.org": {{Host: "receive-euw1.forge.rmta.net."}}},
+		cname: map[string]string{"send.lists.example.org": "send.forge.rmta.net."},
+		txt: map[string][]string{
+			"send.lists.example.org":              {"v=spf1 ip4:52.3.252.119 ip4:44.222.39.36 ip4:199.249.231.0/24 ~all"},
+			"resend._domainkey.lists.example.org": {"p=MIGfMA0G"},
+			"_dmarc.lists.example.org":            {"v=DMARC1; p=none"},
+		},
+	}
+	for _, i := range listcore.CheckDNS(context.Background(), d, "lists.example.org", listcore.DNSExpect{}) {
+		if i.Status != listcore.DNSOK {
+			t.Errorf("%s = %s: %s", i.Name, i.Status, i.Detail)
+		}
+	}
+}
+
+// An address list on a send subdomain that is not a CNAME to Resend is just
+// somebody's SPF record, and still fails; a lookalike host is not Resend's.
+func TestDNSChecklistDoesNotTrustLookalikes(t *testing.T) {
+	d := fakeDNS{
+		mx:    map[string][]*net.MX{"example.org": {{Host: "mx.evilforge.rmta.net."}, {Host: "inbound-smtp.eu-west-1.amazonaws.com.evil.example."}}},
+		cname: map[string]string{"send.example.org": "send.notforge.rmta.net."},
+		txt:   map[string][]string{"send.example.org": {"v=spf1 ip4:52.3.252.119 ~all"}},
+	}
+	got := statusOf(listcore.CheckDNS(context.Background(), d, "example.org", listcore.DNSExpect{}))
+	if got["MX"] != listcore.DNSWarn || got["SPF"] != listcore.DNSFail {
 		t.Fatalf("%v", got)
 	}
 }

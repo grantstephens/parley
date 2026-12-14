@@ -10,6 +10,7 @@ import (
 // Resolver is the part of net.Resolver the DNS checklist uses.
 type Resolver interface {
 	LookupMX(ctx context.Context, name string) ([]*net.MX, error)
+	LookupCNAME(ctx context.Context, name string) (string, error)
 	LookupTXT(ctx context.Context, name string) ([]string, error)
 }
 
@@ -29,21 +30,29 @@ type DNSItem struct {
 }
 
 // DNSExpect says what the mail provider's records look like. Defaults suit
-// Resend: inbound MX on Amazon SES, SPF include:amazonses.com on the send
-// subdomain, DKIM selector "resend".
+// Resend, which has two generations of domain. Older ones run on Amazon SES:
+// inbound MX at amazonaws.com and SPF include:amazonses.com on the send
+// subdomain. Newer ones run on Resend's own mail servers: inbound MX at
+// forge.rmta.net, and the send subdomain is a CNAME to forge.rmta.net, so its
+// SPF is whatever Resend publishes there (a list of addresses, not an include).
+// Either is right. The DKIM selector is "resend" in both.
 type DNSExpect struct {
-	MXSuffix      string
-	SPFInclude    string
-	DKIMSelector  string
-	SendSubdomain string
+	MXSuffixes     []string
+	SPFInclude     string
+	SPFCNAMESuffix string
+	DKIMSelector   string
+	SendSubdomain  string
 }
 
 func (e DNSExpect) withDefaults() DNSExpect {
-	if e.MXSuffix == "" {
-		e.MXSuffix = "amazonaws.com"
+	if len(e.MXSuffixes) == 0 {
+		e.MXSuffixes = []string{"amazonaws.com", "forge.rmta.net"}
 	}
 	if e.SPFInclude == "" {
 		e.SPFInclude = "amazonses.com"
+	}
+	if e.SPFCNAMESuffix == "" {
+		e.SPFCNAMESuffix = "forge.rmta.net"
 	}
 	if e.DKIMSelector == "" {
 		e.DKIMSelector = "resend"
@@ -52,6 +61,17 @@ func (e DNSExpect) withDefaults() DNSExpect {
 		e.SendSubdomain = "send"
 	}
 	return e
+}
+
+// hostIn reports whether host is one of the domains or a name under one.
+func hostIn(host string, domains []string) bool {
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	for _, d := range domains {
+		if host == d || strings.HasSuffix(host, "."+d) {
+			return true
+		}
+	}
+	return false
 }
 
 func txt(ctx context.Context, r Resolver, name string) ([]string, error) {
@@ -83,9 +103,8 @@ func CheckDNS(ctx context.Context, r Resolver, domain string, exp DNSExpect) []D
 	default:
 		var other []string
 		for _, m := range mx {
-			host := strings.ToLower(strings.TrimSuffix(m.Host, "."))
-			if !strings.HasSuffix(host, exp.MXSuffix) {
-				other = append(other, host)
+			if !hostIn(m.Host, exp.MXSuffixes) {
+				other = append(other, strings.ToLower(strings.TrimSuffix(m.Host, ".")))
 			}
 		}
 		if len(other) > 0 {
@@ -93,15 +112,20 @@ func CheckDNS(ctx context.Context, r Resolver, domain string, exp DNSExpect) []D
 				Detail: "this domain also receives mail somewhere else: " + strings.Join(other, ", "),
 				Fix:    "If " + domain + " is also your everyday email domain, pointing its MX at the list provider will stop that mail. Use a subdomain such as lists." + domain + " unless you mean to."})
 		} else {
-			out = append(out, DNSItem{Name: "MX (incoming mail)", Status: DNSOK, Detail: "all MX records point at " + exp.MXSuffix})
+			out = append(out, DNSItem{Name: "MX (incoming mail)", Status: DNSOK, Detail: "all MX records point at the mail provider"})
 		}
 	}
 
 	// SPF: on the send subdomain (Resend) or the domain itself.
-	spfOK := false
+	spfOK, spfVia := false, ""
 	var spfSeen []string
 	var spfErr error
 	for _, name := range []string{exp.SendSubdomain + "." + domain, domain} {
+		// On a newer Resend domain this name is a CNAME to Resend's own
+		// servers, which publish the SPF record there.
+		if target, err := r.LookupCNAME(ctx, name); err == nil && hostIn(target, []string{exp.SPFCNAMESuffix}) {
+			spfOK, spfVia = true, strings.ToLower(strings.TrimSuffix(target, "."))
+		}
 		recs, err := txt(ctx, r, name)
 		if err != nil {
 			spfErr = err
@@ -117,11 +141,13 @@ func CheckDNS(ctx context.Context, r Resolver, domain string, exp DNSExpect) []D
 		}
 	}
 	switch {
+	case spfOK && spfVia != "":
+		out = append(out, DNSItem{Name: "SPF (who may send)", Status: DNSOK, Detail: "published by Resend through " + spfVia})
 	case spfOK:
 		out = append(out, DNSItem{Name: "SPF (who may send)", Status: DNSOK, Detail: "includes " + exp.SPFInclude})
 	case len(spfSeen) > 0:
 		out = append(out, DNSItem{Name: "SPF (who may send)", Status: DNSFail, Detail: "found " + strings.Join(spfSeen, " | "),
-			Fix: "Add include:" + exp.SPFInclude + " to the SPF record on " + exp.SendSubdomain + "." + domain + " (or the domain itself)."})
+			Fix: "Publish the SPF record Resend shows for " + domain + " on " + exp.SendSubdomain + "." + domain + ". On an older domain that is include:" + exp.SPFInclude + "; on a newer one it is a CNAME to " + exp.SPFCNAMESuffix + "."})
 	case spfErr != nil:
 		out = append(out, DNSItem{Name: "SPF (who may send)", Status: DNSWarn, Detail: "lookup failed: " + spfErr.Error(), Fix: "Check again in a minute."})
 	default:

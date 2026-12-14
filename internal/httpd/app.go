@@ -49,6 +49,15 @@ const (
 	archiveLimit   = 300
 )
 
+// now is the app's clock: the admin's when it has one, so the delivery window
+// on the setup page agrees with the times stored under that clock.
+func (s *site) now() time.Time {
+	if s.App.Admin != nil && s.App.Admin.Now != nil {
+		return s.App.Admin.Now()
+	}
+	return time.Now()
+}
+
 func (s *site) secureCookies() bool {
 	return strings.HasPrefix(strings.ToLower(s.App.BaseURL), "https://")
 }
@@ -1970,7 +1979,7 @@ func (s *site) renderDNS(w http.ResponseWriter, r *http.Request, p listcore.Prin
 	if err != nil {
 		s.logf("dns", "err", err)
 	}
-	now := time.Now()
+	now := s.now()
 	v := dnsView{Domain: l.Domain(), Items: items,
 		Connection: listcore.CheckSetup(s.App.Setup, l.Domain(), acct, seen, now)}
 	rep, err := s.App.Store.DeliveryReport(ctx, l.ID, now.Add(-listcore.DeliveryWindow))

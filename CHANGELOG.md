@@ -4,6 +4,11 @@ All notable changes to Parley are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Fixed
+
+- **The Email setup check no longer calls a correct Resend domain wrong.** Resend's newer domains run on its own mail servers rather than Amazon SES: incoming mail goes to `*.forge.rmta.net`, and the `send` name is a CNAME there, so its SPF is a list of addresses with no `include:amazonses.com`. Parley only knew the SES setup, so these showed an MX warning and a failed SPF check. Both kinds of domain now pass, and the fix text says which record to publish for each.
+- The delivery figures on the Email setup page use the app's clock, like the rest of the app, instead of reading the system clock separately.
+
 ## [0.6.0] - 2026-12-05
 
 ### Added
