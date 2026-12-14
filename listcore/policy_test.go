@@ -66,17 +66,18 @@ func TestIsLoop(t *testing.T) {
 	}
 	withH := func(n, v string) InboundMessage { m := base(); m.Headers = []Header{{n, v}}; return m }
 	for name, m := range map[string]InboundMessage{
-		"auto-submitted":  withH("Auto-Submitted", "auto-replied"),
-		"x-autoreply":     withH("X-Autoreply", "yes"),
-		"x-autorespond":   withH("x-autorespond", "1"),
-		"precedence bulk": withH("Precedence", "bulk"),
-		"precedence junk": withH("Precedence", "Junk"),
-		"precedence list": withH("Precedence", "list"),
-		"own list-id":     withH("List-Id", "Council <council.lists.example.org>"),
-		"empty envelope":  func() InboundMessage { m := base(); m.EnvelopeFrom = ""; return m }(),
-		"null envelope":   func() InboundMessage { m := base(); m.EnvelopeFrom = "<>"; return m }(),
-		"mailer-daemon":   func() InboundMessage { m := base(); m.EnvelopeFrom = "MAILER-DAEMON@x.example"; return m }(),
-		"postmaster":      func() InboundMessage { m := base(); m.EnvelopeFrom = "postmaster@x.example"; return m }(),
+		"auto-submitted":        withH("Auto-Submitted", "auto-replied"),
+		"x-autoreply":           withH("X-Autoreply", "yes"),
+		"x-autorespond":         withH("x-autorespond", "1"),
+		"precedence bulk":       withH("Precedence", "bulk"),
+		"precedence junk":       withH("Precedence", "Junk"),
+		"precedence list":       withH("Precedence", "list"),
+		"precedence auto_reply": withH("Precedence", "auto_reply"),
+		"own list-id":           withH("List-Id", "Council <council.lists.example.org>"),
+		"empty envelope":        func() InboundMessage { m := base(); m.EnvelopeFrom = ""; return m }(),
+		"null envelope":         func() InboundMessage { m := base(); m.EnvelopeFrom = "<>"; return m }(),
+		"mailer-daemon":         func() InboundMessage { m := base(); m.EnvelopeFrom = "MAILER-DAEMON@x.example"; return m }(),
+		"postmaster":            func() InboundMessage { m := base(); m.EnvelopeFrom = "postmaster@x.example"; return m }(),
 		"multipart/report": func() InboundMessage {
 			m := base()
 			m.ContentType = "multipart/report; report-type=delivery-status"
@@ -130,5 +131,26 @@ func TestCheckAttachments(t *testing.T) {
 	inl := InboundMessage{Inline: []Attachment{att("a.png", int(l.MaxInlineBytes)/2+1), att("b.png", int(l.MaxInlineBytes)/2+1)}}
 	if d := CheckAttachments(l, inl); d.Disposition != Held || d.Reason != "inline_too_large" {
 		t.Errorf("inline: %+v", d)
+	}
+}
+
+func TestLooksAutomatic(t *testing.T) {
+	subj := func(s string) InboundMessage { return InboundMessage{Subject: s} }
+	for _, s := range []string{
+		"Automatic reply: Allotment gate code", "  AUTOMATIC REPLY: Re: rota", "Out of Office: back Monday",
+		"Out of office autoreply", "Undeliverable: Water butts", "Delivery Status Notification (Failure)",
+		"Mail delivery failed: returning message to sender", "Autoreply: thanks for your email",
+	} {
+		if !LooksAutomatic(subj(s)) {
+			t.Errorf("%q: want automatic", s)
+		}
+	}
+	for _, s := range []string{
+		"", "Water butts", "Re: Out of office rota for the shed", "Re: Automatic reply: odd", "Is the automatic reply working?",
+		"Delivery of the manure", "Our out of office day",
+	} {
+		if LooksAutomatic(subj(s)) {
+			t.Errorf("%q: a person wrote this", s)
+		}
 	}
 }

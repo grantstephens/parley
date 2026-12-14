@@ -1300,6 +1300,7 @@ var holdReasons = map[string]string{
 	"non_member": "not a member", "auth_failed": "sender not verified", "not_permitted": "not allowed to post",
 	"rate_limited": "too many posts", "first_posts": "new member's first posts", "attachment_too_large": "attachment too big",
 	"blocked_attachment_type": "blocked file type", "inline_too_large": "images too big", "ambiguous_from": "unclear sender",
+	"looks_automatic": "looks like an automatic reply",
 }
 
 func (s *site) moderationPage(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {

@@ -133,6 +133,10 @@ func (p *Pipeline) Ingest(ctx context.Context, in InboundMessage) (IngestResult,
 	if att := CheckAttachments(l, in); dec.Disposition == Accepted {
 		dec = att
 	}
+	// An autoresponder that sent no automation header: a person decides.
+	if dec.Disposition == Accepted && LooksAutomatic(in) {
+		dec = Decision{Held, "looks_automatic"}
+	}
 	var senderID int64
 	if sub != nil {
 		senderID = sub.Member.ID

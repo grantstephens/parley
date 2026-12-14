@@ -39,7 +39,7 @@ func IsLoop(l List, in InboundMessage) bool {
 	}
 	for _, v := range headerValues(in.Headers, "Precedence") {
 		switch strings.ToLower(strings.TrimSpace(v)) {
-		case "bulk", "junk", "list":
+		case "bulk", "junk", "list", "auto_reply":
 			return true
 		}
 	}
@@ -65,6 +65,30 @@ func IsLoop(l List, in InboundMessage) bool {
 			v = strings.TrimSuffix(v[i+1:], ">")
 		}
 		if strings.EqualFold(strings.TrimSpace(v), id) {
+			return true
+		}
+	}
+	return false
+}
+
+// automaticSubjects are how responders that send no automation header still
+// announce themselves, in their usual wording (English only: Outlook localises
+// its own). A subject is matched at the start, so a person's "Re: Out of office
+// rota" is not caught.
+var automaticSubjects = []string{
+	"automatic reply:", "automatic response:", "auto reply:", "auto-reply:", "autoreply:", "auto response:",
+	"out of office:", "out of office autoreply", "out-of-office:", "out of the office:",
+	"undeliverable:", "undelivered mail returned to sender", "delivery status notification",
+	"mail delivery failed", "mail delivery system", "returned mail:",
+}
+
+// LooksAutomatic reports a message whose subject reads like an automatic reply
+// or a delivery failure. It is only a guess from wording, so a post it matches
+// is held for a moderator and not dropped.
+func LooksAutomatic(in InboundMessage) bool {
+	subj := strings.ToLower(strings.TrimSpace(in.Subject))
+	for _, p := range automaticSubjects {
+		if strings.HasPrefix(subj, p) {
 			return true
 		}
 	}

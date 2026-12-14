@@ -4,6 +4,10 @@ All notable changes to Parley are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Fixed
+
+- **Auto-replies without an automation header no longer post to the group.** Some responders (older Outlook and Exchange setups, ticketing systems, cheap vacation tools) mark nothing, so Parley could not tell them from a person. A post whose subject starts with "Automatic reply:", "Out of Office:", "Undeliverable:" and similar is now held for a moderator ("looks like an automatic reply") instead of posting; releasing it posts it. It is held, not dropped, because a subject is only a guess. Mail that carries `Precedence: auto_reply` is now dropped with the other automatic mail.
+
 ## [0.6.1] - 2026-12-14
 
 ### Security

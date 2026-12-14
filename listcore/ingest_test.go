@@ -204,6 +204,25 @@ func TestIngestDuplicateMessageIDIsIgnored(t *testing.T) {
 	}
 }
 
+// A responder that sends no automation header is held for a moderator, not
+// posted to the group and not silently lost; releasing it posts it.
+func TestIngestAutomaticSubjectIsHeldNotPosted(t *testing.T) {
+	f := newFx(t)
+	m := f.msg("jane@members.example.org", "<ooo@x>")
+	m.Subject = "Automatic reply: Allotment gate code"
+	r := f.ingest(m)
+	if r.Disposition != listcore.Held || r.Reason != "looks_automatic" || r.MessageID == 0 {
+		t.Fatalf("%+v", r)
+	}
+	mod, _ := f.moderator()
+	if err := mod.Approve(f.ctx, f.list.ID, r.MessageID); err != nil {
+		t.Fatalf("a moderator could not release it: %v", err)
+	}
+	if r := f.ingest(f.msg("jane@members.example.org", "<real@x>")); r.Disposition != listcore.Accepted {
+		t.Fatalf("an ordinary post was held: %+v", r)
+	}
+}
+
 func TestIngestLoopIsDropped(t *testing.T) {
 	f := newFx(t)
 	hdr := func(n, v string) listcore.InboundMessage {
