@@ -4,6 +4,8 @@ All notable changes to Parley are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-14
+
 ### Fixed
 
 - **The Email setup check no longer calls a correct Resend domain wrong.** Resend's newer domains run on its own mail servers rather than Amazon SES: incoming mail goes to `*.forge.rmta.net`, and the `send` name is a CNAME there, so its SPF is a list of addresses with no `include:amazonses.com`. Parley only knew the SES setup, so these showed an MX warning and a failed SPF check. Both kinds of domain now pass, and the fix text says which record to publish for each.
@@ -154,7 +156,10 @@ First tagged release, a pre-release: everything planned for version 1 was built 
 
 The database schema is version 1; there are no migrations yet.
 
-[Unreleased]: https://github.com/grantstephens/parley/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/grantstephens/parley/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/grantstephens/parley/compare/v0.6.0...v0.6.1
+[0.6.0]: https://github.com/grantstephens/parley/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/grantstephens/parley/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/grantstephens/parley/compare/v0.3.5...v0.4.0
 [0.3.5]: https://github.com/grantstephens/parley/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/grantstephens/parley/compare/v0.3.3...v0.3.4

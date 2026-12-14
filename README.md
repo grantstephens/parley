@@ -27,10 +27,10 @@ Privacy-first defaults throughout: addresses hidden, remote images blocked, memb
 
 ## Run it
 
-The image is published to GitHub Container Registry when a version tag is pushed (the latest is `v0.6.0`):
+The image is published to GitHub Container Registry when a version tag is pushed (the latest is `v0.6.1`):
 
 ```
-docker pull ghcr.io/grantstephens/parley:0.6.0
+docker pull ghcr.io/grantstephens/parley:0.6.1
 ```
 
 Each release also moves the `0.6` and `latest` tags; pin a full version in production. The step-by-step guide, from an empty server to a working list, is at <https://parley.hub13.xyz/self-hosting/>.

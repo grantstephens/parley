@@ -86,7 +86,7 @@ Pages are ordinary HTML files; edit them directly. A few things to keep in step:
   blocked.
 - **The status wording is deliberate.** Parley is at v0.6 and has not carried
   real mail yet. Keep the version 0.6 notes honest until that changes. The
-  self-hosting guide pins a release image (`ghcr.io/grantstephens/parley:0.6.0`):
+  self-hosting guide pins a release image (`ghcr.io/grantstephens/parley:0.6.1`):
   bump that version in `self-hosting/index.html` when you cut a newer release.
 
 ## Screenshots
