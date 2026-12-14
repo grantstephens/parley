@@ -6,6 +6,10 @@ All notable changes to Parley are recorded here. The format follows [Keep a Chan
 
 ## [0.6.1] - 2026-12-14
 
+### Security
+
+- Built with Go 1.27.5, which fixes six vulnerabilities in Go's standard library (in `net/http`, `mime/multipart` and `encoding/json`) that Parley's own code paths reach. Upgrade to this release.
+
 ### Fixed
 
 - **The Email setup check no longer calls a correct Resend domain wrong.** Resend's newer domains run on its own mail servers rather than Amazon SES: incoming mail goes to `*.forge.rmta.net`, and the `send` name is a CNAME there, so its SPF is a list of addresses with no `include:amazonses.com`. Parley only knew the SES setup, so these showed an MX warning and a failed SPF check. Both kinds of domain now pass, and the fix text says which record to publish for each.
