@@ -4,6 +4,8 @@ All notable changes to Parley are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-15
+
 ### Added
 
 - **An optional Cloudflare Turnstile check on the sign-up form.** Set `PARLEY_TURNSTILE_SECRET` (and `PARLEY_TURNSTILE_SITEKEY` so the admin's copy-paste form includes the widget) and Parley refuses any sign-up that lacks a token Cloudflare accepts. Unlike the limits below, this stops a bot rather than capping it, and it works however the bot reaches the form, because the check is on the address the form posts to. Off by default; the form works as before without it. A request that fills the hidden field is still answered with "check your email" without asking Cloudflare, and if Cloudflare cannot be reached sign-ups are refused, not let through.
@@ -174,7 +176,8 @@ First tagged release, a pre-release: everything planned for version 1 was built 
 
 The database schema is version 1; there are no migrations yet.
 
-[Unreleased]: https://github.com/grantstephens/parley/compare/v0.6.2...HEAD
+[Unreleased]: https://github.com/grantstephens/parley/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/grantstephens/parley/compare/v0.6.2...v0.7.0
 [0.6.2]: https://github.com/grantstephens/parley/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/grantstephens/parley/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/grantstephens/parley/compare/v0.5.0...v0.6.0
