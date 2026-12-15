@@ -145,8 +145,27 @@ Never put these in a file that is committed. Use the environment, or Docker secr
 | Posts to the list address are not arriving at all | Resend's Webhooks page (are deliveries succeeding?), Email setup's webhook line, and Resend's Emails page for received mail. Cloudflare bot rules can block `POST /webhooks/resend` |
 | A new member got nothing | Their delivery mode: new members default to the daily digest, which goes out once a day. Members, ⋯ menu, **Gets email** |
 | "This list isn't taking sign-ups" on the form | Settings: the join policy is invite only, or the privacy notice is empty, or the slug in the form is wrong |
+| Strangers say they got a "Confirm your subscription" email | A bot is filling in the sign-up form with other people's addresses. See "Sign-up form abuse" below |
 | Sign-in links do not arrive | Email setup and the logs; the sign-in limit is 3 per address an hour |
 | Parley will not start | The last log line (`fatal err=…`): a missing `PARLEY_LINK_KEY`, `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET` or `PARLEY_BASE_URL`, or a database from a newer version |
+
+## Sign-up form abuse
+
+A public sign-up form can be filled in by a bot using other people's addresses, so strangers get a confirmation email from your domain. Nobody is added to the list: only a person who presses Confirm joins. But it costs you sending quota and sender reputation.
+
+What Parley does about it, always:
+
+- **Caps.** One confirmation per address per hour and three a day, ten per visitor address an hour, 40 an hour across everything, and 50 a day per list. Past a cap Parley sends nothing and still says "check your email", so the bot learns nothing. The daily cap is deliberately under Resend's free 100 emails a day, which your list mail shares.
+- **A hidden field** that people never fill and bots do; those requests are ignored.
+- **An alert.** The first time a cap is hit, every owner of the list gets an email, and then at most one every six hours. A real person signing up while a cap is hit gets no email; tell them to try later.
+- **A log line**, `join: too many confirmations` or `join: confirmation budget for the day is used up`.
+
+What to do while it is happening:
+
+1. Settings: set joining to **Invite only**. The form then shows "isn't taking sign-ups" and sends nothing. Put it back afterwards.
+2. Put a rate limit in front of the form. With Cloudflare: Security, WAF, Rate limiting rules, match `URI Path` contains `/subscribe` and method `POST`, 5 requests per 10 minutes per IP, action Block. A bot can post straight to your Parley address, so a defence on the page that embeds the form does not help; the limit must be on the address the form posts to.
+3. Set `PARLEY_TRUST_PROXY_HEADER` (such as `CF-Connecting-IP` behind Cloudflare). Without it every visitor looks like your proxy, so the per-visitor cap is one shared limit.
+4. In Resend, look at Emails for what went out, and Logs for the requests. Bounces and complaints from strangers hurt your reputation, so watch them for a few days.
 
 If you are stuck, open an issue at <https://github.com/grantstephens/parley/issues> with the version and the relevant log lines (check them for anything private first). For a security problem see `SECURITY.md`.
 

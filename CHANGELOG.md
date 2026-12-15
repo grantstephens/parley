@@ -4,6 +4,10 @@ All notable changes to Parley are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Security
+
+- **The public sign-up form is harder to use as a mail cannon.** A bot can fill the form with other people's addresses, so strangers get a confirmation email from your domain (nothing joins the list, but it costs sending quota and reputation). Each address now gets one confirmation an hour and three a day (it was three an hour), the whole instance sends at most 40 an hour, and each list at most 50 a day (it was 100, which on Resend's free plan was the entire day's sending). The first time a cap is hit, the list's owners are emailed, then at most once every six hours, so you hear about it before a stranger does. The operations guide has a new "Sign-up form abuse" section.
+
 ## [0.6.2] - 2026-12-14
 
 ### Fixed

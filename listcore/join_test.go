@@ -194,21 +194,29 @@ func TestInvalidAddressAndMissingConsent(t *testing.T) {
 	}
 }
 
-func TestPerAddressLimitThreeAnHour(t *testing.T) {
+// One victim must not be mailed over and over: one an hour, three a day.
+func TestPerAddressLimitOneAnHourThreeADay(t *testing.T) {
 	f := newJfx(t, listcore.JoinOpen, "notice")
 	for i := 0; i < 5; i++ {
-		*f.now = f.now.Add(time.Second) // a repeat in the same second is the same request and is deduplicated
+		*f.now = f.now.Add(time.Second)
 		if r := f.join("sam@example.org"); r != listcore.JoinCheckEmail {
 			t.Fatalf("result = %v", r)
 		}
 	}
-	if len(f.fk.Sent()) != 3 {
-		t.Fatalf("sent %d, want 3", len(f.fk.Sent()))
+	if len(f.fk.Sent()) != 1 {
+		t.Fatalf("sent %d, want 1", len(f.fk.Sent()))
 	}
-	*f.now = f.now.Add(61 * time.Minute)
+	for i := 0; i < 4; i++ {
+		*f.now = f.now.Add(61 * time.Minute)
+		f.join("sam@example.org")
+	}
+	if len(f.fk.Sent()) != 3 {
+		t.Fatalf("sent %d in a day, want 3", len(f.fk.Sent()))
+	}
+	*f.now = f.now.Add(25 * time.Hour)
 	f.join("sam@example.org")
 	if len(f.fk.Sent()) != 4 {
-		t.Errorf("after the hour: sent %d", len(f.fk.Sent()))
+		t.Errorf("next day: sent %d, want 4", len(f.fk.Sent()))
 	}
 }
 
@@ -222,20 +230,68 @@ func TestPerIPLimitTenAnHour(t *testing.T) {
 	}
 }
 
-func TestListBudgetHundredADay(t *testing.T) {
-	f := newJfx(t, listcore.JoinOpen, "notice")
-	for i := 0; i < 130; i++ {
-		r := f.j.RequestJoin(f.ctx, listcore.JoinRequest{Slug: f.list.Slug, Email: fmt.Sprintf("p%d@example.org", i), Consent: true, ClientIP: fmt.Sprintf("10.1.%d.%d", i/200, i%200)})
-		if r != listcore.JoinCheckEmail {
-			t.Fatalf("%d: result = %v", i, r)
+func flood(f *jfx, n int) {
+	for i := 0; i < n; i++ {
+		f.j.RequestJoin(f.ctx, listcore.JoinRequest{Slug: f.list.Slug, Email: fmt.Sprintf("p%d@example.org", i), Consent: true, ClientIP: fmt.Sprintf("10.1.%d.%d", i/200, i%200)})
+	}
+}
+
+func (f *jfx) owner() {
+	f.t.Helper()
+	if _, err := f.st.AddMember(f.ctx, f.list.ID, listcore.Member{Email: "owner@example.org", DisplayName: "Olive"}, listcore.RoleOwner, listcore.ModeAll); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *jfx) mailsTo(addr string) (n int) {
+	for _, m := range f.fk.Sent() {
+		if m.To.Address == addr {
+			n++
 		}
 	}
-	if len(f.fk.Sent()) != 100 {
-		t.Fatalf("sent %d, want 100", len(f.fk.Sent()))
+	return n
+}
+
+// A bot posting distinct addresses from distinct IPs is bounded by the hourly
+// total, then the list's daily budget, and the owners are told once.
+func TestSignupFloodIsCappedAndOwnersAreToldOnce(t *testing.T) {
+	f := newJfx(t, listcore.JoinOpen, "notice")
+	f.owner()
+	flood(f, 200)
+	confirms := len(f.fk.Sent()) - f.mailsTo("owner@example.org")
+	if confirms != 40 {
+		t.Fatalf("confirmations sent = %d, want the hourly cap of 40", confirms)
+	}
+	if got := f.mailsTo("owner@example.org"); got != 1 {
+		t.Fatalf("owner alerts = %d, want exactly 1", got)
+	}
+	*f.now = f.now.Add(61 * time.Minute)
+	flood(f, 200)
+	if got := f.mailsTo("owner@example.org"); got != 1 {
+		t.Fatalf("a second alert inside the alert interval: %d", got)
+	}
+	*f.now = f.now.Add(7 * time.Hour)
+	flood(f, 5)
+	f.join("late@example.org")
+	if got := f.mailsTo("owner@example.org"); got != 2 {
+		t.Fatalf("owner alerts after the interval = %d, want 2", got)
+	}
+}
+
+func TestListBudgetFiftyADay(t *testing.T) {
+	f := newJfx(t, listcore.JoinOpen, "notice")
+	for h := 0; h < 3; h++ {
+		for i := 0; i < 30; i++ {
+			f.j.RequestJoin(f.ctx, listcore.JoinRequest{Slug: f.list.Slug, Email: fmt.Sprintf("h%dp%d@example.org", h, i), Consent: true, ClientIP: fmt.Sprintf("10.2.%d.%d", h, i)})
+		}
+		*f.now = f.now.Add(61 * time.Minute)
+	}
+	if len(f.fk.Sent()) != 50 {
+		t.Fatalf("sent %d, want the daily budget of 50", len(f.fk.Sent()))
 	}
 	*f.now = f.now.Add(25 * time.Hour)
 	f.join("later@example.org")
-	if len(f.fk.Sent()) != 101 {
+	if len(f.fk.Sent()) != 51 {
 		t.Errorf("next day: sent %d", len(f.fk.Sent()))
 	}
 }

@@ -24,9 +24,15 @@ const (
 	maxNameLen    = 100
 	maxOriginLen  = 200
 
-	perIPPerHour      = 10
-	perAddressPerHour = 3
-	perListPerDay     = 100
+	// A bot filling the public form with other people's addresses makes us mail
+	// strangers. These caps bound that: per visitor, per victim, and in total.
+	// The daily total also has to leave room for the list's own mail on a free
+	// Resend plan (100 emails a day).
+	perIPPerHour       = 10
+	perAddressPerHour  = 1
+	perAddressPerDay   = 3
+	perInstancePerHour = 40
+	perListPerDay      = 50
 )
 
 type JoinResult int
@@ -170,7 +176,7 @@ func (j *Joiner) RequestJoin(ctx context.Context, r JoinRequest) JoinResult {
 		return JoinCheckEmail
 	}
 	key := strings.ToLower(email)
-	if !j.Limiter.Allow("addr:"+key, perAddressPerHour, time.Hour) {
+	if !j.Limiter.Allow("addr:"+key, perAddressPerHour, time.Hour) || !j.Limiter.Allow("addr-day:"+key, perAddressPerDay, 24*time.Hour) {
 		return JoinCheckEmail
 	}
 	if sub, err := j.Store.Subscriber(ctx, l.ID, email); err == nil && sub.Sub.Status == StatusActive {
@@ -182,8 +188,14 @@ func (j *Joiner) RequestJoin(ctx context.Context, r JoinRequest) JoinResult {
 	if sup, err := j.Store.IsSuppressed(ctx, email); err != nil || sup {
 		return JoinCheckEmail
 	}
+	if !j.Limiter.Allow("join-all", perInstancePerHour, time.Hour) {
+		j.warn("join: too many confirmations in the last hour, ignoring sign-ups for now", "list", l.Slug)
+		j.floodAlert(ctx, l)
+		return JoinCheckEmail
+	}
 	if !j.Limiter.Allow(fmt.Sprintf("list:%d", l.ID), perListPerDay, 24*time.Hour) {
 		j.warn("join: confirmation budget for the day is used up", "list", l.Slug)
+		j.floodAlert(ctx, l)
 		return JoinCheckEmail
 	}
 	origin := r.Origin
@@ -215,6 +227,71 @@ func (j *Joiner) RequestJoin(ctx context.Context, r JoinRequest) JoinResult {
 		send(bg)
 	}()
 	return JoinCheckEmail
+}
+
+func floodAlertKey(l List) string { return "join_flood_alert_at:" + l.Slug }
+
+// floodAlert tells a list's owners that the sign-up caps were hit, so a bot
+// filling the form is noticed by them and not by the strangers it mailed. It
+// sends at most one alert every DeliveryAlertInterval per list, in the
+// background, and never fails the visitor's request.
+func (j *Joiner) floodAlert(ctx context.Context, l List) {
+	now := j.now()
+	last, err := j.Store.InstanceTime(ctx, floodAlertKey(l))
+	if err != nil || (!last.IsZero() && now.Sub(last) < DeliveryAlertInterval) {
+		return
+	}
+	subs, err := j.Store.ActiveSubscribers(ctx, l.ID)
+	if err != nil {
+		j.warn("join: could not look up owners for the flood alert", "err", err)
+		return
+	}
+	var msgs []OutboundMessage
+	for _, s := range subs {
+		if s.Sub.Role == RoleOwner {
+			msgs = append(msgs, j.floodAlertMail(l, s.Member, now))
+		}
+	}
+	if len(msgs) == 0 {
+		return
+	}
+	// Record it first: the next hundred requests in this flood must not each
+	// look it up again.
+	if err := j.Store.SetInstanceTime(ctx, floodAlertKey(l), now); err != nil {
+		return
+	}
+	send := func(ctx context.Context) {
+		for _, r := range j.Sender.SendBatch(ctx, msgs) {
+			if r.Err != nil {
+				j.warn("join: flood alert failed", "list", l.Slug, "err", r.Err.Error())
+			}
+		}
+	}
+	if !j.Async {
+		send(ctx)
+		return
+	}
+	j.wg.Add(1)
+	go func() {
+		defer j.wg.Done()
+		bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		send(bg)
+	}()
+}
+
+func (j *Joiner) floodAlertMail(l List, to Member, now time.Time) OutboundMessage {
+	id := fmt.Sprintf("floodalert-%d-%d-%d", l.ID, to.ID, now.Unix()/int64(DeliveryAlertInterval/time.Second))
+	var b strings.Builder
+	fmt.Fprintf(&b, "The sign-up form for %s is getting far more requests than normal, and Parley has started ignoring new ones.\n\n", flatten(l.Name))
+	b.WriteString("That is almost always a bot filling the form in with other people's addresses, so that each of them gets a confirmation email from you. Nothing is added to the list until someone presses Confirm, so no one has been signed up. Until the limits clear, new requests send no email, and a real person who tries in this time will not get theirs. Ask them to try again later.\n\n")
+	b.WriteString("Parley allows each address one confirmation an hour and three a day, and caps the total, so the damage is bounded. To stop it at the source, put a rate limit or a challenge in front of the form: for example a Cloudflare rate limiting rule on POST /lists/*/subscribe, or switch joining to invite only for now in Settings.\n\n")
+	fmt.Fprintf(&b, "You get at most one of these every %d hours.\n\n-- \nPowered by parley: %s\n", int(DeliveryAlertInterval/time.Hour), ProductURL)
+	return OutboundMessage{
+		ID: id, To: mail.Address{Address: to.Email}, From: mail.Address{Name: flatten(l.Name), Address: l.Address},
+		Subject: "Lots of sign-up requests: " + flatten(l.Name), MessageID: "<" + id + "@" + l.Domain() + ">",
+		Text: b.String(), Headers: []Header{{Name: "Auto-Submitted", Value: "auto-generated"}, {Name: "X-Auto-Response-Suppress", Value: "OOF, AutoReply"}},
+	}
 }
 
 func (j *Joiner) confirmationMail(l List, email, token string, iat time.Time) OutboundMessage {
