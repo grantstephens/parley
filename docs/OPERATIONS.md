@@ -157,6 +157,7 @@ What Parley does about it, always:
 
 - **Caps.** One confirmation per address per hour and three a day, ten per visitor address an hour, 40 an hour across everything, and 50 a day per list. Past a cap Parley sends nothing and still says "check your email", so the bot learns nothing. The daily cap is deliberately under Resend's free 100 emails a day, which your list mail shares.
 - **A hidden field** that people never fill and bots do; those requests are ignored.
+- **Turnstile, if you turn it on.** Set `PARLEY_TURNSTILE_SECRET` and add the widget to the form (see "The sign-up form" in the README). Parley then refuses any request without a token Cloudflare accepts, so a script posting straight to the address gets nothing. This is the one defence that stops a bot, rather than capping it, and it is worth turning on for any public form. A log line, `sign-up: turnstile check failed`, appears when Cloudflare cannot be reached or the secret is wrong.
 - **An alert.** The first time a cap is hit, every owner of the list gets an email, and then at most one every six hours. A real person signing up while a cap is hit gets no email; tell them to try later.
 - **A log line**, `join: too many confirmations` or `join: confirmation budget for the day is used up`.
 

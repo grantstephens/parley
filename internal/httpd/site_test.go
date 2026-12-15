@@ -31,6 +31,11 @@ type sfx struct {
 
 func newSfx(t *testing.T, policy listcore.JoinPolicy, trust string) *sfx {
 	t.Helper()
+	return newSfxWith(t, policy, trust, nil)
+}
+
+func newSfxWith(t *testing.T, policy listcore.JoinPolicy, trust string, ts *Turnstile) *sfx {
+	t.Helper()
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return now }
 	st, err := sqlite.Open(filepath.Join(t.TempDir(), "s.db"), clock)
@@ -47,7 +52,7 @@ func newSfx(t *testing.T, policy listcore.JoinPolicy, trust string) *sfx {
 	}
 	fk := fake.New()
 	j := &listcore.Joiner{Store: st, Sender: fk, Signer: signer, Limiter: listcore.NewLimiter(clock), Now: clock, BaseURL: "https://lists.example.org"}
-	h, err := NewSite(Site{J: j, TrustHeader: trust})
+	h, err := NewSite(Site{J: j, TrustHeader: trust, Turnstile: ts})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -27,7 +27,12 @@ type Site struct {
 	// the admin (PARLEY_ACCENT). It reaches the browser through
 	// /static/theme.css, because the CSP allows no inline styles.
 	Accent string
-	Log    *slog.Logger
+	// Turnstile, when set, makes the sign-up form prove its visitor is a person
+	// (PARLEY_TURNSTILE_SECRET). TurnstileSiteKey is the public half, used only
+	// to fill in the embed snippet shown in the admin.
+	Turnstile        *Turnstile
+	TurnstileSiteKey string
+	Log              *slog.Logger
 	// App, when set, adds sign-in, the member area, the archive and the admin.
 	App *App
 }
@@ -433,10 +438,23 @@ func (s *site) subscribe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	slug := r.PathValue("slug")
+	ip := clientIP(r, s.TrustHeader)
+	// The hidden field goes first: a bot that fills it is answered like anyone
+	// else, without a lookup, and RequestJoin still ignores it.
+	if s.Turnstile != nil && r.PostFormValue("website") == "" {
+		ok, err := s.Turnstile.Verify(r.Context(), r.PostFormValue(turnstileField), ip)
+		if err != nil {
+			s.logf("sign-up: turnstile check failed", "err", err)
+		}
+		if !ok {
+			s.r.page(w, http.StatusBadRequest, "formerror", Page{Err: "We couldn't check that you're a person. Go back, wait for the tick to appear, and send the form again."})
+			return
+		}
+	}
 	res := s.J.RequestJoin(r.Context(), listcore.JoinRequest{
 		Slug: slug, Email: r.PostFormValue("email"), Name: r.PostFormValue("name"),
 		Consent: r.PostFormValue("consent") != "", Honeypot: r.PostFormValue("website"),
-		Origin: originOf(r), ClientIP: clientIP(r, s.TrustHeader),
+		Origin: originOf(r), ClientIP: ip,
 	})
 	switch res {
 	case listcore.JoinCheckEmail:

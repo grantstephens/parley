@@ -4,6 +4,10 @@ All notable changes to Parley are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- **An optional Cloudflare Turnstile check on the sign-up form.** Set `PARLEY_TURNSTILE_SECRET` (and `PARLEY_TURNSTILE_SITEKEY` so the admin's copy-paste form includes the widget) and Parley refuses any sign-up that lacks a token Cloudflare accepts. Unlike the limits below, this stops a bot rather than capping it, and it works however the bot reaches the form, because the check is on the address the form posts to. Off by default; the form works as before without it. A request that fills the hidden field is still answered with "check your email" without asking Cloudflare, and if Cloudflare cannot be reached sign-ups are refused, not let through.
+
 ### Security
 
 - **The public sign-up form is harder to use as a mail cannon.** A bot can fill the form with other people's addresses, so strangers get a confirmation email from your domain (nothing joins the list, but it costs sending quota and reputation). Each address now gets one confirmation an hour and three a day (it was three an hour), the whole instance sends at most 40 an hour, and each list at most 50 a day (it was 100, which on Resend's free plan was the entire day's sending). The first time a cap is hit, the list's owners are emailed, then at most once every six hours, so you hear about it before a stranger does. The operations guide has a new "Sign-up form abuse" section.

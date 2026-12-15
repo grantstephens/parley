@@ -35,6 +35,12 @@ services:
       # Sign-up limits are per visitor, so without this every visitor looks like the proxy.
       # Safe ONLY because this container is reachable solely through the proxy network.
       PARLEY_TRUST_PROXY_HEADER: CF-Connecting-IP
+      #
+      # Optional: stop bots using the public sign-up form. Create a Cloudflare Turnstile widget for
+      # the site that holds the form, then set its secret here (or PARLEY_TURNSTILE_SECRET_FILE) and
+      # add the widget to the form. PARLEY_TURNSTILE_SITEKEY only fills in the admin's embed snippet.
+      # PARLEY_TURNSTILE_SECRET: ${PARLEY_TURNSTILE_SECRET}
+      # PARLEY_TURNSTILE_SITEKEY: ${PARLEY_TURNSTILE_SITEKEY}
 
     volumes:
       - parley-data:/data       # the SQLite database, plus a daily checked backup in /data/backups

@@ -152,6 +152,31 @@ func TestTrustProxyHeaderIsRead(t *testing.T) {
 	}
 }
 
+func TestTurnstileSettings(t *testing.T) {
+	c, err := loadConfig(baseEnv(nil))
+	if err != nil || c.TurnstileSecret != "" || c.TurnstileSiteKey != "" {
+		t.Fatalf("off by default: %+v %v", c, err)
+	}
+	c, err = loadConfig(baseEnv(map[string]string{"PARLEY_TURNSTILE_SECRET": " 0xSECRET ", "PARLEY_TURNSTILE_SITEKEY": " 0xKEY "}))
+	if err != nil || c.TurnstileSecret != "0xSECRET" || c.TurnstileSiteKey != "0xKEY" {
+		t.Fatalf("%+v %v", c, err)
+	}
+	if _, err := loadConfig(baseEnv(map[string]string{"PARLEY_TURNSTILE_SITEKEY": "0xKEY"})); err == nil {
+		t.Error("a site key without a secret was accepted")
+	}
+	file := filepath.Join(t.TempDir(), "turnstile")
+	if err := os.WriteFile(file, []byte("0xFROMFILE\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err = loadConfig(baseEnv(map[string]string{"PARLEY_TURNSTILE_SECRET_FILE": file}))
+	if err != nil || c.TurnstileSecret != "0xFROMFILE" {
+		t.Fatalf("%+v %v", c, err)
+	}
+	if _, err := loadConfig(baseEnv(map[string]string{"PARLEY_TURNSTILE_SECRET": "a", "PARLEY_TURNSTILE_SECRET_FILE": file})); err == nil {
+		t.Error("both the secret and its file were accepted")
+	}
+}
+
 func TestProxyWarning(t *testing.T) {
 	for _, tc := range []struct {
 		base, header string

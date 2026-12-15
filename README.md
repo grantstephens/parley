@@ -45,7 +45,9 @@ Each release also moves the `0.6` and `latest` tags; pin a full version in produ
 | `PARLEY_LINK_KEY` | Signs the unsubscribe, manage and confirm links: base64, at least 32 bytes (`openssl rand -base64 32`). Required. Keep it: changing it breaks links already in inboxes |
 | `PARLEY_LINK_KEY_PREVIOUS` | The old key while rotating; it verifies old links but never signs |
 | `PARLEY_TRUST_PROXY_HEADER` | Header your one trusted proxy sets to the visitor's address, e.g. `CF-Connecting-IP`. Without it every visitor looks like the proxy and the per-visitor sign-up limit becomes one global limit (the server warns at start) |
-| `*_FILE` variants | `RESEND_API_KEY_FILE`, `RESEND_WEBHOOK_SECRET_FILE`, `PARLEY_LINK_KEY_FILE`, `PARLEY_LINK_KEY_PREVIOUS_FILE` read the secret from a file (Docker/Portainer secrets) |
+| `PARLEY_TURNSTILE_SECRET` | Optional. The secret key of a [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/) widget. When set, the public sign-up form is refused unless it carries a token Cloudflare accepts, which stops bots filling it with other people's addresses. See "The sign-up form" below |
+| `PARLEY_TURNSTILE_SITEKEY` | Optional. The widget's public site key. Only used to fill in the copy-paste form in the admin; the check works without it |
+| `*_FILE` variants | `RESEND_API_KEY_FILE`, `RESEND_WEBHOOK_SECRET_FILE`, `PARLEY_LINK_KEY_FILE`, `PARLEY_LINK_KEY_PREVIOUS_FILE`, `PARLEY_TURNSTILE_SECRET_FILE` read the secret from a file (Docker/Portainer secrets) |
 | `PARLEY_DB` | SQLite path (`/data/parley.db` in the image) |
 | `PARLEY_ADDR` | Listen address (`0.0.0.0:8080` in the image) |
 | `PARLEY_OWNER_EMAIL` | Who owns the first list. On first start, when the database has no list, Parley creates one (slug `parley`, named "Parley", with the address `list@` plus the host of `PARLEY_BASE_URL`) and makes this address its owner, so you can sign in at once. Recommended; without it nobody can sign in until you add an owner. The list's name, subject prefix and address are then edited under **Settings** |
@@ -93,7 +95,7 @@ Background jobs run inside the server: the outbox every 5 seconds, digests and m
 
 ### The sign-up form
 
-Put this on any static site. It works without JavaScript; `website` is a honeypot that real visitors never fill in, so keep it hidden.
+Put this on any static site. It works without JavaScript unless you turn on the Turnstile check below; `website` is a honeypot that real visitors never fill in, so keep it hidden.
 
 ```html
 <form method="post" action="https://lists.example.org/lists/parley/subscribe">
@@ -107,6 +109,19 @@ Put this on any static site. It works without JavaScript; `website` is a honeypo
 ```
 
 The visitor is sent to a "check your email" page, whether or not the address is already on the list.
+
+**Stopping bots.** A bot can post straight to this address, so a defence has to live here, not on your site. Parley's built-in limits cap the damage (see "Sign-up form abuse" in [`docs/OPERATIONS.md`](docs/OPERATIONS.md)); to stop it at the door, turn on Cloudflare Turnstile:
+
+1. In the Cloudflare dashboard, **Turnstile**, add a widget for the site that holds the form (its hostname, not Parley's). Copy the site key and the secret key.
+2. Set `PARLEY_TURNSTILE_SECRET` on Parley (and, optionally, `PARLEY_TURNSTILE_SITEKEY`), then restart. The admin's copy-paste form now includes the widget.
+3. Add the widget to the form on your site, inside the `<form>`, and load Cloudflare's script. The form needs JavaScript from then on:
+
+```html
+<div class="cf-turnstile" data-sitekey="YOUR_SITE_KEY"></div>
+<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+```
+
+If your site sends a content security policy, allow `https://challenges.cloudflare.com` in `script-src` and `frame-src`. A request without a valid token gets "We couldn't check that you're a person" and nothing is sent. A request that fills the hidden `website` field still gets the usual "check your email" answer without Cloudflare being asked. If Cloudflare cannot be reached, sign-ups are refused rather than let through.
 
 ### Cloudflare
 

@@ -36,6 +36,11 @@ type config struct {
 	TrustHeader string
 	// Accent is the optional PARLEY_ACCENT theme colour, normalised to #rrggbb.
 	Accent string
+	// TurnstileSecret turns on the Cloudflare Turnstile check on the public
+	// sign-up form (PARLEY_TURNSTILE_SECRET). TurnstileSiteKey is the widget's
+	// public key (PARLEY_TURNSTILE_SITEKEY), used only for the embed snippet in
+	// the admin.
+	TurnstileSecret, TurnstileSiteKey string
 	// The first list is created on first start when the database has none: its
 	// address comes from PARLEY_BASE_URL's host (list@host) and its owner from
 	// PARLEY_OWNER_EMAIL. Everything else about it is edited in the admin.
@@ -145,6 +150,14 @@ func loadConfig(get func(string) string) (config, error) {
 	c.BackupDir = strings.TrimSpace(get("PARLEY_BACKUP_DIR"))
 	if c.BackupKeep, err = backupKeep(get("PARLEY_BACKUP_KEEP")); err != nil {
 		return c, err
+	}
+	if c.TurnstileSecret, err = secret(get, "PARLEY_TURNSTILE_SECRET"); err != nil {
+		return c, err
+	}
+	c.TurnstileSecret = strings.TrimSpace(c.TurnstileSecret)
+	c.TurnstileSiteKey = strings.TrimSpace(get("PARLEY_TURNSTILE_SITEKEY"))
+	if c.TurnstileSiteKey != "" && c.TurnstileSecret == "" {
+		return c, errors.New("PARLEY_TURNSTILE_SITEKEY is set but PARLEY_TURNSTILE_SECRET is not")
 	}
 	for _, r := range []struct{ name, v string }{{"RESEND_API_KEY", c.APIKey}, {"RESEND_WEBHOOK_SECRET", c.WebhookSecret}, {"PARLEY_BASE_URL", c.BaseURL}} {
 		if r.v == "" {
@@ -336,7 +349,13 @@ func run(log *slog.Logger) error {
 			APIKeySet: c.APIKey != "", WebhookSecretSet: c.WebhookSecret != "",
 			LinkKeySet: len(c.LinkKey) > 0, LinkKeyPreviousSet: len(c.LinkKeyPrevious) > 0},
 	}
-	site, err := httpd.NewSite(httpd.Site{J: joiner, TrustHeader: c.TrustHeader, Log: log, App: app, Accent: c.Accent})
+	var turnstile *httpd.Turnstile
+	if c.TurnstileSecret != "" {
+		turnstile = &httpd.Turnstile{Secret: c.TurnstileSecret}
+		log.Info("the sign-up form needs a Cloudflare Turnstile check")
+	}
+	site, err := httpd.NewSite(httpd.Site{J: joiner, TrustHeader: c.TrustHeader, Log: log, App: app, Accent: c.Accent,
+		Turnstile: turnstile, TurnstileSiteKey: c.TurnstileSiteKey})
 	if err != nil {
 		return err
 	}
