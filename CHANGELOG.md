@@ -4,6 +4,12 @@ All notable changes to Parley are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Fixed
+
+- A digest member could miss a post for good: approving an older held post after the digest hour moved them past newer posts still waiting for the next digest.
+- A digest member who left and joined again was sent everything posted while they were away.
+- Imported digest members could miss posts if the list had held or rejected posts.
+
 ## [0.8.0] - 2026-12-24
 
 ### Added
