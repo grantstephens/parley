@@ -110,7 +110,7 @@ PARLEY_OWNER_EMAIL=you@example.org</code></pre>
   -p 127.0.0.1:8080:8080 \\
   -v parley-data:/data \\
   --env-file parley.env \\
-  ghcr.io/grantstephens/parley:0.7.0</code></pre>
+  ghcr.io/grantstephens/parley:0.8.0</code></pre>
 <p class="measure">The image is built for <code>amd64</code> and <code>arm64</code> and published to GitHub Container Registry for each release (see the <a href="%(repo)s/releases" rel="noopener">releases</a>). It runs as an unprivileged user in a minimal base image with no shell, keeps the database in <code>/data</code>, and checks its own health. <code>-p 127.0.0.1:8080:8080</code> exposes it only to the machine, so your reverse proxy is the one way in.</p>
 <p class="measure">Prefer to build it yourself? Clone <a href="%(repo)s" rel="noopener">the repository</a> and run <code>docker build -t parley:local .</code>, then use <code>parley:local</code> in place of the image name.</p>
 <p class="measure">Check it is alive: <code>curl -i http://127.0.0.1:8080/healthz</code> should return <code>200 OK</code>. The repository also has a <a href="%(repo)s/blob/main/deploy/compose.example.yml" rel="noopener">Docker Compose example</a> with a hardened setup for Portainer or <code>docker compose</code>.</p>

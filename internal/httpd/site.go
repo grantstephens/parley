@@ -32,7 +32,13 @@ type Site struct {
 	// to fill in the embed snippet shown in the admin.
 	Turnstile        *Turnstile
 	TurnstileSiteKey string
-	Log              *slog.Logger
+	// TurnstileScriptURL is the widget script the embed snippet loads; empty
+	// means Cloudflare's.
+	TurnstileScriptURL string
+	// Shadow, when set, checks sign-ups beside Turnstile without ever changing
+	// the answer.
+	Shadow *Shadow
+	Log    *slog.Logger
 	// App, when set, adds sign-in, the member area, the archive and the admin.
 	App *App
 }
@@ -48,6 +54,9 @@ func NewSite(s Site) (http.Handler, error) {
 		return nil, err
 	}
 	h := &site{Site: s, r: r}
+	if s.Shadow != nil {
+		s.J.OnConfirmed = s.Shadow.confirmed
+	}
 	r.instance = h.instanceLook
 	r.theme = h.themeLook
 	r.brand = h.brandLook
@@ -441,6 +450,10 @@ func (s *site) subscribe(w http.ResponseWriter, r *http.Request) {
 	ip := clientIP(r, s.TrustHeader)
 	// The hidden field goes first: a bot that fills it is answered like anyone
 	// else, without a lookup, and RequestJoin still ignores it.
+	var run string
+	if s.Shadow != nil && r.PostFormValue("website") == "" {
+		run = s.Shadow.check(r.Context(), r.PostFormValue(shadowField))
+	}
 	if s.Turnstile != nil && r.PostFormValue("website") == "" {
 		ok, err := s.Turnstile.Verify(r.Context(), r.PostFormValue(turnstileField), ip)
 		if err != nil {
@@ -454,7 +467,7 @@ func (s *site) subscribe(w http.ResponseWriter, r *http.Request) {
 	res := s.J.RequestJoin(r.Context(), listcore.JoinRequest{
 		Slug: slug, Email: r.PostFormValue("email"), Name: r.PostFormValue("name"),
 		Consent: r.PostFormValue("consent") != "", Honeypot: r.PostFormValue("website"),
-		Origin: originOf(r), ClientIP: ip,
+		Origin: originOf(r), ClientIP: ip, Run: run,
 	})
 	switch res {
 	case listcore.JoinCheckEmail:

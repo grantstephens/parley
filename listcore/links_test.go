@@ -151,3 +151,21 @@ func TestLinksVerifyForTheRightPurposes(t *testing.T) {
 		t.Errorf("manage: %+v %v", c, err)
 	}
 }
+
+// A shadow run id must never make a confirm link too long to open.
+func TestSignDropsRunRatherThanOverflow(t *testing.T) {
+	s, err := NewSigner(bytes.Repeat([]byte{1}, 32), nil, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for n := 400; n < 700; n++ {
+		c := Claims{Purpose: PurposeConfirm, Email: strings.Repeat("a", n)}
+		if _, err := s.Verify(s.Sign(c), PurposeConfirm); err != nil {
+			return // too long even without a run
+		}
+		c.Run = strings.Repeat("r", 64)
+		if _, err := s.Verify(s.Sign(c), PurposeConfirm); err != nil {
+			t.Fatalf("length %d: %v", n, err)
+		}
+	}
+}

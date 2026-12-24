@@ -52,6 +52,8 @@ type JoinRequest struct {
 	Consent           bool
 	Honeypot          string
 	Origin, ClientIP  string
+	// Run is the shadow check's id for this request, if any.
+	Run string
 }
 
 type ConfirmResult int
@@ -93,6 +95,9 @@ type Joiner struct {
 	// not, and that difference in response time reveals who is on the list.
 	// Servers set it; tests leave it off so sends are visible immediately.
 	Async bool
+	// OnConfirmed, when set, is told the Run of a sign-up the first time it is
+	// confirmed. It must not block.
+	OnConfirmed func(run string)
 
 	wg sync.WaitGroup
 }
@@ -203,7 +208,7 @@ func (j *Joiner) RequestJoin(ctx context.Context, r JoinRequest) JoinResult {
 		origin = ""
 	}
 	iat := j.now()
-	tok := j.Signer.Sign(Claims{Purpose: PurposeConfirm, ListID: l.ID, Email: email, Name: cleanName(r.Name), Origin: origin, IssuedAt: iat})
+	tok := j.Signer.Sign(Claims{Purpose: PurposeConfirm, ListID: l.ID, Email: email, Name: cleanName(r.Name), Origin: origin, Run: r.Run, IssuedAt: iat})
 	msg := j.confirmationMail(l, email, tok, iat)
 	send := func(ctx context.Context) {
 		res := j.Sender.SendBatch(ctx, []OutboundMessage{msg})
@@ -348,12 +353,23 @@ func (j *Joiner) Confirm(ctx context.Context, token string) (ConfirmResult, List
 	if err != nil {
 		return 0, List{}, err
 	}
+	report := j.OnConfirmed != nil && c.Run != ""
+	// A second press on a list that approves people answers "pending" again, so
+	// look first to report only once.
+	wasPending := false
+	if report {
+		sub, err := j.Store.Subscriber(ctx, l.ID, c.Email)
+		wasPending = err == nil && sub.Sub.Status == StatusPendingApproval
+	}
 	out, _, err := j.Store.ConfirmJoin(ctx, ConfirmParams{
 		ListID: l.ID, Email: c.Email, Name: c.Name, RequestedAt: c.IssuedAt,
 		Policy: l.JoinPolicy, Origin: c.Origin, NoticeVersion: l.NoticeVersion,
 	})
 	if err != nil {
 		return 0, l, err
+	}
+	if report && !wasPending && (out == JoinActivated || out == JoinPendingApproval) {
+		j.OnConfirmed(c.Run)
 	}
 	switch out {
 	case JoinActivated:

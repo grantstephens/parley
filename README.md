@@ -2,7 +2,7 @@
 
 A self-hostable discussion mailing list for small non-profit groups: members email a list address, everyone subscribed receives it, replies go back to the group. One Go binary, SQLite, and a transactional email provider (Resend) carrying the mail.
 
-> **Status: v0.7, feature-complete for v1 and not yet run live.** Everything in the spec is built: mail pipeline, joining, sign-in, admin, moderation, digests, archive, bounce suppression and a DNS check. It has had no live run against real inboxes: see [`docs/LIVE-RUN.md`](docs/LIVE-RUN.md) before trusting it with a real list.
+> **Status: v0.8, feature-complete for v1 and not yet run live.** Everything in the spec is built: mail pipeline, joining, sign-in, admin, moderation, digests, archive, bounce suppression and a DNS check. It has had no live run against real inboxes: see [`docs/LIVE-RUN.md`](docs/LIVE-RUN.md) before trusting it with a real list.
 
 ## What it does today
 
@@ -27,10 +27,10 @@ Privacy-first defaults throughout: addresses hidden, remote images blocked, memb
 
 ## Run it
 
-The image is published to GitHub Container Registry when a version tag is pushed (the latest is `v0.7.0`):
+The image is published to GitHub Container Registry when a version tag is pushed (the latest is `v0.8.0`):
 
 ```
-docker pull ghcr.io/grantstephens/parley:0.7.0
+docker pull ghcr.io/grantstephens/parley:0.8.0
 ```
 
 Each release also moves the `0.7` and `latest` tags; pin a full version in production. The step-by-step guide, from an empty server to a working list, is at <https://parley.hub13.xyz/self-hosting/>.
@@ -47,7 +47,9 @@ Each release also moves the `0.7` and `latest` tags; pin a full version in produ
 | `PARLEY_TRUST_PROXY_HEADER` | Header your one trusted proxy sets to the visitor's address, e.g. `CF-Connecting-IP`. Without it every visitor looks like the proxy and the per-visitor sign-up limit becomes one global limit (the server warns at start) |
 | `PARLEY_TURNSTILE_SECRET` | Optional. The secret key of a [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/) widget. When set, the public sign-up form is refused unless it carries a token Cloudflare accepts, which stops bots filling it with other people's addresses. See "The sign-up form" below |
 | `PARLEY_TURNSTILE_SITEKEY` | Optional. The widget's public site key. Only used to fill in the copy-paste form in the admin; the check works without it |
-| `*_FILE` variants | `RESEND_API_KEY_FILE`, `RESEND_WEBHOOK_SECRET_FILE`, `PARLEY_LINK_KEY_FILE`, `PARLEY_LINK_KEY_PREVIOUS_FILE`, `PARLEY_TURNSTILE_SECRET_FILE` read the secret from a file (Docker/Portainer secrets) |
+| `PARLEY_TURNSTILE_VERIFY_URL`, `PARLEY_TURNSTILE_SCRIPT_URL` | Optional. Use a Turnstile-compatible service instead of Cloudflare: where Parley checks tokens, and the script the copy-paste form loads. Defaults are Cloudflare's |
+| `PARLEY_SHADOW_URL`, `PARLEY_SHADOW_SITEKEY`, `PARLEY_SHADOW_SECRET` | Optional, all three or none. A second checker tried out beside Turnstile, which never changes what a visitor sees. See "The sign-up form" below |
+| `*_FILE` variants | `RESEND_API_KEY_FILE`, `RESEND_WEBHOOK_SECRET_FILE`, `PARLEY_LINK_KEY_FILE`, `PARLEY_LINK_KEY_PREVIOUS_FILE`, `PARLEY_TURNSTILE_SECRET_FILE`, `PARLEY_SHADOW_SECRET_FILE` read the secret from a file (Docker/Portainer secrets) |
 | `PARLEY_DB` | SQLite path (`/data/parley.db` in the image) |
 | `PARLEY_ADDR` | Listen address (`0.0.0.0:8080` in the image) |
 | `PARLEY_OWNER_EMAIL` | Who owns the first list. On first start, when the database has no list, Parley creates one (slug `parley`, named "Parley", with the address `list@` plus the host of `PARLEY_BASE_URL`) and makes this address its owner, so you can sign in at once. Recommended; without it nobody can sign in until you add an owner. The list's name, subject prefix and address are then edited under **Settings** |
@@ -122,6 +124,8 @@ The visitor is sent to a "check your email" page, whether or not the address is 
 ```
 
 If your site sends a content security policy, allow `https://challenges.cloudflare.com` in `script-src` and `frame-src`. A request without a valid token gets "We couldn't check that you're a person" and nothing is sent. A request that fills the hidden `website` field still gets the usual "check your email" answer without Cloudflare being asked. If Cloudflare cannot be reached, sign-ups are refused rather than let through.
+
+**Trying another checker in shadow.** To see how detomate would have judged your sign-ups without trusting it yet, set `PARLEY_SHADOW_URL` (the service's base address), `PARLEY_SHADOW_SITEKEY` and `PARLEY_SHADOW_SECRET`, and add the two lines the admin's copy-paste form now shows (a `<div class="detomate">` inside the form and its script after it; allow the service's origin in your content security policy's `script-src` and `frame-src`). Parley sends it each sign-up's token, waits at most 1.5 seconds, and ignores whatever it answers: nothing is refused or changed by it. When someone confirms, Parley tells it that sign-up was a real person. No email address, name or visitor IP address is sent.
 
 ### Cloudflare
 

@@ -4,6 +4,13 @@ All notable changes to Parley are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-24
+
+### Added
+
+- **Try another bot check beside Turnstile.** Set `PARLEY_SHADOW_URL`, `PARLEY_SHADOW_SITEKEY` and `PARLEY_SHADOW_SECRET` (or `_FILE`) to send each sign-up's token to a Turnstile-compatible service in shadow and tell it which sign-ups were confirmed. It never changes what a visitor sees, and if it is slow or down sign-ups carry on. The admin's copy-paste form adds its widget.
+- `PARLEY_TURNSTILE_VERIFY_URL` and `PARLEY_TURNSTILE_SCRIPT_URL` point the Turnstile check at a compatible service instead of Cloudflare.
+
 ## [0.7.0] - 2026-12-15
 
 ### Added
@@ -176,7 +183,8 @@ First tagged release, a pre-release: everything planned for version 1 was built 
 
 The database schema is version 1; there are no migrations yet.
 
-[Unreleased]: https://github.com/grantstephens/parley/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/grantstephens/parley/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/grantstephens/parley/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/grantstephens/parley/compare/v0.6.2...v0.7.0
 [0.6.2]: https://github.com/grantstephens/parley/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/grantstephens/parley/compare/v0.6.0...v0.6.1

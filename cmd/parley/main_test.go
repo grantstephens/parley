@@ -235,3 +235,25 @@ func TestFirstListConfigComesFromTheBaseURLAndTheOwner(t *testing.T) {
 		}
 	}
 }
+
+func TestShadowSettings(t *testing.T) {
+	all := map[string]string{"PARLEY_SHADOW_URL": "https://d.example/__shadow/", "PARLEY_SHADOW_SITEKEY": "key1", "PARLEY_SHADOW_SECRET": "shh"}
+	c, err := loadConfig(baseEnv(all))
+	if err != nil || c.ShadowURL != "https://d.example/__shadow" || c.ShadowSiteKey != "key1" || c.ShadowSecret != "shh" {
+		t.Fatalf("%+v %v", c, err)
+	}
+	for name := range all {
+		m := map[string]string{}
+		for k, v := range all {
+			if k != name {
+				m[k] = v
+			}
+		}
+		if _, err := loadConfig(baseEnv(m)); err == nil {
+			t.Errorf("accepted without %s", name)
+		}
+	}
+	if _, err := loadConfig(baseEnv(map[string]string{"PARLEY_TURNSTILE_SCRIPT_URL": `https://x/"><script>`})); err == nil {
+		t.Error("accepted a script address that breaks out of the snippet")
+	}
+}

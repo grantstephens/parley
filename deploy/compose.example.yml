@@ -41,6 +41,11 @@ services:
       # add the widget to the form. PARLEY_TURNSTILE_SITEKEY only fills in the admin's embed snippet.
       # PARLEY_TURNSTILE_SECRET: ${PARLEY_TURNSTILE_SECRET}
       # PARLEY_TURNSTILE_SITEKEY: ${PARLEY_TURNSTILE_SITEKEY}
+      # Optional: try a second checker beside it that never refuses anyone (README, "The sign-up form").
+      # All three or none.
+      # PARLEY_SHADOW_URL: ${PARLEY_SHADOW_URL}
+      # PARLEY_SHADOW_SITEKEY: ${PARLEY_SHADOW_SITEKEY}
+      # PARLEY_SHADOW_SECRET: ${PARLEY_SHADOW_SECRET}
 
     volumes:
       - parley-data:/data       # the SQLite database, plus a daily checked backup in /data/backups

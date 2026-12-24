@@ -142,17 +142,17 @@ func TestSignupIsUnchangedWithoutTurnstile(t *testing.T) {
 }
 
 func TestEmbedSnippetCarriesTheWidgetOnlyWhenTurnstileIsOn(t *testing.T) {
-	off := embedSnippet("https://lists.example.org", "club", false, "")
+	off := embedSnippet("https://lists.example.org", "club", false, "", "", nil)
 	if strings.Contains(off, "turnstile") {
 		t.Fatalf("snippet mentions turnstile when it is off:\n%s", off)
 	}
-	on := embedSnippet("https://lists.example.org", "club", true, "0xKEY")
+	on := embedSnippet("https://lists.example.org", "club", true, "0xKEY", "", nil)
 	for _, want := range []string{`class="cf-turnstile" data-sitekey="0xKEY"`, "challenges.cloudflare.com/turnstile/v0/api.js", `action="https://lists.example.org/lists/club/subscribe"`} {
 		if !strings.Contains(on, want) {
 			t.Errorf("snippet lacks %q:\n%s", want, on)
 		}
 	}
-	if !strings.Contains(embedSnippet("https://x", "club", true, ""), "YOUR_TURNSTILE_SITE_KEY") {
+	if !strings.Contains(embedSnippet("https://x", "club", true, "", "", nil), "YOUR_TURNSTILE_SITE_KEY") {
 		t.Error("no placeholder when the site key is not configured")
 	}
 }

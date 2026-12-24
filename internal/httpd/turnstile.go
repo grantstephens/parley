@@ -14,7 +14,10 @@ import (
 // turnstileField is the form field the Turnstile widget adds to the form.
 const turnstileField = "cf-turnstile-response"
 
-const turnstileVerifyURL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
+const (
+	turnstileVerifyURL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
+	turnstileScriptURL = "https://challenges.cloudflare.com/turnstile/v0/api.js"
+)
 
 // Turnstile checks Cloudflare Turnstile tokens on the public sign-up form, so
 // a script cannot fill it with other people's addresses. The check happens
@@ -23,8 +26,8 @@ const turnstileVerifyURL = "https://challenges.cloudflare.com/turnstile/v0/sitev
 type Turnstile struct {
 	// Secret is the widget's secret key (PARLEY_TURNSTILE_SECRET).
 	Secret string
-	// VerifyURL and Client default to Cloudflare's endpoint and a client with a
-	// short timeout; tests replace them.
+	// VerifyURL (PARLEY_TURNSTILE_VERIFY_URL) and Client default to Cloudflare's
+	// endpoint and a client with a short timeout.
 	VerifyURL string
 	Client    *http.Client
 }

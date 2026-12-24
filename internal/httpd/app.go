@@ -1491,32 +1491,37 @@ func (s *site) settingsView(l, saved listcore.List) settingsView {
 	v.Weekdays = pick(strconv.Itoa(l.DigestWeekday), "1", "Monday", "2", "Tuesday", "3", "Wednesday", "4", "Thursday", "5", "Friday", "6", "Saturday", "0", "Sunday")
 	v.Images = pick(string(l.RemoteImages), "block", "Blocked (recommended)", "allow", "Allowed")
 	base := strings.TrimRight(s.App.BaseURL, "/")
-	v.Snippet = embedSnippet(base, l.Slug, s.Turnstile != nil, s.TurnstileSiteKey)
+	v.Snippet = embedSnippet(base, l.Slug, s.Turnstile != nil, s.TurnstileSiteKey, s.TurnstileScriptURL, s.Shadow)
 	return v
 }
 
 // embedSnippet is the copy-paste sign-up form shown in the admin. When the
 // Turnstile check is on, it carries the widget too: the form is refused without
-// the token the widget adds, and the widget needs JavaScript.
-func embedSnippet(base, slug string, turnstile bool, siteKey string) string {
-	var widget string
+// the token the widget adds, and the widget needs JavaScript. A shadow check
+// adds its own invisible widget, which the form does not depend on.
+func embedSnippet(base, slug string, turnstile bool, siteKey, scriptURL string, shadow *Shadow) string {
+	var widget, scripts string
 	if turnstile {
 		if siteKey == "" {
 			siteKey = "YOUR_TURNSTILE_SITE_KEY"
 		}
+		if scriptURL == "" {
+			scriptURL = turnstileScriptURL
+		}
 		widget = fmt.Sprintf("  <div class=\"cf-turnstile\" data-sitekey=\"%s\"></div>\n", siteKey)
+		scripts = fmt.Sprintf("\n<script src=\"%s\" async defer></script>", scriptURL)
 	}
-	snippet := fmt.Sprintf(`<form method="post" action="%s/lists/%s/subscribe">
+	if shadow != nil {
+		widget += fmt.Sprintf("  <div class=\"detomate\" data-sitekey=\"%s\"></div>\n", shadow.SiteKey)
+		scripts += fmt.Sprintf("\n<script src=\"%s/turnstile/v0/api.js?mode=alongside\" async defer></script>", shadow.URL)
+	}
+	return fmt.Sprintf(`<form method="post" action="%s/lists/%s/subscribe">
   <label>Email <input type="email" name="email" required></label>
   <label>Name <input type="text" name="name"></label>
   <label><input type="checkbox" name="consent" value="1" required> I agree to the privacy notice</label>
   <input type="text" name="website" tabindex="-1" autocomplete="off" hidden>
 %s  <button type="submit">Join</button>
-</form>`, base, slug, widget)
-	if turnstile {
-		snippet += "\n<script src=\"https://challenges.cloudflare.com/turnstile/v0/api.js\" async defer></script>"
-	}
-	return snippet
+</form>%s`, base, slug, widget, scripts)
 }
 
 func (s *site) settingsPage(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {

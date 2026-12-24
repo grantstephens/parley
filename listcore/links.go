@@ -50,6 +50,9 @@ type Claims struct {
 	// Nonce makes a token unique (and single-use where a store records it);
 	// Bind ties a login link to the browser that asked for it.
 	Nonce, Bind string
+	// Run is the shadow check's id for a sign-up (confirm links only). It is
+	// dropped when the token would be too long to verify with it.
+	Run string
 }
 
 type payload struct {
@@ -64,6 +67,7 @@ type payload struct {
 	Exp int64  `json:"exp,omitempty"`
 	J   string `json:"j,omitempty"`
 	B   string `json:"b,omitempty"`
+	R   string `json:"r,omitempty"`
 }
 
 // Signer mints and checks link tokens. Previous keys verify only, so the key
@@ -113,13 +117,18 @@ func (s *Signer) Sign(c Claims) string {
 			c.Expires = c.IssuedAt.Add(manageLifetime)
 		}
 	}
-	p := payload{V: 1, P: string(c.Purpose), L: c.ListID, E: c.Email, M: c.MemberID, N: c.Name, O: c.Origin, J: c.Nonce, B: c.Bind, Iat: c.IssuedAt.Unix()}
+	p := payload{V: 1, P: string(c.Purpose), L: c.ListID, E: c.Email, M: c.MemberID, N: c.Name, O: c.Origin, J: c.Nonce, B: c.Bind, R: c.Run, Iat: c.IssuedAt.Unix()}
 	if !c.Expires.IsZero() {
 		p.Exp = c.Expires.Unix()
 	}
 	raw, _ := json.Marshal(p)
 	pb := b64.EncodeToString(raw)
-	return pb + "." + b64.EncodeToString(mac(s.key, string(c.Purpose), pb))
+	token := pb + "." + b64.EncodeToString(mac(s.key, string(c.Purpose), pb))
+	if len(token) > maxTokenLen && c.Run != "" {
+		c.Run = ""
+		return s.Sign(c)
+	}
+	return token
 }
 
 // Verify checks signature, purpose and expiry, in that order.
@@ -153,7 +162,7 @@ func (s *Signer) Verify(token string, want Purpose) (Claims, error) {
 	if Purpose(p.P) != want {
 		return Claims{}, ErrTokenPurpose
 	}
-	c := Claims{Purpose: want, ListID: p.L, MemberID: p.M, Email: p.E, Name: p.N, Origin: p.O, Nonce: p.J, Bind: p.B, IssuedAt: time.Unix(p.Iat, 0).UTC()}
+	c := Claims{Purpose: want, ListID: p.L, MemberID: p.M, Email: p.E, Name: p.N, Origin: p.O, Nonce: p.J, Bind: p.B, Run: p.R, IssuedAt: time.Unix(p.Iat, 0).UTC()}
 	if p.Exp != 0 {
 		c.Expires = time.Unix(p.Exp, 0).UTC()
 		if s.now().After(c.Expires) {

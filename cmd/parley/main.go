@@ -16,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -41,6 +42,12 @@ type config struct {
 	// public key (PARLEY_TURNSTILE_SITEKEY), used only for the embed snippet in
 	// the admin.
 	TurnstileSecret, TurnstileSiteKey string
+	// TurnstileVerifyURL and TurnstileScriptURL point the check at a
+	// Turnstile-compatible service; empty means Cloudflare.
+	TurnstileVerifyURL, TurnstileScriptURL string
+	// The shadow check runs beside Turnstile and never changes an answer
+	// (PARLEY_SHADOW_URL, _SITEKEY, _SECRET: all three or none).
+	ShadowURL, ShadowSiteKey, ShadowSecret string
 	// The first list is created on first start when the database has none: its
 	// address comes from PARLEY_BASE_URL's host (list@host) and its owner from
 	// PARLEY_OWNER_EMAIL. Everything else about it is edited in the admin.
@@ -107,6 +114,22 @@ func secret(get func(string) string, name string) (string, error) {
 	return plain, nil
 }
 
+var siteKeyRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// webURL reads an optional http(s) address. Some end up in the copy-paste HTML,
+// so characters that would break out of an attribute are refused.
+func webURL(get func(string) string, name string) (string, error) {
+	v := strings.TrimSpace(get(name))
+	if v == "" {
+		return "", nil
+	}
+	u, err := url.Parse(v)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || strings.ContainsAny(v, " \"'<>") {
+		return "", errors.New(name + " must be a web address such as https://example.org/path")
+	}
+	return v, nil
+}
+
 func loadConfig(get func(string) string) (config, error) {
 	c := config{DB: get("PARLEY_DB"), Addr: get("PARLEY_ADDR"), BaseURL: strings.TrimRight(get("PARLEY_BASE_URL"), "/"),
 		TrustHeader: strings.TrimSpace(get("PARLEY_TRUST_PROXY_HEADER"))}
@@ -158,6 +181,27 @@ func loadConfig(get func(string) string) (config, error) {
 	c.TurnstileSiteKey = strings.TrimSpace(get("PARLEY_TURNSTILE_SITEKEY"))
 	if c.TurnstileSiteKey != "" && c.TurnstileSecret == "" {
 		return c, errors.New("PARLEY_TURNSTILE_SITEKEY is set but PARLEY_TURNSTILE_SECRET is not")
+	}
+	if c.TurnstileVerifyURL, err = webURL(get, "PARLEY_TURNSTILE_VERIFY_URL"); err != nil {
+		return c, err
+	}
+	if c.TurnstileScriptURL, err = webURL(get, "PARLEY_TURNSTILE_SCRIPT_URL"); err != nil {
+		return c, err
+	}
+	if c.ShadowURL, err = webURL(get, "PARLEY_SHADOW_URL"); err != nil {
+		return c, err
+	}
+	c.ShadowURL = strings.TrimRight(c.ShadowURL, "/")
+	c.ShadowSiteKey = strings.TrimSpace(get("PARLEY_SHADOW_SITEKEY"))
+	if c.ShadowSecret, err = secret(get, "PARLEY_SHADOW_SECRET"); err != nil {
+		return c, err
+	}
+	c.ShadowSecret = strings.TrimSpace(c.ShadowSecret)
+	if (c.ShadowURL == "") != (c.ShadowSiteKey == "") || (c.ShadowURL == "") != (c.ShadowSecret == "") {
+		return c, errors.New("PARLEY_SHADOW_URL, PARLEY_SHADOW_SITEKEY and PARLEY_SHADOW_SECRET must be set together")
+	}
+	if c.ShadowSiteKey != "" && !siteKeyRe.MatchString(c.ShadowSiteKey) {
+		return c, errors.New("PARLEY_SHADOW_SITEKEY must be 1 to 64 letters, digits, - or _")
 	}
 	for _, r := range []struct{ name, v string }{{"RESEND_API_KEY", c.APIKey}, {"RESEND_WEBHOOK_SECRET", c.WebhookSecret}, {"PARLEY_BASE_URL", c.BaseURL}} {
 		if r.v == "" {
@@ -351,11 +395,18 @@ func run(log *slog.Logger) error {
 	}
 	var turnstile *httpd.Turnstile
 	if c.TurnstileSecret != "" {
-		turnstile = &httpd.Turnstile{Secret: c.TurnstileSecret}
-		log.Info("the sign-up form needs a Cloudflare Turnstile check")
+		turnstile = &httpd.Turnstile{Secret: c.TurnstileSecret, VerifyURL: c.TurnstileVerifyURL}
+		log.Info("the sign-up form needs a Turnstile check")
+	}
+	var shadow *httpd.Shadow
+	if c.ShadowURL != "" {
+		shadow = &httpd.Shadow{URL: c.ShadowURL, SiteKey: c.ShadowSiteKey, Secret: c.ShadowSecret, Log: log}
+		defer shadow.Wait()
+		log.Info("the sign-up form is also checked in shadow; nothing is refused by it", "url", c.ShadowURL)
 	}
 	site, err := httpd.NewSite(httpd.Site{J: joiner, TrustHeader: c.TrustHeader, Log: log, App: app, Accent: c.Accent,
-		Turnstile: turnstile, TurnstileSiteKey: c.TurnstileSiteKey})
+		Turnstile: turnstile, TurnstileSiteKey: c.TurnstileSiteKey,
+		TurnstileScriptURL: c.TurnstileScriptURL, Shadow: shadow})
 	if err != nil {
 		return err
 	}

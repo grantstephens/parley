@@ -24,6 +24,7 @@ type sfx struct {
 	fk     *fake.Sender
 	h      http.Handler
 	signer *listcore.Signer
+	joiner *listcore.Joiner
 	list   listcore.List
 	now    *time.Time
 	ctx    context.Context
@@ -56,7 +57,7 @@ func newSfxWith(t *testing.T, policy listcore.JoinPolicy, trust string, ts *Turn
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &sfx{t: t, st: st, fk: fk, h: h, signer: signer, list: l, now: &now, ctx: ctx}
+	return &sfx{t: t, st: st, fk: fk, h: h, signer: signer, joiner: j, list: l, now: &now, ctx: ctx}
 }
 
 func (f *sfx) do(method, target, body string, hdr ...string) *httptest.ResponseRecorder {

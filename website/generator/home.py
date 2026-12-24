@@ -27,7 +27,7 @@ Powered by parley: https://parley.hub13.xyz</pre>
 body = """
 <section class="hero"><div class="wrap">
 <div>
-<p class="eyebrow"><span class="pill">v0.7</span> &nbsp;Open source &middot; AGPL-3.0</p>
+<p class="eyebrow"><span class="pill">v0.8</span> &nbsp;Open source &middot; AGPL-3.0</p>
 <h1>A mailing list for your group, <em>run by you</em>.</h1>
 <p class="lede">Parley is a self-hosted discussion list for clubs, societies and small non-profits. Members email one address, everyone on the list gets it, replies go back to the group, and a web archive keeps the history.</p>
 <div class="actions">
@@ -133,7 +133,7 @@ body = """
 
 <div class="cta">
 <h2>Start with a test list</h2>
-<p>Parley is at version 0.7. Try it with a few friendly members before you rely on it.</p>
+<p>Parley is at version 0.8. Try it with a few friendly members before you rely on it.</p>
 <div class="actions">
 <a class="btn btn-primary" href="/self-hosting/">Read the self-hosting guide</a>
 <a class="btn" href="%(repo)s" rel="noopener">View the source</a>
@@ -163,7 +163,7 @@ jsonld = [
         "description": DESC,
         "applicationCategory": "CommunicationApplication",
         "operatingSystem": "Linux (Docker)",
-        "softwareVersion": "0.7.0",
+        "softwareVersion": "0.8.0",
         "license": "https://www.gnu.org/licenses/agpl-3.0.html",
         "codeRepository": REPO,
         "offers": {"@type": "Offer", "price": "0", "priceCurrency": "GBP"},
