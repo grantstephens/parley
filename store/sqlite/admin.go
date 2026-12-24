@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -419,8 +420,11 @@ func (s *Store) AdvanceDigest(ctx context.Context, listID, memberID, cursor int6
 
 // ---- archive ----
 
-func (s *Store) ArchiveIndex(ctx context.Context, listID int64, limit int) ([]listcore.StoredMessage, error) {
-	return s.lightMessages(ctx, messageArchive+` WHERE list_id=? AND disposition='accepted' ORDER BY id DESC LIMIT ?`, listID, limit)
+func (s *Store) ArchiveIndex(ctx context.Context, listID, before int64, limit int) ([]listcore.StoredMessage, error) {
+	if before <= 0 {
+		before = math.MaxInt64
+	}
+	return s.lightMessages(ctx, messageArchive+` WHERE list_id=? AND id < ? AND disposition='accepted' ORDER BY id DESC LIMIT ?`, listID, before, limit)
 }
 
 // ftsQuery turns free text into an AND of quoted prefix terms, so no user

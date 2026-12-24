@@ -1019,6 +1019,34 @@ func TestAlternateAddressFlowThroughThePages(t *testing.T) {
 	}
 }
 
+func TestArchivePagesReachPostsOlderThanTheFirstPage(t *testing.T) {
+	e := newAppEnv(t)
+	save := func(i int, subject string) {
+		id := fmt.Sprintf("<p%d@x>", i)
+		if _, _, err := e.st.SaveMessage(context.Background(), listcore.StoredMessage{ListID: e.list.ID, OriginalMessageID: id, OurMessageID: id,
+			FromEmail: "mem@example.org", Subject: subject, Text: "body", Disposition: listcore.Accepted, ReceivedAt: e.now}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(0, "The very first post")
+	for i := 1; i <= 300; i++ {
+		save(i, "Later post")
+	}
+	mem := e.signIn("mem@example.org")
+	first := mem.get("/lists/club/archive").Body
+	if strings.Contains(first, "The very first post") {
+		t.Fatal("the first page holds more than a page")
+	}
+	m := regexp.MustCompile(`href="(/lists/club/archive\?before=\d+)"`).FindStringSubmatch(first)
+	if m == nil {
+		t.Fatal("no link to older messages")
+	}
+	older := mem.get(m[1])
+	if older.Code != 200 || !strings.Contains(older.Body, "The very first post") || strings.Contains(older.Body, "Older messages") {
+		t.Fatalf("%d\n%s", older.Code, older.Body)
+	}
+}
+
 func TestArchiveMembersOnlyPublicSearchQuotesAndFiles(t *testing.T) {
 	e := newAppEnv(t)
 	ctx := context.Background()

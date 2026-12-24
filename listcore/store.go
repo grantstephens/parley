@@ -242,8 +242,9 @@ type Store interface {
 	MessagesAfter(ctx context.Context, listID, afterID int64, upTo time.Time) ([]StoredMessage, error)
 	AdvanceDigest(ctx context.Context, listID, memberID, cursor int64) error
 
-	// ArchiveIndex returns accepted posts newest first without bodies.
-	ArchiveIndex(ctx context.Context, listID int64, limit int) ([]StoredMessage, error)
+	// ArchiveIndex returns accepted posts newest first without bodies; a
+	// non-zero before limits it to posts with a lower id.
+	ArchiveIndex(ctx context.Context, listID, before int64, limit int) ([]StoredMessage, error)
 	SearchArchive(ctx context.Context, listID int64, query string, limit int) ([]StoredMessage, error)
 	// Thread returns every accepted post in the thread containing messageID,
 	// oldest first, with bodies and attachment metadata.

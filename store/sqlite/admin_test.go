@@ -205,7 +205,7 @@ func TestArchiveThreadSearchAndAttachments(t *testing.T) {
 	held.Disposition, held.Subject, held.Text = listcore.Held, "Held spanner", "spanner"
 	e.save(t, held)
 
-	idx, err := e.s.ArchiveIndex(e.ctx, e.list.ID, 10)
+	idx, err := e.s.ArchiveIndex(e.ctx, e.list.ID, 0, 10)
 	if err != nil || len(idx) != 3 || idx[0].HTML != "" || len([]rune(idx[0].Text)) > 1200 {
 		t.Fatalf("%d %v", len(idx), err)
 	}
