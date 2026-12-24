@@ -125,6 +125,7 @@ func (s *site) registerApp(mux *http.ServeMux) {
 	mux.HandleFunc("GET /admin/{slug}/import/example.csv", s.signedIn(s.staff(listcore.LevelOwner, s.importExample)))
 	mux.HandleFunc("GET /admin/{slug}/moderation", s.signedIn(s.staff(listcore.LevelModerator, s.moderationPage)))
 	mux.HandleFunc("POST /admin/{slug}/moderation/{id}/{action}", s.signedIn(s.staff(listcore.LevelModerator, s.moderationAction)))
+	mux.HandleFunc("POST /admin/{slug}/moderation/unblock", s.signedIn(s.staff(listcore.LevelModerator, s.unblockSender)))
 	mux.HandleFunc("GET /admin/{slug}/import", s.signedIn(s.staff(listcore.LevelOwner, s.importPage)))
 	mux.HandleFunc("POST /admin/{slug}/import", s.signedIn(s.staff(listcore.LevelOwner, s.importPost)))
 	mux.HandleFunc("GET /admin/{slug}/settings", s.signedIn(s.staff(listcore.LevelOwner, s.settingsPage)))
@@ -1294,7 +1295,10 @@ type heldRow struct {
 	CanBlock                             bool
 }
 
-type moderationView struct{ Held []heldRow }
+type moderationView struct {
+	Held    []heldRow
+	Blocked []string
+}
 
 var holdReasons = map[string]string{
 	"non_member": "not a member", "auth_failed": "sender not verified", "not_permitted": "not allowed to post",
@@ -1315,6 +1319,11 @@ func (s *site) renderModeration(w http.ResponseWriter, r *http.Request, p listco
 		return
 	}
 	var v moderationView
+	if v.Blocked, err = s.App.Store.DeniedSenders(r.Context(), l.ID); err != nil {
+		s.logf("blocked", "err", err)
+		s.serverError(w)
+		return
+	}
 	loc := l.Location()
 	for _, m := range held {
 		reason := holdReasons[m.HoldReason]
@@ -1375,6 +1384,15 @@ func (s *site) moderationAction(w http.ResponseWriter, r *http.Request, p listco
 	default:
 		s.renderModeration(w, r, p, l, me, http.StatusOK, done, "")
 	}
+}
+
+func (s *site) unblockSender(w http.ResponseWriter, r *http.Request, p listcore.Principal, l listcore.List, me listcore.Subscriber) {
+	if err := s.App.Store.AllowSender(r.Context(), l.ID, r.PostFormValue("email")); err != nil {
+		s.logf("unblock", "err", err)
+		s.serverError(w)
+		return
+	}
+	s.renderModeration(w, r, p, l, me, http.StatusOK, "Unblocked: their posts reach the list's usual checks again", "")
 }
 
 // ---- admin: import ----

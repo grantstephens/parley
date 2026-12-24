@@ -369,6 +369,29 @@ func (s *Store) DenySender(ctx context.Context, listID int64, email string) erro
 	return err
 }
 
+// DeniedSenders are the list's blocked addresses, latest first.
+func (s *Store) DeniedSenders(ctx context.Context, listID int64) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT email FROM denied_senders WHERE list_id=? ORDER BY at DESC, email`, listID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var email string
+		if err := rows.Scan(&email); err != nil {
+			return nil, err
+		}
+		out = append(out, email)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) AllowSender(ctx context.Context, listID int64, email string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM denied_senders WHERE list_id=? AND email=?`, listID, email)
+	return err
+}
+
 func (s *Store) IsDenied(ctx context.Context, listID int64, email string) (bool, error) {
 	var one int
 	err := s.db.QueryRowContext(ctx, `SELECT 1 FROM denied_senders WHERE list_id=? AND email=?`, listID, email).Scan(&one)
