@@ -632,6 +632,9 @@ type threadRow struct {
 type archiveView struct {
 	Query   string
 	Threads []threadRow
+	// Before is the message id this page stops short of (0: the newest page),
+	// and Older the one the next page does (0: there is none).
+	Before, Older int64
 }
 
 type fileView struct {
@@ -702,19 +705,27 @@ func (s *site) archiveIndex(w http.ResponseWriter, r *http.Request) {
 	if rs := []rune(q); len(rs) > 200 {
 		q = string(rs[:200])
 	}
+	v := archiveView{Query: q}
 	var msgs []listcore.StoredMessage
 	var err error
 	if q != "" {
 		msgs, err = s.App.Store.SearchArchive(r.Context(), l.ID, q, 100)
 	} else {
-		msgs, err = s.App.Store.ArchiveIndex(r.Context(), l.ID, archiveLimit)
+		if id, perr := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64); perr == nil && id > 0 {
+			v.Before = id
+		}
+		// One more than a page says whether there is an older one.
+		msgs, err = s.App.Store.ArchiveIndex(r.Context(), l.ID, v.Before, archiveLimit+1)
+		if len(msgs) > archiveLimit {
+			msgs = msgs[:archiveLimit]
+			v.Older = msgs[archiveLimit-1].ID
+		}
 	}
 	if err != nil {
 		s.logf("archive", "err", err)
 		s.serverError(w)
 		return
 	}
-	v := archiveView{Query: q}
 	loc := l.Location()
 	if q != "" {
 		for _, m := range msgs {
@@ -757,8 +768,8 @@ func (s *site) archiveIndex(w http.ResponseWriter, r *http.Request) {
 	}
 	pg := s.archivePage(r.Context(), l, p, v, "Archive of "+strings.TrimSpace(l.Name)+": read and search past discussions.")
 	// Search results are an unbounded set of near-duplicate pages: only the
-	// plain archive index is worth indexing.
-	pg.Index = pg.Index && q == ""
+	// newest page of the plain archive index is worth indexing.
+	pg.Index = pg.Index && q == "" && v.Before == 0
 	s.r.app(w, http.StatusOK, "archive_index", pg)
 }
 

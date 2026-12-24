@@ -15,6 +15,10 @@
 {{if .Replies}}<span class="thread-replies">{{icon "chat"}}<span aria-hidden="true">{{.Replies}}</span><span class="sr">{{.Replies}} repl{{if eq .Replies 1}}y{{else}}ies{{end}}</span></span>{{end}}
 </a></li>
 {{end}}</ul>
-{{else}}<div class="empty">{{icon "inbox"}}<p>{{if .D.Query}}Nothing matched.{{else}}No messages yet.{{end}}</p></div>{{end}}
+{{else}}<div class="empty">{{icon "inbox"}}<p>{{if .D.Query}}Nothing matched.{{else if .D.Before}}No older messages.{{else}}No messages yet.{{end}}</p></div>{{end}}
+{{if or .D.Before .D.Older}}<nav class="row-actions row-actions-start" aria-label="Archive pages">
+{{if .D.Before}}<a class="btn" href="/lists/{{.List.Slug}}/archive">Newest messages</a>{{end}}
+{{if .D.Older}}<a class="btn" href="/lists/{{.List.Slug}}/archive?before={{.D.Older}}" rel="next">Older messages</a>{{end}}
+</nav>{{end}}
 </div>
 {{end}}
