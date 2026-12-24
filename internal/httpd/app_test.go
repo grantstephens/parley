@@ -715,6 +715,20 @@ func TestModerationQueueShowsEscapedPreviewsAndActsOnThem(t *testing.T) {
 	if r := mod.act(fmt.Sprintf("/admin/club/moderation/%d/approve", a.MessageID), nil); !strings.Contains(r.Body, "already dealt with") {
 		t.Fatalf("double approve: %s", r.Body)
 	}
+	// A block can be undone, by staff alone.
+	unblock := url.Values{"email": {"other@evil.example"}}
+	if !strings.Contains(mod.get("/admin/club/moderation").Body, "other@evil.example") {
+		t.Fatal("the blocked sender is not listed")
+	}
+	if r := e.signIn("mem@example.org").act("/admin/club/moderation/unblock", unblock); r.Code != 404 {
+		t.Fatalf("a member unblocked: %d", r.Code)
+	}
+	if r := mod.act("/admin/club/moderation/unblock", unblock); r.Code != 200 || strings.Contains(r.Body, "Blocked senders") {
+		t.Fatalf("unblock: %d %s", r.Code, r.Body)
+	}
+	if got := e.post_("other@evil.example", "Third", "hello again"); got.Disposition != listcore.Held {
+		t.Fatalf("after unblocking: %+v", got)
+	}
 }
 
 func TestSettingsValidateAndBumpTheNoticeVersion(t *testing.T) {

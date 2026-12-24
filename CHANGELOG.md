@@ -4,6 +4,10 @@ All notable changes to Parley are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- **Unblock a sender.** Held posts now lists the addresses blocked with "Reject and block sender", each with an Unblock button. Until now a block could not be undone.
+
 ## [0.8.0] - 2026-12-24
 
 ### Added
