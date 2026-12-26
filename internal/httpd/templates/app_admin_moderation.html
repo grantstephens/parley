@@ -17,5 +17,12 @@
 </div>
 </section>
 {{else}}<div class="empty">{{icon "check-circle"}}<p>Nothing is waiting.</p></div>{{end}}
+{{if .D.Blocked}}<section class="panel">
+<div class="panel-head"><h2>Blocked senders</h2><p class="hint">Posts from these addresses are dropped without a word to anyone.</p></div>
+<div class="panel-body">
+<ul class="plain">{{range .D.Blocked}}<li>{{.}}
+<form method="post" action="/admin/{{$.List.Slug}}/moderation/unblock" class="row-actions"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="email" value="{{.}}"><button class="btn-small" type="submit">Unblock<span class="sr"> {{.}}</span></button></form></li>{{end}}</ul>
+</div>
+</section>{{end}}
 </div>
 {{end}}

@@ -232,6 +232,9 @@ type Store interface {
 	DeleteHeld(ctx context.Context, messageID int64) error
 	DenySender(ctx context.Context, listID int64, email string) error
 	IsDenied(ctx context.Context, listID int64, email string) (bool, error)
+	// DeniedSenders are the blocked addresses; AllowSender unblocks one.
+	DeniedSenders(ctx context.Context, listID int64) ([]string, error)
+	AllowSender(ctx context.Context, listID int64, email string) error
 	// PurgeHeld deletes held posts received before the cutoff.
 	PurgeHeld(ctx context.Context, listID int64, before time.Time) (int, error)
 	CountHeldSince(ctx context.Context, listID int64, since time.Time) (int, error)
