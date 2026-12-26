@@ -154,7 +154,7 @@ func (s *Store) ImportMember(ctx context.Context, p listcore.ImportParams) (list
 		_, err = tx.ExecContext(ctx, `INSERT INTO subscriptions
 			(list_id, member_id, role, mode, active, status, requested_at, confirmed_at, method, source_origin, notice_version,
 			 consent_unverified, digest_cursor)
-			VALUES (?,?,?,?,?,?,?,?,'import',?,?,1,(SELECT COALESCE(MAX(id),0) FROM messages WHERE list_id=?))`,
+			VALUES (?,?,?,?,?,?,?,?,'import',?,?,1,(SELECT COALESCE(MAX(seq),0) FROM messages WHERE list_id=?))`,
 			p.ListID, memberID, role, mode, active, st, p.RequestedAt.Unix(), conf, p.Origin, p.NoticeVersion, p.ListID)
 		outcome = listcore.ImportAdded
 		return err
@@ -393,19 +393,27 @@ func (s *Store) SetModNotice(ctx context.Context, listID int64, at time.Time) er
 // ---- digests ----
 
 func (s *Store) MessagesAfter(ctx context.Context, listID, afterID int64, upTo time.Time) ([]listcore.StoredMessage, error) {
-	rows, err := s.db.QueryContext(ctx, messageSelect+` WHERE list_id=? AND disposition='accepted' AND seq > ? AND received_at <= ?
-		ORDER BY seq`, listID, afterID, upTo.Unix())
+	rows, err := s.db.QueryContext(ctx, messageSelect+` WHERE list_id=? AND disposition='accepted' AND seq > ?
+		ORDER BY seq`, listID, afterID)
 	if err != nil {
 		return nil, err
 	}
+	defer rows.Close()
 	var out []listcore.StoredMessage
 	for rows.Next() {
 		m, err := scanMessage(rows)
 		if err != nil {
-			rows.Close()
 			return nil, err
 		}
+		// Stop, don't skip: a held post approved late has a higher seq than a
+		// newer one, and returning it would move the cursor past that one.
+		if m.ReceivedAt.After(upTo) {
+			break
+		}
 		out = append(out, m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	rows.Close()
 	return s.withMeta(ctx, out)

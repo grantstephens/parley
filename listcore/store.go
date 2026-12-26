@@ -237,9 +237,10 @@ type Store interface {
 	CountHeldSince(ctx context.Context, listID int64, since time.Time) (int, error)
 	SetModNotice(ctx context.Context, listID int64, at time.Time) error
 
-	// MessagesAfter returns accepted posts with id > afterID received at or
-	// before upTo, oldest first. Attachments carry names and sizes, not data.
-	MessagesAfter(ctx context.Context, listID, afterID int64, upTo time.Time) ([]StoredMessage, error)
+	// MessagesAfter returns accepted posts with seq > afterSeq in seq order,
+	// stopping at the first one received after upTo. Attachments carry names and
+	// sizes, not data.
+	MessagesAfter(ctx context.Context, listID, afterSeq int64, upTo time.Time) ([]StoredMessage, error)
 	AdvanceDigest(ctx context.Context, listID, memberID, cursor int64) error
 
 	// ArchiveIndex returns accepted posts newest first without bodies.
