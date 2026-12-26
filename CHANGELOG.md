@@ -4,6 +4,10 @@ All notable changes to Parley are recorded here. The format follows [Keep a Chan
 
 ## [Unreleased]
 
+### Added
+
+- **Older messages in the archive.** The archive showed only the latest 300 messages; anything older could be found by search or a direct link alone. It now has pages.
+
 ### Fixed
 
 - A digest member could miss a post for good: approving an older held post after the digest hour moved them past newer posts still waiting for the next digest.
