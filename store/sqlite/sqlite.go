@@ -666,9 +666,9 @@ func (s *Store) ConfirmJoin(ctx context.Context, c listcore.ConfirmParams) (list
 			// removed (or left) must not get the role back through the public form.
 			_, err = tx.ExecContext(ctx, `UPDATE subscriptions SET status=?, active=?, requested_at=?, confirmed_at=?,
 				unsubscribed_at=NULL, approved_at=NULL, method='web_form', source_origin=?, notice_version=?, unsubscribe_reason='',
-				role='member', can_post=NULL
+				role='member', can_post=NULL, digest_cursor=(SELECT COALESCE(MAX(seq),0) FROM messages WHERE list_id=?)
 				WHERE list_id=? AND member_id=?`,
-				newStatus, active, c.RequestedAt.Unix(), now, c.Origin, c.NoticeVersion, c.ListID, memberID)
+				newStatus, active, c.RequestedAt.Unix(), now, c.Origin, c.NoticeVersion, c.ListID, c.ListID, memberID)
 			return err
 		}
 		var mode string

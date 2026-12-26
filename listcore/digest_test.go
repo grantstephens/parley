@@ -230,3 +230,74 @@ func TestSendNowAndTheScheduledRunNeverSendOverlappingDigests(t *testing.T) {
 		t.Fatalf("%d digests for one post", n)
 	}
 }
+
+func TestApprovingAnOlderPostDoesNotSkipPostsStillWaitingForTheirSlot(t *testing.T) {
+	f := newFx(t)
+	*f.now = time.Date(2026, 11, 26, 6, 0, 0, 0, time.UTC)
+	held := f.holdOne("<held@x>")
+	*f.now = time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC) // after the 07:00 slot
+	m := f.msg("jane@members.example.org", "<later@x>")
+	m.Subject = "After the slot"
+	f.ingest(m)
+	mod, _ := f.moderator()
+	if err := mod.Approve(f.ctx, f.list.ID, held.MessageID); err != nil {
+		t.Fatal(err)
+	}
+	d, fk := f.digester()
+	if _, err := d.Run(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	*f.now = time.Date(2026, 11, 27, 7, 0, 0, 0, time.UTC)
+	if _, err := d.Run(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	var all string
+	for _, s := range fk.Sent() {
+		all += s.Text
+	}
+	for _, want := range []string{"Hello", "After the slot"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("no digest carried %q:\n%s", want, all)
+		}
+	}
+}
+
+func TestADigestMemberWhoRejoinsIsNotSentWhatWasPostedWhileAway(t *testing.T) {
+	f := newFx(t)
+	if err := f.st.Unsubscribe(f.ctx, f.list.ID, f.carol.Member.ID, listcore.ReasonMember); err != nil {
+		t.Fatal(err)
+	}
+	f.ingest(f.msg("jane@members.example.org", "<away@x>"))
+	out, _, err := f.st.ConfirmJoin(f.ctx, listcore.ConfirmParams{ListID: f.list.ID, Email: f.carol.Member.Email,
+		Policy: listcore.JoinOpen, RequestedAt: *f.now})
+	if err != nil || out != listcore.JoinActivated {
+		t.Fatalf("rejoin: %v %v", out, err)
+	}
+	*f.now = time.Date(2026, 11, 27, 7, 0, 0, 0, time.UTC)
+	d, fk := f.digester()
+	if n, err := d.Run(f.ctx); err != nil || n != 0 {
+		t.Fatalf("sent %d %v: %+v", n, err, fk.Sent())
+	}
+}
+
+func TestAnImportedDigestMemberGetsTheNextPostEvenWithPostsHeld(t *testing.T) {
+	f := newFx(t)
+	f.holdOne("<held1@x>")
+	f.holdOne("<held2@x>")
+	if _, _, err := f.st.ImportMember(f.ctx, listcore.ImportParams{ListID: f.list.ID, Email: "eve@members.example.org",
+		Mode: listcore.ModeDaily, RequestedAt: *f.now, ConfirmedAt: *f.now}); err != nil {
+		t.Fatal(err)
+	}
+	f.ingest(f.msg("jane@members.example.org", "<next@x>"))
+	*f.now = time.Date(2026, 11, 27, 7, 0, 0, 0, time.UTC)
+	d, fk := f.digester()
+	if _, err := d.Run(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range fk.Sent() {
+		if s.To.Address == "eve@members.example.org" {
+			return
+		}
+	}
+	t.Fatalf("the imported member got no digest: %+v", fk.Sent())
+}
