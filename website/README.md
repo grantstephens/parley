@@ -19,6 +19,7 @@ website/
     self-hosting/    setup guide, configuration reference, backups, costs
     pricing/         self-hosting is free; hosted by us is priced by email volume
     faq/             questions and answers (also feeds FAQ structured data)
+    privacy/         privacy notice for the website
     404.html
     style.css        the only stylesheet (system fonts, light and dark)
     img/             real screenshots, WebP
@@ -71,8 +72,8 @@ Pages are ordinary HTML files; edit them directly. A few things to keep in step:
   based on email volume (Resend's price plus a small fee), by email to
   hello@hub13.xyz. When fixed prices exist, add them there, in the FAQ
   (`#hosting`), on the home page and in `llms.txt`.
-- **Navigation and footer** are repeated in every page. Change them in all seven
-  HTML files (`index.html`, the five section pages and `404.html`).
+- **Navigation and footer** are repeated in every page. Change them in all eight
+  HTML files (`index.html`, the five section pages, `privacy/` and `404.html`).
 - **The stylesheet link carries a hash**, `style.css?v=...`, so browsers cache it
   for a year and still pick up changes. After editing `style.css`, replace the
   `?v=` value in each page (any new string works; the first eight characters of

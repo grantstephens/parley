@@ -13,3 +13,4 @@
 ## Project
 
 - [Source code](https://github.com/grantstephens/parley): the repository, issues and licence (AGPL-3.0).
+- [Privacy notice](https://parley.hub13.xyz/privacy/): what this website collects and your rights.

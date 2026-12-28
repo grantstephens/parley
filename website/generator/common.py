@@ -107,6 +107,7 @@ FOOTER = """<footer class="site-footer"><div class="wrap">
 <ul>
 <li><a href="%(repo)s" rel="noopener">Source on GitHub</a></li>
 <li><a href="%(repo)s/issues" rel="noopener">Report an issue</a></li>
+<li><a href="/privacy/">Privacy</a></li>
 <li><a href="/llms.txt">llms.txt</a></li>
 <li><a href="/sitemap.xml">Sitemap</a></li>
 </ul>

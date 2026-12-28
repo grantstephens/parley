@@ -5,7 +5,7 @@ from common import *
 # extra CSS the pages need beyond the first draft
 css_path = os.path.join(OUT, "style.css")
 
-import home, who, how, host, pricing, faq  # noqa: each module writes its page on import
+import home, who, how, host, pricing, faq, privacy  # noqa: each module writes its page on import
 
 
 def not_found():
@@ -28,7 +28,7 @@ def not_found():
 
 write("404.html", not_found())
 
-PAGES = ["/", "/who-its-for/", "/how-it-works/", "/self-hosting/", "/pricing/", "/faq/"]
+PAGES = ["/", "/who-its-for/", "/how-it-works/", "/self-hosting/", "/pricing/", "/faq/", "/privacy/"]
 urls = "\n".join(
     "  <url><loc>%s%s</loc><lastmod>%s</lastmod></url>" % (BASE, p, UPDATED) for p in PAGES
 )
@@ -51,6 +51,7 @@ write("llms.txt", """# Parley
 ## Project
 
 - [Source code](%(r)s): the repository, issues and licence (AGPL-3.0).
+- [Privacy notice](%(b)s/privacy/): what this website collects and your rights.
 """ % {"b": BASE, "r": REPO})
 
 write("_redirects", """/self-host /self-hosting/ 301
