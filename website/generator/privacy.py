@@ -54,7 +54,7 @@ body = """
 <section aria-labelledby="keep">
 <h2 id="keep">How long data is kept</h2>
 <ul class="plain measure">
-<li><strong>Statistics:</strong> there is no automatic deletion. I keep them to compare use over time, until they are no longer useful or the project ends.</li>
+<li><strong>Statistics:</strong> deleted automatically after 24 months.</li>
 <li><strong>Server logs:</strong> rotated automatically and deleted within about three months.</li>
 <li><strong>Email:</strong> for as long as I need it to deal with your request and keep a record of it.</li>
 <li><strong>Backups:</strong> old copies are not removed automatically, so deleted data can remain in an encrypted backup until I clear old backups out.</li>
